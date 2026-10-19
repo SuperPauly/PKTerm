@@ -1,0 +1,182 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.data.db.AppDatabase
+import com.example.data.ssh.SessionManager
+import com.example.theme.RainglowThemes
+import com.example.ui.connections.HostListScreen
+import com.example.ui.editor.FedCodeEditorScreen
+import com.example.ui.keys.KeyManagementScreen
+import com.example.ui.menu.AppMenuScreen
+import com.example.ui.settings.SettingsScreen
+import com.example.ui.sftp.SftpExplorerScreen
+import com.example.ui.terminal.TerminalFontManager
+import com.example.ui.terminal.TerminalScreen
+import com.example.ui.theme.MyApplicationTheme
+
+enum class NavDestination(val label: String, val icon: ImageVector) {
+    TERMINAL("Terminal", Icons.Default.Terminal),
+    APP_MENU("Menu & Hub", Icons.Default.Menu),
+    SFTP("SFTP Files", Icons.Default.Folder),
+    SERVERS("Servers", Icons.Default.Lan),
+    KEYS("Keys", Icons.Default.Key),
+    SETTINGS("Settings", Icons.Default.Settings),
+    MACROS("Macros", Icons.Default.PlayArrow)
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        val database = AppDatabase.getDatabase(applicationContext)
+        TerminalFontManager.init(applicationContext)
+
+        setContent {
+            MyApplicationTheme {
+                KittySshApp(database = database)
+            }
+        }
+    }
+}
+
+@Composable
+fun KittySshApp(database: AppDatabase) {
+    val scope = rememberCoroutineScope()
+    val sessionManager = remember { SessionManager(scope) }
+
+    var currentDestination by remember { mutableStateOf(NavDestination.TERMINAL) }
+    var editingFilePath by remember { mutableStateOf<String?>(null) }
+
+    val tabs by sessionManager.tabs.collectAsState()
+    val activeTabId by sessionManager.activeTabId.collectAsState()
+    val activeTab = sessionManager.getActiveTab()
+
+    // Handle Android system back gesture: returns towards Terminal
+    BackHandler(enabled = editingFilePath != null || currentDestination != NavDestination.TERMINAL) {
+        if (editingFilePath != null) {
+            editingFilePath = null
+        } else if (currentDestination in listOf(NavDestination.SFTP, NavDestination.SERVERS, NavDestination.KEYS, NavDestination.SETTINGS, NavDestination.MACROS)) {
+            currentDestination = NavDestination.APP_MENU
+        } else if (currentDestination == NavDestination.APP_MENU) {
+            currentDestination = NavDestination.TERMINAL
+        }
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            if (editingFilePath != null) {
+                // Fed Remote Code Editor Screen
+                FedCodeEditorScreen(
+                    filePath = editingFilePath!!,
+                    sessionManager = sessionManager,
+                    onNavigateBack = { editingFilePath = null }
+                )
+            } else {
+                when (currentDestination) {
+                    NavDestination.TERMINAL -> {
+                        // Full terminal screen with customisable keybar and no bottom bar
+                        TerminalScreen(
+                            database = database,
+                            sessionManager = sessionManager,
+                            onOpenMenu = { currentDestination = NavDestination.APP_MENU },
+                            onOpenSftp = { currentDestination = NavDestination.SFTP },
+                            onOpenEditor = {
+                                editingFilePath = if (activeTab?.isLocal == true) "/home/kitty/server.py" else "/root/server.py"
+                            }
+                        )
+                    }
+
+                    NavDestination.APP_MENU -> {
+                        // Dedicated Menu / Hub page accessible via top inline tab button or hold & swipe left
+                        AppMenuScreen(
+                            sessionManager = sessionManager,
+                            onReturnToTerminal = { currentDestination = NavDestination.TERMINAL },
+                            onNavigateToSftp = { currentDestination = NavDestination.SFTP },
+                            onNavigateToServers = { currentDestination = NavDestination.SERVERS },
+                            onNavigateToKeys = { currentDestination = NavDestination.KEYS },
+                            onNavigateToMacros = { currentDestination = NavDestination.MACROS },
+                            onNavigateToSettings = { currentDestination = NavDestination.SETTINGS },
+                            onNavigateToEditor = {
+                                editingFilePath = if (activeTab?.isLocal == true) "/home/kitty/server.py" else "/root/server.py"
+                            }
+                        )
+                    }
+
+                    NavDestination.SFTP -> {
+                        SftpExplorerScreen(
+                            sessionManager = sessionManager,
+                            onNavigateBack = { currentDestination = NavDestination.APP_MENU },
+                            onOpenFileInEditor = { filePath ->
+                                editingFilePath = filePath
+                            }
+                        )
+                    }
+
+                    NavDestination.SERVERS -> {
+                        HostListScreen(
+                            database = database,
+                            sessionManager = sessionManager,
+                            onHostConnected = { currentDestination = NavDestination.TERMINAL },
+                            onOpenSftpForHost = { currentDestination = NavDestination.SFTP }
+                        )
+                    }
+
+                    NavDestination.KEYS -> {
+                        KeyManagementScreen(database = database)
+                    }
+
+                    NavDestination.MACROS -> {
+                        com.example.ui.macros.MacroManagerScreen(
+                            database = database,
+                            sessionManager = sessionManager,
+                            onNavigateBack = { currentDestination = NavDestination.APP_MENU }
+                        )
+                    }
+
+                    NavDestination.SETTINGS -> {
+                        SettingsScreen(
+                            currentTheme = activeTab?.theme ?: RainglowThemes.Aztec,
+                            onThemeChanged = { newTheme ->
+                                activeTab?.let { sessionManager.setTabTheme(it.id, newTheme) }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

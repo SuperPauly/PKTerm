@@ -1,0 +1,254 @@
+package com.example.ui.connections
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.example.data.model.SshAuthType
+import com.example.data.model.SshHost
+import com.example.data.model.SshKeyEntity
+import com.example.data.security.KeystoreManager
+import com.example.theme.RainglowThemes
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditHostDialog(
+    initialHost: SshHost? = null,
+    availableKeys: List<SshKeyEntity>,
+    onSave: (SshHost) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var label by remember { mutableStateOf(initialHost?.label ?: "") }
+    var host by remember { mutableStateOf(initialHost?.host ?: "") }
+    var port by remember { mutableIntStateOf(initialHost?.port ?: 22) }
+    var username by remember { mutableStateOf(initialHost?.username ?: "root") }
+    var authType by remember { mutableStateOf(initialHost?.authType ?: SshAuthType.PASSWORD) }
+    var passwordOrPassphrase by remember {
+        mutableStateOf(
+            if (initialHost != null && initialHost.encryptedSecret.isNotEmpty()) {
+                KeystoreManager.decrypt(initialHost.encryptedSecret)
+            } else ""
+        )
+    }
+    var selectedKeyId by remember { mutableStateOf(initialHost?.keyId ?: availableKeys.firstOrNull()?.id) }
+    var selectedThemeId by remember { mutableStateOf(initialHost?.defaultThemeId ?: "aztec") }
+    var startupCommand by remember { mutableStateOf(initialHost?.startupCommand ?: "") }
+
+    var themeDropdownExpanded by remember { mutableStateOf(false) }
+    var keyDropdownExpanded by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initialHost == null) "New SSH Host" else "Edit SSH Host") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("Profile Label (e.g. Production Web)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = host,
+                        onValueChange = { host = it },
+                        label = { Text("Hostname / IP") },
+                        singleLine = true,
+                        modifier = Modifier.weight(2.5f)
+                    )
+                    OutlinedTextField(
+                        value = port.toString(),
+                        onValueChange = { port = it.toIntOrNull() ?: 22 },
+                        label = { Text("Port") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text("Username") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Auth Type selector
+                Text("Authentication Method")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = authType == SshAuthType.PASSWORD,
+                        onClick = { authType = SshAuthType.PASSWORD },
+                        label = { Text("Password") }
+                    )
+                    FilterChip(
+                        selected = authType == SshAuthType.PRIVATE_KEY,
+                        onClick = { authType = SshAuthType.PRIVATE_KEY },
+                        label = { Text("Keypair") }
+                    )
+                }
+
+                if (authType == SshAuthType.PASSWORD) {
+                    OutlinedTextField(
+                        value = passwordOrPassphrase,
+                        onValueChange = { passwordOrPassphrase = it },
+                        label = { Text("Password (encrypted securely)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    // Key selection dropdown
+                    if (availableKeys.isEmpty()) {
+                        Text(
+                            text = "No SSH keys generated yet. Create one in Key Manager or use password.",
+                            color = androidx.compose.ui.graphics.Color(0xFFE57373)
+                        )
+                    } else {
+                        ExposedDropdownMenuBox(
+                            expanded = keyDropdownExpanded,
+                            onExpandedChange = { keyDropdownExpanded = it }
+                        ) {
+                            val activeKeyName = availableKeys.find { it.id == selectedKeyId }?.name ?: "Select Key"
+                            OutlinedTextField(
+                                value = activeKeyName,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Private Key") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = keyDropdownExpanded) },
+                                modifier = Modifier.menuAnchor().fillMaxWidth()
+                            )
+                            ExposedDropdownMenu(
+                                expanded = keyDropdownExpanded,
+                                onDismissRequest = { keyDropdownExpanded = false }
+                            ) {
+                                for (key in availableKeys) {
+                                    DropdownMenuItem(
+                                        text = { Text("${key.name} (${key.keyType})") },
+                                        onClick = {
+                                            selectedKeyId = key.id
+                                            keyDropdownExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = passwordOrPassphrase,
+                            onValueChange = { passwordOrPassphrase = it },
+                            label = { Text("Passphrase (optional)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // Default Theme selection
+                ExposedDropdownMenuBox(
+                    expanded = themeDropdownExpanded,
+                    onExpandedChange = { themeDropdownExpanded = it }
+                ) {
+                    val activeThemeName = RainglowThemes.getThemeById(selectedThemeId).name
+                    OutlinedTextField(
+                        value = activeThemeName,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Default Rainglow Theme") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = themeDropdownExpanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = themeDropdownExpanded,
+                        onDismissRequest = { themeDropdownExpanded = false }
+                    ) {
+                        for (th in RainglowThemes.allThemes) {
+                            DropdownMenuItem(
+                                text = { Text(th.name) },
+                                onClick = {
+                                    selectedThemeId = th.id
+                                    themeDropdownExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = startupCommand,
+                    onValueChange = { startupCommand = it },
+                    label = { Text("Startup Command (optional, e.g. tmux)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (host.isNotBlank()) {
+                        val encryptedSecret = if (passwordOrPassphrase.isNotEmpty()) {
+                            KeystoreManager.encrypt(passwordOrPassphrase)
+                        } else ""
+
+                        val newHost = (initialHost ?: SshHost(label = label.ifEmpty { host }, host = host)).copy(
+                            label = label.ifEmpty { host },
+                            host = host.trim(),
+                            port = port,
+                            username = username.trim(),
+                            authType = authType,
+                            encryptedSecret = encryptedSecret,
+                            keyId = selectedKeyId,
+                            defaultThemeId = selectedThemeId,
+                            startupCommand = startupCommand.trim()
+                        )
+                        onSave(newHost)
+                    }
+                }
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

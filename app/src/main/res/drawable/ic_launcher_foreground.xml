@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Window frame within safe zone (24,24 to 84,84) -->
+    <path
+        android:fillColor="#1E293B"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.2"
+        android:pathData="M30,30 L78,30 A6,6 0 0 1 84,36 L84,72 A6,6 0 0 1 78,78 L30,78 A6,6 0 0 1 24,72 L24,36 A6,6 0 0 1 30,30 Z" />
+    
+    <!-- Title bar dots with Kitty accent colors -->
+    <path
+        android:fillColor="#F43F5E"
+        android:pathData="M31,37 A2,2 0 1 1 31,37.01 Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M37,37 A2,2 0 1 1 37,37.01 Z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M43,37 A2,2 0 1 1 43,37.01 Z" />
+
+    <!-- Title bar divider -->
+    <path
+        android:strokeColor="#334155"
+        android:strokeWidth="1.2"
+        android:pathData="M24,43 L84,43" />
+
+    <!-- Terminal Prompt symbol > with cyan gradient -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,51 L44,58 L34,65" />
+
+    <!-- Kitty ears cute glyph on prompt header -->
+    <path
+        android:fillColor="#A855F7"
+        android:pathData="M68,34 L72,31 L74,35 Z M76,35 L78,31 L82,34 Z" />
+
+    <!-- Glowing Cursor block _ with Rainglow purple/pink glow -->
+    <path
+        android:fillColor="#C084FC"
+        android:pathData="M48,63 L62,63 L62,67 L48,67 Z" />
+        
+    <!-- SSH Secure Lock badge -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M70,55 A2,2 0 0 1 74,55 L74,58 L70,58 Z M68,58 L76,58 L76,66 L68,66 Z" />
+</vector>

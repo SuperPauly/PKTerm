@@ -1,0 +1,133 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build Type (debug is pre-signed and immediately installable)'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+      run_tests:
+        description: 'Run unit & Robolectric tests before assembling APK'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  build:
+    name: Build Installable APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore Keystore and Environment Files
+        run: |
+          echo "Setting up environment and keystore..."
+          # Ensure .env exists for Secrets Gradle Plugin
+          if [ ! -f ".env" ]; then
+            if [ -f ".env.example" ]; then
+              cp .env.example .env
+              echo "Created .env from .env.example"
+            else
+              touch .env
+              echo "Created blank .env"
+            fi
+          fi
+
+          # Ensure debug.keystore exists for signing the APK
+          if [ ! -f "debug.keystore" ]; then
+            if [ -f "debug.keystore.base64" ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+              echo "Decoded debug.keystore from debug.keystore.base64"
+            else
+              echo "Generating fallback debug keystore..."
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -alias androiddebugkey \
+                -keypass android \
+                -storepass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Make Gradlew Executable
+        run: chmod +x ./gradlew
+
+      - name: Run Unit Tests (Optional)
+        if: ${{ inputs.run_tests == true }}
+        run: ./gradlew testDebugUnitTest
+
+      - name: Build Debug APK
+        if: ${{ inputs.build_type == 'debug' }}
+        run: ./gradlew assembleDebug
+
+      - name: Build Release APK
+        if: ${{ inputs.build_type == 'release' }}
+        run: ./gradlew assembleRelease
+
+      - name: Prepare APK Output
+        id: apk_info
+        run: |
+          mkdir -p output_apk
+          find app/build/outputs/apk -type f -name "*.apk" -exec cp {} output_apk/ \;
+          echo "Found APKs in output_apk:"
+          ls -lh output_apk/
+
+          APK_COUNT=$(ls -1 output_apk/*.apk 2>/dev/null | wc -l)
+          if [ "$APK_COUNT" -eq 0 ]; then
+            echo "Error: No APK found after build!"
+            exit 1
+          fi
+
+          echo "apk_count=$APK_COUNT" >> $GITHUB_OUTPUT
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: installable-apk-${{ inputs.build_type }}
+          path: output_apk/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Job Summary
+        run: |
+          echo "### 🚀 Android APK Build Complete!" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Build Type:** \`${{ inputs.build_type }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "#### Generated APKs" >> $GITHUB_STEP_SUMMARY
+          echo "| File Name | File Size |" >> $GITHUB_STEP_SUMMARY
+          echo "| --- | --- |" >> $GITHUB_STEP_SUMMARY
+          for apk in output_apk/*.apk; do
+            filename=$(basename "$apk")
+            filesize=$(ls -lh "$apk" | awk '{print $5}')
+            echo "| \`$filename\` | $filesize |" >> $GITHUB_STEP_SUMMARY
+          done
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "👉 **How to install:**" >> $GITHUB_STEP_SUMMARY
+          echo "1. Go to the **Summary** tab of this GitHub Actions workflow run." >> $GITHUB_STEP_SUMMARY
+          echo "2. Scroll down to the **Artifacts** section and download \`installable-apk-${{ inputs.build_type }}\`." >> $GITHUB_STEP_SUMMARY
+          echo "3. Extract the downloaded ZIP file and transfer the APK to your Android device." >> $GITHUB_STEP_SUMMARY
+          echo "4. Tap the APK file on your device to install and test the app!" >> $GITHUB_STEP_SUMMARY
