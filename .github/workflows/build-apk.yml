@@ -17,10 +17,18 @@ on:
         default: false
         type: boolean
 
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}-${{ inputs.build_type }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build Installable APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout Repository
@@ -36,6 +44,10 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           cmdline-tools-version: 11076708
+          # The action's default packages include the obsolete 'tools' package,
+          # which sdkmanager can no longer find (exit code 1). Install only what
+          # is needed; Gradle fetches the rest it requires.
+          packages: 'platform-tools'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -92,7 +104,7 @@ jobs:
         id: apk_info
         run: |
           mkdir -p output_apk
-          find app/build/outputs/apk -type f -name "*.apk" -exec cp {} output_apk/ \;
+          find . -path "*/build/outputs/apk/*" -type f -name "*.apk" -exec cp {} output_apk/ \;
           echo "Found APKs in output_apk:"
           ls -lh output_apk/
 
@@ -102,7 +114,11 @@ jobs:
             exit 1
           fi
 
-          echo "apk_count=$APK_COUNT" >> $GITHUB_OUTPUT
+          if ls output_apk/*unsigned*.apk >/dev/null 2>&1; then
+            echo "::warning::Release APK is unsigned and cannot be installed directly. Configure a signingConfig for release builds."
+          fi
+
+          echo "apk_count=$APK_COUNT" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
