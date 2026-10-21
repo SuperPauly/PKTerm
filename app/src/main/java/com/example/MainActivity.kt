@@ -70,13 +70,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun KittySshApp(database: AppDatabase) {
     val scope = rememberCoroutineScope()
-    val sessionManager = remember { SessionManager(scope) }
+    val sessionManager = remember { SessionManager(scope, database) }
 
     var currentDestination by remember { mutableStateOf(NavDestination.TERMINAL) }
     var editingFilePath by remember { mutableStateOf<String?>(null) }
 
     val tabs by sessionManager.tabs.collectAsState()
     val activeTabId by sessionManager.activeTabId.collectAsState()
+    val pendingHostKeyPrompt by sessionManager.pendingHostKeyPrompt.collectAsState()
     val activeTab = sessionManager.getActiveTab()
 
     // Handle Android system back gesture: returns towards Terminal
@@ -178,5 +179,13 @@ fun KittySshApp(database: AppDatabase) {
                 }
             }
         }
+    }
+
+    // Global SSH Host Key Fingerprint Verification Dialog (MITM Protection)
+    pendingHostKeyPrompt?.let { promptDetails ->
+        com.example.ui.connections.HostKeyVerificationDialog(
+            details = promptDetails,
+            onDismiss = { sessionManager.dismissHostKeyPrompt() }
+        )
     }
 }

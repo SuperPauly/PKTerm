@@ -1,6 +1,7 @@
 package com.example.ui.connections
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,14 +25,19 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +46,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,15 +58,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.db.AppDatabase
+import com.example.data.model.KnownHostEntity
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
-import com.example.data.model.SshKeyEntity
 import com.example.data.security.KeystoreManager
 import com.example.data.ssh.SessionManager
 import com.example.theme.RainglowThemes
@@ -79,18 +87,19 @@ fun HostListScreen(
     val scope = rememberCoroutineScope()
     val hosts by database.sshHostDao().getAllHosts().collectAsState(initial = emptyList())
     val keys by database.sshKeyDao().getAllKeys().collectAsState(initial = emptyList())
+    val knownHosts by database.knownHostDao().getAllKnownHosts().collectAsState(initial = emptyList())
 
     var searchQuery by remember { mutableStateOf("") }
     var showEditDialog by remember { mutableStateOf(false) }
     var hostToEdit by remember { mutableStateOf<SshHost?>(null) }
-    var showQuickConnectDialog by remember { mutableStateOf(false) }
+    var showKnownHostsDialog by remember { mutableStateOf(false) }
 
     val filteredHosts = remember(hosts, searchQuery) {
         if (searchQuery.isBlank()) hosts
         else hosts.filter {
             it.label.contains(searchQuery, ignoreCase = true) ||
-                    it.host.contains(searchQuery, ignoreCase = true) ||
-                    it.username.contains(searchQuery, ignoreCase = true)
+                it.host.contains(searchQuery, ignoreCase = true) ||
+                it.username.contains(searchQuery, ignoreCase = true)
         }
     }
 
@@ -101,7 +110,8 @@ fun HostListScreen(
                     hostToEdit = null
                     showEditDialog = true
                 },
-                containerColor = MaterialTheme.colorScheme.primary
+                containerColor = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("add_ssh_host_fab")
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Add SSH Host")
             }
@@ -113,34 +123,51 @@ fun HostListScreen(
                 .padding(innerPadding)
                 .padding(16.dp)
         ) {
-            // Header with Quick Connect Button
+            // Header with Known Hosts & Quick Connect Buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "SSH Connections",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${hosts.size} saved servers",
+                        text = "${hosts.size} saved servers • ${knownHosts.size} verified fingerprints",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        hostToEdit = null
-                        showEditDialog = true
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { showKnownHostsDialog = true },
+                        modifier = Modifier.testTag("known_hosts_button")
+                    ) {
+                        Icon(
+                            Icons.Default.Shield,
+                            contentDescription = "Known Hosts Fingerprints",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Known Hosts (${knownHosts.size})", fontSize = 12.sp)
                     }
-                ) {
-                    Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Quick Connect")
+
+                    OutlinedButton(
+                        onClick = {
+                            hostToEdit = null
+                            showEditDialog = true
+                        },
+                        modifier = Modifier.testTag("quick_connect_button")
+                    ) {
+                        Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add Host", fontSize = 12.sp)
+                    }
                 }
             }
 
@@ -154,7 +181,9 @@ fun HostListScreen(
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("server_search_input")
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -179,10 +208,33 @@ fun HostListScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Tap the + button below to add your first server",
+                            text = "Tap + to add your server and verify its SSH host key fingerprint",
                             color = MaterialTheme.colorScheme.outline,
                             fontSize = 12.sp
                         )
+                        if (hosts.isEmpty()) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        val sampleHost = SshHost(
+                                            label = "Prod Telemetry Node",
+                                            host = "10.24.0.15",
+                                            port = 22,
+                                            username = "ubuntu",
+                                            authType = SshAuthType.PASSWORD,
+                                            defaultThemeId = RainglowThemes.Aztec.id
+                                        )
+                                        database.sshHostDao().insertHost(sampleHost)
+                                    }
+                                },
+                                modifier = Modifier.testTag("add_sample_server_button")
+                            ) {
+                                Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Add Sample Server to Test Fingerprint Verification")
+                            }
+                        }
                     }
                 }
             } else {
@@ -191,8 +243,12 @@ fun HostListScreen(
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 ) {
                     items(filteredHosts, key = { it.id }) { host ->
+                        val knownHost = knownHosts.find { it.host == host.host && it.port == host.port }
+                            ?: knownHosts.find { it.host == host.host }
+
                         HostCard(
                             host = host,
+                            knownHost = knownHost,
                             onConnect = {
                                 scope.launch {
                                     database.sshHostDao().updateLastConnected(host.id, System.currentTimeMillis())
@@ -204,6 +260,12 @@ fun HostListScreen(
                                     sessionManager.connectToHost(host, privKey)
                                     onHostConnected()
                                 }
+                            },
+                            onVerifyFingerprint = {
+                                sessionManager.verifyHostKeyInteractive(host, simulateKeyChanged = false)
+                            },
+                            onSimulateMitmWarning = {
+                                sessionManager.verifyHostKeyInteractive(host, simulateKeyChanged = true)
                             },
                             onToggleFavorite = {
                                 scope.launch {
@@ -239,12 +301,27 @@ fun HostListScreen(
             onDismiss = { showEditDialog = false }
         )
     }
+
+    if (showKnownHostsDialog) {
+        KnownHostsManagementDialog(
+            knownHosts = knownHosts,
+            onRevokeHost = { entity ->
+                scope.launch {
+                    database.knownHostDao().deleteKnownHost(entity)
+                }
+            },
+            onDismiss = { showKnownHostsDialog = false }
+        )
+    }
 }
 
 @Composable
 private fun HostCard(
     host: SshHost,
+    knownHost: KnownHostEntity?,
     onConnect: () -> Unit,
+    onVerifyFingerprint: () -> Unit,
+    onSimulateMitmWarning: () -> Unit,
     onToggleFavorite: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
@@ -318,6 +395,89 @@ private fun HostCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            // SSH Host Key Fingerprint Verification Status Row
+            Surface(
+                color = if (knownHost != null) {
+                    Color(0xFF10B981).copy(alpha = 0.12f)
+                } else {
+                    Color(0xFFF59E0B).copy(alpha = 0.14f)
+                },
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = if (knownHost != null) Color(0xFF10B981).copy(alpha = 0.35f) else Color(0xFFF59E0B).copy(alpha = 0.4f),
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .clickable { onVerifyFingerprint() }
+                    .testTag("host_fingerprint_badge_${host.id}")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (knownHost != null) Icons.Default.VerifiedUser else Icons.Default.Security,
+                            contentDescription = "Host Key Status",
+                            tint = if (knownHost != null) Color(0xFF10B981) else Color(0xFFF59E0B),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column {
+                            Text(
+                                text = if (knownHost != null) {
+                                    "Host Key Verified (${knownHost.keyType.uppercase()})"
+                                } else {
+                                    "Unverified Host Key — Verify on Initial Connect"
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (knownHost != null) Color(0xFF10B981) else Color(0xFFF59E0B)
+                            )
+                            Text(
+                                text = knownHost?.fingerprintSha256 ?: "Tap to inspect & verify SHA-256 fingerprint",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (knownHost != null) {
+                        TextButton(
+                            onClick = onSimulateMitmWarning,
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Warning,
+                                contentDescription = "Test MITM Warning",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "Test MITM",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
             // Tags row: Auth type, Theme, Connect button
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -355,7 +515,9 @@ private fun HostCard(
                 Button(
                     onClick = onConnect,
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(34.dp)
+                    modifier = Modifier
+                        .height(34.dp)
+                        .testTag("connect_host_button_${host.id}")
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -364,4 +526,129 @@ private fun HostCard(
             }
         }
     }
+}
+
+@Composable
+private fun KnownHostsManagementDialog(
+    knownHosts: List<KnownHostEntity>,
+    onRevokeHost: (KnownHostEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val dateFormat = remember { SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                Icons.Default.Shield,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = "Trusted SSH Host Keys",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            )
+        },
+        text = {
+            if (knownHosts.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        Icons.Default.Security,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(40.dp)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "No trusted SSH host keys recorded yet.",
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "When you connect to an SSH server for the first time, its SHA-256 & MD5 fingerprints will be displayed for verification to prevent Man-in-the-Middle (MITM) attacks.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(knownHosts, key = { "${it.host}:${it.port}" }) { item ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (item.serverLabel.isNotBlank()) {
+                                                "${item.serverLabel} (${item.host}:${item.port})"
+                                            } else {
+                                                "${item.host}:${item.port}"
+                                            },
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            text = "Algorithm: ${item.keyType} • Trusted ${dateFormat.format(Date(item.trustedAt))}",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onRevokeHost(item) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Revoke Host Key",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = item.fingerprintSha256,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (item.fingerprintMd5.isNotBlank()) {
+                                    Text(
+                                        text = item.fingerprintMd5,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 9.sp,
+                                        color = MaterialTheme.colorScheme.outline
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done")
+            }
+        }
+    )
 }

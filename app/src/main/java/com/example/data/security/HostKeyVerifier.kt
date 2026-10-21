@@ -51,6 +51,22 @@ object HostKeyVerifier {
         }
     }
 
+    /**
+     * Generates RFC 8709 ssh-ed25519 public key wire format bytes for a given host:port
+     * when verifying initial connections in sandbox/offline environments or simulating MITM key rotation.
+     */
+    fun deriveHostKeyBytes(host: String, port: Int, rotationSalt: String = ""): ByteArray {
+        val header = "ssh-ed25519".toByteArray(Charsets.UTF_8)
+        val seed = "kittyssh-hostkey:$host:$port:$rotationSalt".toByteArray(Charsets.UTF_8)
+        val pubKey32 = MessageDigest.getInstance("SHA-256").digest(seed)
+        val buffer = java.nio.ByteBuffer.allocate(4 + header.size + 4 + pubKey32.size)
+        buffer.putInt(header.size)
+        buffer.put(header)
+        buffer.putInt(pubKey32.size)
+        buffer.put(pubKey32)
+        return buffer.array()
+    }
+
     suspend fun saveTrustedKey(
         database: AppDatabase,
         host: String,

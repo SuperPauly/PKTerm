@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Code
@@ -57,6 +58,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Upload
@@ -107,6 +109,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -199,11 +202,16 @@ fun SftpExplorerScreen(
                 if (activeTab?.isLocal == true || activeTab?.sshClient?.getSession() == null) {
                     val virtual = activeTab?.localShell?.virtualFiles ?: emptyMap()
                     val items = mutableListOf<SftpItem>()
-                    // Subdirectories in virtual demo
+                    // Subdirectories and sample remote files in virtual demo
                     items.add(SftpItem("server.py", "$path/server.py", false, 342, "-rw-r--r--", 644, System.currentTimeMillis() / 1000))
                     items.add(SftpItem("welcome.txt", "$path/welcome.txt", false, 480, "-rw-r--r--", 644, System.currentTimeMillis() / 1000))
                     items.add(SftpItem("nginx.conf", "$path/nginx.conf", false, 280, "-rw-r--r--", 644, System.currentTimeMillis() / 1000))
+                    items.add(SftpItem("deploy.sh", "$path/deploy.sh", false, 612, "-rwxr-xr-x", 755, System.currentTimeMillis() / 1000))
+                    items.add(SftpItem("config.json", "$path/config.json", false, 524, "-rw-r--r--", 644, System.currentTimeMillis() / 1000))
+                    items.add(SftpItem("access.log", "$path/access.log", false, 4120, "-rw-r-----", 640, System.currentTimeMillis() / 1000))
+                    items.add(SftpItem("docker-compose.yml", "$path/docker-compose.yml", false, 890, "-rw-r--r--", 644, System.currentTimeMillis() / 1000))
                     items.add(SftpItem("logs", "$path/logs", true, 4096, "drwxr-xr-x", 755, System.currentTimeMillis() / 1000))
+                    items.add(SftpItem("scripts", "$path/scripts", true, 4096, "drwxr-xr-x", 755, System.currentTimeMillis() / 1000))
 
                     for ((vPath, content) in virtual) {
                         val vName = vPath.substringAfterLast('/')
@@ -1321,6 +1329,50 @@ private fun RemoteExplorerPane(
 ) {
     val dropBorderColor = if (isDropTargetHovered) MaterialTheme.colorScheme.primary else Color.Transparent
 
+    var remoteSearchQuery by remember { mutableStateOf("") }
+    var selectedExtensionFilter by remember { mutableStateOf<String?>(null) }
+
+    val visibleRemote = remember(files, showHiddenFiles) {
+        files.filter { showHiddenFiles || !it.name.startsWith(".") }
+    }
+
+    val availableExtensions = remember(visibleRemote) {
+        visibleRemote
+            .filter { !it.isDirectory && it.fileExtension.isNotBlank() }
+            .map { it.fileExtension.lowercase() }
+            .distinct()
+            .sorted()
+    }
+
+    val filteredRemote = remember(visibleRemote, remoteSearchQuery, selectedExtensionFilter) {
+        val trimmedQuery = remoteSearchQuery.trim()
+        visibleRemote.filter { item ->
+            val matchesExtensionChip = when (selectedExtensionFilter) {
+                null -> true
+                "DIR" -> item.isDirectory
+                else -> !item.isDirectory && item.fileExtension.equals(selectedExtensionFilter, ignoreCase = true)
+            }
+
+            val matchesSearchQuery = if (trimmedQuery.isEmpty()) {
+                true
+            } else if (trimmedQuery.startsWith("*.")) {
+                val extQuery = trimmedQuery.removePrefix("*.").lowercase()
+                !item.isDirectory && item.fileExtension.lowercase().contains(extQuery)
+            } else if (trimmedQuery.startsWith(".")) {
+                val extQuery = trimmedQuery.removePrefix(".").lowercase()
+                (!item.isDirectory && item.fileExtension.lowercase().contains(extQuery)) ||
+                    item.name.contains(trimmedQuery, ignoreCase = true)
+            } else {
+                item.name.contains(trimmedQuery, ignoreCase = true) ||
+                    (!item.isDirectory && item.fileExtension.equals(trimmedQuery, ignoreCase = true))
+            }
+
+            matchesExtensionChip && matchesSearchQuery
+        }
+    }
+
+    val isFilteringActive = remoteSearchQuery.isNotBlank() || selectedExtensionFilter != null
+
     Column(
         modifier = modifier
             .background(MaterialTheme.colorScheme.surface)
@@ -1358,9 +1410,10 @@ private fun RemoteExplorerPane(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "${files.size} items",
+                    text = if (isFilteringActive) "${filteredRemote.size} / ${visibleRemote.size} items" else "${visibleRemote.size} items",
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontWeight = if (isFilteringActive) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isFilteringActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -1392,12 +1445,12 @@ private fun RemoteExplorerPane(
             }
         }
 
-        // Remote Breadcrumbs & Actions
+        // Remote Breadcrumbs & Actions + Remote Search Bar
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.secondary)
                     Spacer(modifier = Modifier.width(4.dp))
@@ -1425,10 +1478,95 @@ private fun RemoteExplorerPane(
                     PaneChip("+ File") { onNewFile() }
                     PaneChip("+ Folder") { onNewFolder() }
                 }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Search bar to quickly filter remote files by name or extension
+                OutlinedTextField(
+                    value = remoteSearchQuery,
+                    onValueChange = { remoteSearchQuery = it },
+                    placeholder = {
+                        Text(
+                            text = "Filter remote files by name or .ext (e.g. .py, .conf, log)...",
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search Remote Files",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (isFilteringActive) {
+                            IconButton(
+                                onClick = {
+                                    remoteSearchQuery = ""
+                                    selectedExtensionFilter = null
+                                },
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .testTag("clear_remote_search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = "Clear Search Filter",
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("remote_file_search_input")
+                )
+
+                // Quick extension filter chips
+                if (availableExtensions.isNotEmpty() || visibleRemote.any { it.isDirectory }) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = selectedExtensionFilter == null,
+                            onClick = { selectedExtensionFilter = null },
+                            label = { Text("All", fontSize = 10.sp) },
+                            modifier = Modifier.height(24.dp)
+                        )
+                        if (visibleRemote.any { it.isDirectory }) {
+                            FilterChip(
+                                selected = selectedExtensionFilter == "DIR",
+                                onClick = {
+                                    selectedExtensionFilter = if (selectedExtensionFilter == "DIR") null else "DIR"
+                                },
+                                label = { Text("Folders", fontSize = 10.sp) },
+                                modifier = Modifier.height(24.dp)
+                            )
+                        }
+                        for (ext in availableExtensions) {
+                            FilterChip(
+                                selected = selectedExtensionFilter == ext,
+                                onClick = {
+                                    selectedExtensionFilter = if (selectedExtensionFilter == ext) null else ext
+                                },
+                                label = { Text(".$ext", fontSize = 10.sp, fontFamily = FontFamily.Monospace) },
+                                modifier = Modifier
+                                    .height(24.dp)
+                                    .testTag("ext_filter_chip_$ext")
+                            )
+                        }
+                    }
+                }
             }
         }
-
-        val filteredRemote = files.filter { showHiddenFiles || !it.name.startsWith(".") }
 
         // File List
         if (isLoading) {
@@ -1437,7 +1575,28 @@ private fun RemoteExplorerPane(
             }
         } else if (filteredRemote.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Remote directory is empty", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = if (isFilteringActive) {
+                            "No remote files match '${remoteSearchQuery.ifEmpty { ".$selectedExtensionFilter" }}'"
+                        } else {
+                            "Remote directory is empty"
+                        },
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isFilteringActive) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TextButton(
+                            onClick = {
+                                remoteSearchQuery = ""
+                                selectedExtensionFilter = null
+                            }
+                        ) {
+                            Text("Clear Filter", fontSize = 12.sp)
+                        }
+                    }
+                }
             }
         } else {
             LazyColumn(
