@@ -186,7 +186,7 @@ fun SftpExplorerScreen(
     }
 
     // --- REMOTE SFTP STATE ---
-    var currentRemotePath by remember { mutableStateOf(if (activeTab?.isLocal == true) "/home/kitty" else "/root") }
+    var currentRemotePath by remember { mutableStateOf("/root") }
     var remoteFiles by remember { mutableStateOf<List<SftpItem>>(emptyList()) }
     var isRemoteLoading by remember { mutableStateOf(false) }
     var showHiddenFiles by remember { mutableStateOf(false) }
@@ -199,27 +199,9 @@ fun SftpExplorerScreen(
         scope.launch {
             isRemoteLoading = true
             try {
-                if (activeTab?.isLocal == true || activeTab?.sshClient?.getSession() == null) {
-                    val virtual = activeTab?.localShell?.virtualFiles ?: emptyMap()
-                    val items = mutableListOf<SftpItem>()
-                    // Subdirectories and sample remote files in virtual demo
-                    items.add(SftpItem("server.py", "$path/server.py", false, 342, "-rw-r--r--", 644, System.currentTimeMillis() / 1000))
-                    items.add(SftpItem("welcome.txt", "$path/welcome.txt", false, 480, "-rw-r--r--", 644, System.currentTimeMillis() / 1000))
-                    items.add(SftpItem("nginx.conf", "$path/nginx.conf", false, 280, "-rw-r--r--", 644, System.currentTimeMillis() / 1000))
-                    items.add(SftpItem("deploy.sh", "$path/deploy.sh", false, 612, "-rwxr-xr-x", 755, System.currentTimeMillis() / 1000))
-                    items.add(SftpItem("config.json", "$path/config.json", false, 524, "-rw-r--r--", 644, System.currentTimeMillis() / 1000))
-                    items.add(SftpItem("access.log", "$path/access.log", false, 4120, "-rw-r-----", 640, System.currentTimeMillis() / 1000))
-                    items.add(SftpItem("docker-compose.yml", "$path/docker-compose.yml", false, 890, "-rw-r--r--", 644, System.currentTimeMillis() / 1000))
-                    items.add(SftpItem("logs", "$path/logs", true, 4096, "drwxr-xr-x", 755, System.currentTimeMillis() / 1000))
-                    items.add(SftpItem("scripts", "$path/scripts", true, 4096, "drwxr-xr-x", 755, System.currentTimeMillis() / 1000))
-
-                    for ((vPath, content) in virtual) {
-                        val vName = vPath.substringAfterLast('/')
-                        if (items.none { it.name == vName }) {
-                            items.add(SftpItem(vName, vPath, false, content.length.toLong(), "-rw-r--r--", 644, System.currentTimeMillis() / 1000))
-                        }
-                    }
-                    remoteFiles = items.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
+                val session = activeTab?.sshClient?.getSession()
+                if (session == null || !session.isConnected) {
+                    remoteFiles = emptyList()
                 } else {
                     remoteFiles = sftpManager.listDirectory(path)
                 }
@@ -256,17 +238,17 @@ fun SftpExplorerScreen(
             transferMessage = "Transferring '${localItem.name}' ➔ Remote ($targetRemoteDir)..."
             transferProgress = 0f
             try {
+                val session = activeTab?.sshClient?.getSession()
+                if (session == null || !session.isConnected) {
+                    Toast.makeText(context, "No active SSH session connected", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
                 val localFile = File(localItem.path)
                 val targetRemotePath = if (targetRemoteDir.endsWith("/")) "$targetRemoteDir${localItem.name}" else "$targetRemoteDir/${localItem.name}"
 
-                if (activeTab?.isLocal == true || activeTab?.sshClient?.getSession() == null) {
-                    val content = if (localFile.exists()) localFile.readText(Charsets.UTF_8) else "Local uploaded content"
-                    activeTab?.localShell?.virtualFiles?.put(targetRemotePath, content)
-                } else {
-                    localFile.inputStream().use { stream ->
-                        sftpManager.uploadFile(stream, targetRemotePath, localFile.length()) { progress ->
-                            transferProgress = progress
-                        }
+                localFile.inputStream().use { stream ->
+                    sftpManager.uploadFile(stream, targetRemotePath, localFile.length()) { progress ->
+                        transferProgress = progress
                     }
                 }
                 Toast.makeText(context, "Uploaded ${localItem.name} to Remote server!", Toast.LENGTH_SHORT).show()
@@ -286,16 +268,15 @@ fun SftpExplorerScreen(
             transferMessage = "Transferring '${remoteItem.name}' ➔ Local (${targetLocalDirectory.name})..."
             transferProgress = 0f
             try {
+                val session = activeTab?.sshClient?.getSession()
+                if (session == null || !session.isConnected) {
+                    Toast.makeText(context, "No active SSH session connected", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
                 val destFile = File(targetLocalDirectory, remoteItem.name)
-                if (activeTab?.isLocal == true || activeTab?.sshClient?.getSession() == null) {
-                    val content = activeTab?.localShell?.virtualFiles?.get(remoteItem.path)
-                        ?: activeTab?.localShell?.virtualFiles?.values?.firstOrNull() ?: "# Downloaded content"
-                    destFile.writeText(content, Charsets.UTF_8)
-                } else {
-                    destFile.outputStream().use { os ->
-                        sftpManager.downloadFile(remoteItem.path, os) { progress ->
-                            transferProgress = progress
-                        }
+                destFile.outputStream().use { os ->
+                    sftpManager.downloadFile(remoteItem.path, os) { progress ->
+                        transferProgress = progress
                     }
                 }
                 Toast.makeText(context, "Downloaded ${remoteItem.name} to Local Storage!", Toast.LENGTH_SHORT).show()
@@ -353,14 +334,14 @@ fun SftpExplorerScreen(
                 transferMessage = "Downloading ${item.name} to external storage..."
                 transferProgress = 0f
                 try {
+                    val session = activeTab?.sshClient?.getSession()
+                    if (session == null || !session.isConnected) {
+                        Toast.makeText(context, "No active SSH session connected", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
                     context.contentResolver.openOutputStream(uri)?.use { os ->
-                        if (activeTab?.isLocal == true || activeTab?.sshClient?.getSession() == null) {
-                            val content = activeTab?.localShell?.virtualFiles?.get(item.path) ?: "File content"
-                            os.write(content.toByteArray(Charsets.UTF_8))
-                        } else {
-                            sftpManager.downloadFile(item.path, os) { progress ->
-                                transferProgress = progress
-                            }
+                        sftpManager.downloadFile(item.path, os) { progress ->
+                            transferProgress = progress
                         }
                     }
                     Toast.makeText(context, "Downloaded ${item.name}", Toast.LENGTH_SHORT).show()
@@ -494,7 +475,7 @@ fun SftpExplorerScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.Public, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (activeTab?.isLocal == true) "Sandbox" else activeTab?.title ?: "Remote", fontSize = 12.sp)
+                                    Text(activeTab?.title ?: "Remote Host", fontSize = 12.sp)
                                 }
                             }
                         )
@@ -566,7 +547,7 @@ fun SftpExplorerScreen(
                                         files = remoteFiles,
                                         isLoading = isRemoteLoading,
                                         showHiddenFiles = showHiddenFiles,
-                                        activeTabTitle = if (activeTab?.isLocal == true) "Sandbox" else activeTab?.title ?: "Remote Host",
+                                        activeTabTitle = activeTab?.title ?: "Remote Host",
                                         isDropTargetHovered = isOverRemoteTarget,
                                         onNavigatePath = { currentRemotePath = it },
                                         onItemClick = { item ->
@@ -677,7 +658,7 @@ fun SftpExplorerScreen(
                                         files = remoteFiles,
                                         isLoading = isRemoteLoading,
                                         showHiddenFiles = showHiddenFiles,
-                                        activeTabTitle = if (activeTab?.isLocal == true) "Sandbox" else activeTab?.title ?: "Remote Host",
+                                        activeTabTitle = activeTab?.title ?: "Remote Host",
                                         isDropTargetHovered = isOverRemoteTarget,
                                         onNavigatePath = { currentRemotePath = it },
                                         onItemClick = { item ->
@@ -746,7 +727,7 @@ fun SftpExplorerScreen(
                                 files = remoteFiles,
                                 isLoading = isRemoteLoading,
                                 showHiddenFiles = showHiddenFiles,
-                                activeTabTitle = if (activeTab?.isLocal == true) "Sandbox" else activeTab?.title ?: "Remote Host",
+                                activeTabTitle = activeTab?.title ?: "Remote Host",
                                 isDropTargetHovered = false,
                                 onNavigatePath = { currentRemotePath = it },
                                 onItemClick = { item ->
@@ -916,11 +897,12 @@ fun SftpExplorerScreen(
                         selectedRemoteItemForActions = null
                         scope.launch {
                             try {
-                                if (activeTab?.isLocal == true || activeTab?.sshClient?.getSession() == null) {
-                                    activeTab?.localShell?.virtualFiles?.remove(target.path)
-                                } else {
-                                    sftpManager.delete(target.path, target.isDirectory)
+                                val session = activeTab?.sshClient?.getSession()
+                                if (session == null || !session.isConnected) {
+                                    Toast.makeText(context, "No active SSH session connected", Toast.LENGTH_SHORT).show()
+                                    return@launch
                                 }
+                                sftpManager.delete(target.path, target.isDirectory)
                                 Toast.makeText(context, "Deleted ${target.name}", Toast.LENGTH_SHORT).show()
                                 refreshRemoteDirectory(currentRemotePath)
                             } catch (e: Exception) {
@@ -1061,11 +1043,12 @@ fun SftpExplorerScreen(
                             val target = if (currentRemotePath.endsWith("/")) "$currentRemotePath$fileName" else "$currentRemotePath/$fileName"
                             scope.launch {
                                 try {
-                                    if (activeTab?.isLocal == true || activeTab?.sshClient?.getSession() == null) {
-                                        activeTab?.localShell?.virtualFiles?.put(target, "# New File\n")
-                                    } else {
-                                        sftpManager.writeFileContent(target, "")
+                                    val session = activeTab?.sshClient?.getSession()
+                                    if (session == null || !session.isConnected) {
+                                        Toast.makeText(context, "No active SSH session connected", Toast.LENGTH_SHORT).show()
+                                        return@launch
                                     }
+                                    sftpManager.writeFileContent(target, "")
                                     refreshRemoteDirectory(currentRemotePath)
                                     onOpenFileInEditor(target)
                                 } catch (e: Exception) {

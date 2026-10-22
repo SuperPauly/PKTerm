@@ -5,17 +5,26 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.example.data.model.KnownHostEntity
+import com.example.data.model.SavedSessionEntity
 import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
 import com.example.data.model.SnippetEntity
 import com.example.data.model.MacroEntity
 
 @Database(
-    entities = [SshHost::class, SshKeyEntity::class, SnippetEntity::class, MacroEntity::class, KnownHostEntity::class],
-    version = 3,
+    entities = [
+        SavedSessionEntity::class,
+        SshHost::class,
+        SshKeyEntity::class,
+        SnippetEntity::class,
+        MacroEntity::class,
+        KnownHostEntity::class
+    ],
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun savedSessionDao(): SavedSessionDao
     abstract fun sshHostDao(): SshHostDao
     abstract fun sshKeyDao(): SshKeyDao
     abstract fun snippetDao(): SnippetDao

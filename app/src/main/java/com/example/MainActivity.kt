@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -41,11 +42,14 @@ import com.example.ui.terminal.TerminalFontManager
 import com.example.ui.terminal.TerminalScreen
 import com.example.ui.theme.MyApplicationTheme
 
+import com.example.ui.sessions.SavedSessionsScreen
+
 enum class NavDestination(val label: String, val icon: ImageVector) {
     TERMINAL("Terminal", Icons.Default.Terminal),
     APP_MENU("Menu & Hub", Icons.Default.Menu),
     SFTP("SFTP Files", Icons.Default.Folder),
-    SERVERS("Servers", Icons.Default.Lan),
+    SAVED_SESSIONS("Saved Sessions", Icons.Default.Lan),
+    SERVERS("Host Keys", Icons.Default.Lock),
     KEYS("Keys", Icons.Default.Key),
     SETTINGS("Settings", Icons.Default.Settings),
     MACROS("Macros", Icons.Default.PlayArrow)
@@ -72,7 +76,7 @@ fun KittySshApp(database: AppDatabase) {
     val scope = rememberCoroutineScope()
     val sessionManager = remember { SessionManager(scope, database) }
 
-    var currentDestination by remember { mutableStateOf(NavDestination.TERMINAL) }
+    var currentDestination by remember { mutableStateOf(NavDestination.SAVED_SESSIONS) }
     var editingFilePath by remember { mutableStateOf<String?>(null) }
 
     val tabs by sessionManager.tabs.collectAsState()
@@ -80,14 +84,16 @@ fun KittySshApp(database: AppDatabase) {
     val pendingHostKeyPrompt by sessionManager.pendingHostKeyPrompt.collectAsState()
     val activeTab = sessionManager.getActiveTab()
 
-    // Handle Android system back gesture: returns towards Terminal
-    BackHandler(enabled = editingFilePath != null || currentDestination != NavDestination.TERMINAL) {
+    // Handle Android system back gesture: returns towards connection screen
+    BackHandler(enabled = editingFilePath != null || currentDestination != NavDestination.SAVED_SESSIONS) {
         if (editingFilePath != null) {
             editingFilePath = null
-        } else if (currentDestination in listOf(NavDestination.SFTP, NavDestination.SERVERS, NavDestination.KEYS, NavDestination.SETTINGS, NavDestination.MACROS)) {
-            currentDestination = NavDestination.APP_MENU
+        } else if (currentDestination == NavDestination.TERMINAL) {
+            currentDestination = NavDestination.SAVED_SESSIONS
         } else if (currentDestination == NavDestination.APP_MENU) {
-            currentDestination = NavDestination.TERMINAL
+            currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS
+        } else if (currentDestination in listOf(NavDestination.SFTP, NavDestination.SERVERS, NavDestination.KEYS, NavDestination.SETTINGS, NavDestination.MACROS)) {
+            currentDestination = NavDestination.SAVED_SESSIONS
         }
     }
 
@@ -116,8 +122,9 @@ fun KittySshApp(database: AppDatabase) {
                             onOpenMenu = { currentDestination = NavDestination.APP_MENU },
                             onOpenSftp = { currentDestination = NavDestination.SFTP },
                             onOpenEditor = {
-                                editingFilePath = if (activeTab?.isLocal == true) "/home/kitty/server.py" else "/root/server.py"
-                            }
+                                editingFilePath = "/root/server.py"
+                            },
+                            onNavigateToSavedSessions = { currentDestination = NavDestination.SAVED_SESSIONS }
                         )
                     }
 
@@ -125,14 +132,17 @@ fun KittySshApp(database: AppDatabase) {
                         // Dedicated Menu / Hub page accessible via top inline tab button or hold & swipe left
                         AppMenuScreen(
                             sessionManager = sessionManager,
-                            onReturnToTerminal = { currentDestination = NavDestination.TERMINAL },
+                            onReturnToTerminal = {
+                                currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS
+                            },
                             onNavigateToSftp = { currentDestination = NavDestination.SFTP },
+                            onNavigateToSavedSessions = { currentDestination = NavDestination.SAVED_SESSIONS },
                             onNavigateToServers = { currentDestination = NavDestination.SERVERS },
                             onNavigateToKeys = { currentDestination = NavDestination.KEYS },
                             onNavigateToMacros = { currentDestination = NavDestination.MACROS },
                             onNavigateToSettings = { currentDestination = NavDestination.SETTINGS },
                             onNavigateToEditor = {
-                                editingFilePath = if (activeTab?.isLocal == true) "/home/kitty/server.py" else "/root/server.py"
+                                editingFilePath = "/root/server.py"
                             }
                         )
                     }
@@ -147,6 +157,16 @@ fun KittySshApp(database: AppDatabase) {
                         )
                     }
 
+                    NavDestination.SAVED_SESSIONS -> {
+                        SavedSessionsScreen(
+                            database = database,
+                            sessionManager = sessionManager,
+                            onSessionConnected = { currentDestination = NavDestination.TERMINAL },
+                            onOpenSftp = { currentDestination = NavDestination.SFTP },
+                            onOpenKnownHosts = { currentDestination = NavDestination.SERVERS }
+                        )
+                    }
+
                     NavDestination.SERVERS -> {
                         HostListScreen(
                             database = database,
@@ -157,7 +177,11 @@ fun KittySshApp(database: AppDatabase) {
                     }
 
                     NavDestination.KEYS -> {
-                        KeyManagementScreen(database = database)
+                        KeyManagementScreen(
+                            database = database,
+                            sessionManager = sessionManager,
+                            onHostConnected = { currentDestination = NavDestination.TERMINAL }
+                        )
                     }
 
                     NavDestination.MACROS -> {

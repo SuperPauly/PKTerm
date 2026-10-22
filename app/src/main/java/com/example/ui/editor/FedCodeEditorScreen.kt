@@ -121,12 +121,14 @@ fun FedCodeEditorScreen(
         scope.launch {
             isLoading = true
             try {
-                val content = if (activeTab?.isLocal == true || activeTab?.sshClient?.getSession() == null) {
-                    activeTab?.localShell?.virtualFiles?.get(filePath)
-                        ?: "# File: $fileName\n# Created with Fed Remote Editor\n\nprint('Hello from KittySSH!')\n"
-                } else {
-                    sftpManager.readFileContent(filePath)
+                val session = activeTab?.sshClient?.getSession()
+                if (session == null || !session.isConnected) {
+                    Toast.makeText(context, "No active SSH session. Connect to a server first.", Toast.LENGTH_SHORT).show()
+                    originalContent = ""
+                    editorContent = TextFieldValue("", TextRange(0))
+                    return@launch
                 }
+                val content = sftpManager.readFileContent(filePath)
                 originalContent = content
                 editorContent = TextFieldValue(content, TextRange(0))
                 isDirty = false
@@ -147,12 +149,13 @@ fun FedCodeEditorScreen(
         scope.launch {
             isSaving = true
             try {
-                val currentText = editorContent.text
-                if (activeTab?.isLocal == true || activeTab?.sshClient?.getSession() == null) {
-                    activeTab?.localShell?.virtualFiles?.put(filePath, currentText)
-                } else {
-                    sftpManager.writeFileContent(filePath, currentText)
+                val session = activeTab?.sshClient?.getSession()
+                if (session == null || !session.isConnected) {
+                    Toast.makeText(context, "No active SSH session. Connect to a server first.", Toast.LENGTH_SHORT).show()
+                    return@launch
                 }
+                val currentText = editorContent.text
+                sftpManager.writeFileContent(filePath, currentText)
                 originalContent = currentText
                 isDirty = false
                 Toast.makeText(context, "Saved $fileName to server", Toast.LENGTH_SHORT).show()

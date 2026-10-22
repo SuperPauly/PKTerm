@@ -25,8 +25,11 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -83,6 +86,7 @@ fun TerminalScreen(
     onOpenMenu: () -> Unit,
     onOpenSftp: () -> Unit,
     onOpenEditor: () -> Unit,
+    onNavigateToSavedSessions: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -95,6 +99,13 @@ fun TerminalScreen(
 
     var isCtrlActive by remember { mutableStateOf(false) }
     var isAltActive by remember { mutableStateOf(false) }
+
+    // If no tabs remain open, navigate to Saved Sessions
+    LaunchedEffect(tabs) {
+        if (tabs.isEmpty()) {
+            onNavigateToSavedSessions()
+        }
+    }
 
     // Persistent typography & monospaced font settings
     LaunchedEffect(Unit) {
@@ -150,9 +161,7 @@ fun TerminalScreen(
                         MacroStepType.CTRL_COMBO -> {
                             val key = step.payload.firstOrNull() ?: 'c'
                             val ctrlCode = if (key in 'a'..'z') key.code - 96 else if (key in 'A'..'Z') key.code - 64 else key.code
-                            val tab = sessionManager.getActiveTab()
-                            tab?.sshClient?.sendBytes(byteArrayOf(ctrlCode.toByte()))
-                            tab?.localShell?.handleInput(ctrlCode.toChar().toString())
+                            sessionManager.sendBytesToActiveTab(byteArrayOf(ctrlCode.toByte()))
                         }
                         MacroStepType.DELAY -> delay(step.delayMs)
                     }
@@ -174,22 +183,12 @@ fun TerminalScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Tab-based navigation component maintaining state across active sessions
-        MultitabBar(
-            tabs = tabs,
-            activeTabId = activeTabId,
-            onSelectTab = { sessionManager.selectTab(it) },
-            onCloseTab = { sessionManager.closeTab(it) },
-            onAddTab = {
-                val nextNum = tabs.size + 1
-                sessionManager.createLocalSession("Terminal $nextNum", activeTab?.theme ?: com.example.theme.RainglowThemes.Aztec)
-            },
-            onOpenMenu = onOpenMenu, // Accessible by button inline with tabs at top
-            onOpenThemeSelector = { showThemeSheet = true },
-            onRenameTab = {
-                renameInputText = activeTab?.title ?: ""
-                showRenameDialog = true
-            }
+        // Compose TabbedSessionManager enabling seamless multi-tab SSH connections
+        TabbedSessionManager(
+            sessionManager = sessionManager,
+            database = database,
+            onOpenMenu = onOpenMenu,
+            onNavigateToSavedSessions = onNavigateToSavedSessions
         )
 
         // Terminal Action Bar
@@ -408,6 +407,45 @@ fun TerminalScreen(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Terminal,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = "No Active SSH Session",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Connect to a remote server or VPS to open an interactive terminal session.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(
+                            onClick = onNavigateToSavedSessions,
+                            modifier = Modifier.testTag("connect_server_empty_state_button")
+                        ) {
+                            Icon(Icons.Default.Lan, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Open Saved Sessions")
+                        }
+                    }
+                }
             }
         }
 
@@ -516,14 +554,5 @@ fun TerminalScreen(
             theme = activeTab?.theme ?: com.example.theme.RainglowThemes.Aztec,
             onDismissRequest = { showFontSelectionSheet = false }
         )
-    }
-}
-
-private fun SessionManager.sendBytesToActiveTab(bytes: ByteArray) {
-    val tab = getActiveTab() ?: return
-    if (tab.isLocal) {
-        tab.localShell?.handleInput(String(bytes, Charsets.UTF_8))
-    } else {
-        tab.sshClient?.sendBytes(bytes)
     }
 }

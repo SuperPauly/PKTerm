@@ -252,12 +252,15 @@ fun HostListScreen(
                             onConnect = {
                                 scope.launch {
                                     database.sshHostDao().updateLastConnected(host.id, System.currentTimeMillis())
-                                    val privKey = host.keyId?.let { kId ->
-                                        database.sshKeyDao().getKeyById(kId)?.let { keyEntity ->
-                                            KeystoreManager.decrypt(keyEntity.encryptedPrivateKey)
-                                        }
+                                    val keyEntity = host.keyId?.let { kId ->
+                                        database.sshKeyDao().getKeyById(kId)
                                     }
-                                    sessionManager.connectToHost(host, privKey)
+                                    val privKey = keyEntity?.let { KeystoreManager.decrypt(it.encryptedPrivateKey) }
+                                    sessionManager.connectToHost(
+                                        host = host,
+                                        privateKeyPem = privKey,
+                                        publicKeyOpenSsh = keyEntity?.publicKey
+                                    )
                                     onHostConnected()
                                 }
                             },

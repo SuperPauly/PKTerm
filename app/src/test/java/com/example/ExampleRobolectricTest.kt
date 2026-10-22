@@ -7,6 +7,7 @@ import com.example.kitty.KittyProtocol
 import com.example.kitty.TerminalBuffer
 import com.example.theme.RainglowThemes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,13 +49,38 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `verify rainglow themes availability`() {
-        assertTrue(RainglowThemes.allThemes.size >= 14)
+    fun `verify rainglow themes availability and dark light collections`() {
+        // Verify extensive collection of themes (at least 35 themes)
+        assertTrue(RainglowThemes.allThemes.size >= 35)
+
+        // Verify dark themes collection
+        assertTrue(RainglowThemes.darkThemes.size >= 20)
+        assertTrue(RainglowThemes.darkThemes.all { it.isDark })
         val aztec = RainglowThemes.getThemeById("aztec")
         assertEquals("Aztec", aztec.name)
-        val tron = RainglowThemes.getThemeById("tron")
-        assertEquals("Tron", tron.name)
-        assertNotNull(tron.ansiCyan)
+        assertTrue(aztec.isDark)
+        val nord = RainglowThemes.getThemeById("nord")
+        assertEquals("Nord", nord.name)
+        val monokai = RainglowThemes.getThemeById("monokai")
+        assertEquals("Monokai", monokai.name)
+        val tokyoNight = RainglowThemes.getThemeById("tokyo-night")
+        assertEquals("Tokyo Night", tokyoNight.name)
+
+        // Verify light themes collection
+        assertTrue(RainglowThemes.lightThemes.size >= 15)
+        assertTrue(RainglowThemes.lightThemes.all { !it.isDark })
+        val dayleReesLight = RainglowThemes.getThemeById("dayle-rees-light")
+        assertEquals("Dayle Rees Light", dayleReesLight.name)
+        assertFalse(dayleReesLight.isDark)
+        val solarflareLight = RainglowThemes.getThemeById("solarflare-light")
+        assertEquals("Solarflare Light", solarflareLight.name)
+        assertFalse(solarflareLight.isDark)
+        val crispLight = RainglowThemes.getThemeById("crisp-light")
+        assertEquals("Crisp Light", crispLight.name)
+        assertFalse(crispLight.isDark)
+        val paperLight = RainglowThemes.getThemeById("paper-light")
+        assertEquals("Paper Light", paperLight.name)
+        assertFalse(paperLight.isDark)
     }
 
     @Test
@@ -100,29 +126,54 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `verify multitab session state persistence`() {
+    fun `verify multitab session state persistence and tab operations`() {
         val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
         val sessionManager = com.example.data.ssh.SessionManager(testScope)
 
-        val tab1 = sessionManager.getActiveTab()
-        assertNotNull(tab1)
-        sessionManager.sendTextToActiveTab("echo Tab1Content\r\n")
+        // Session manager starts empty on launch (no fake startup bash)
+        assertTrue(sessionManager.tabs.value.isEmpty())
 
-        // Create second tab
-        val tab2 = sessionManager.createLocalSession("Second Tab", RainglowThemes.Tron)
+        val tab1 = sessionManager.createTestingSession("Primary Server", RainglowThemes.Aztec)
+        assertNotNull(tab1)
+        assertEquals(tab1, sessionManager.getActiveTab())
+        tab1.parser.processString("Tab1Content\r\n")
+
+        // Create second tab with a light Rainglow theme
+        val tab2 = sessionManager.createTestingSession("Second Tab", RainglowThemes.SolarflareLight)
         assertEquals(2, sessionManager.tabs.value.size)
         assertEquals(tab2.id, sessionManager.activeTabId.value)
-        sessionManager.sendTextToActiveTab("echo Tab2Content\r\n")
+        tab2.parser.processString("Tab2Content\r\n")
+
+        // Create third tab with another dark Rainglow theme
+        val tab3 = sessionManager.createTestingSession("Third Tab", RainglowThemes.Nord)
+        assertEquals(3, sessionManager.tabs.value.size)
 
         // Switch back to tab1
-        sessionManager.selectTab(tab1!!.id)
+        sessionManager.selectTab(tab1.id)
         assertEquals(tab1.id, sessionManager.activeTabId.value)
+
+        // Test tab renaming
+        sessionManager.renameTab(tab1.id, "Renamed VPS Tab")
+        assertEquals("Renamed VPS Tab", tab1.title)
+
+        // Test tab theme change to a light theme
+        sessionManager.setTabTheme(tab1.id, RainglowThemes.DayleReesLight)
+        assertEquals(RainglowThemes.DayleReesLight.name, tab1.theme.name)
+
+        // Test tab reordering
+        sessionManager.moveTab(0, 2)
+        assertEquals(tab2.id, sessionManager.tabs.value[0].id)
+        assertEquals(tab1.id, sessionManager.tabs.value[2].id)
 
         // Both buffers maintain their independent state
         assertNotNull(tab1.buffer)
         assertNotNull(tab2.buffer)
-        assertEquals(RainglowThemes.Aztec.name, tab1.theme.name)
-        assertEquals(RainglowThemes.Tron.name, tab2.theme.name)
+        assertEquals(RainglowThemes.DayleReesLight.name, tab1.theme.name)
+        assertEquals(RainglowThemes.SolarflareLight.name, tab2.theme.name)
+
+        // Test closing tabs
+        sessionManager.closeTab(tab3.id)
+        assertEquals(2, sessionManager.tabs.value.size)
     }
 
     @Test
@@ -151,9 +202,9 @@ class ExampleRobolectricTest {
         val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
         val sessionManager = com.example.data.ssh.SessionManager(testScope)
 
-        val tab = sessionManager.getActiveTab()
+        val tab = sessionManager.createTestingSession("Test Session")
         assertNotNull(tab)
-        assertTrue(tab!!.isLoggingEnabled)
+        assertTrue(tab.isLoggingEnabled)
 
         // Append text with ANSI escape codes
         tab.appendTranscript("\u001b[1;32mTest Command Output\u001b[0m\nSecond Line\n")

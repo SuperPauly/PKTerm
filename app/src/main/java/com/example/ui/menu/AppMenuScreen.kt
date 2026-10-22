@@ -61,6 +61,7 @@ fun AppMenuScreen(
     sessionManager: SessionManager,
     onReturnToTerminal: () -> Unit,
     onNavigateToSftp: () -> Unit,
+    onNavigateToSavedSessions: () -> Unit,
     onNavigateToServers: () -> Unit,
     onNavigateToKeys: () -> Unit,
     onNavigateToMacros: () -> Unit,
@@ -180,13 +181,23 @@ fun AppMenuScreen(
                 onClick = onNavigateToSftp
             )
 
-            // SSH Servers Card
+            // Saved Sessions Card
             MenuActionCard(
                 icon = Icons.Default.Lan,
-                title = "SSH Servers & Connections",
-                subtitle = "Manage saved hosts, IP addresses, ports, and startup commands",
-                badge = "Profiles",
-                badgeColor = MaterialTheme.colorScheme.secondary,
+                title = "Saved Sessions & Profiles",
+                subtitle = "Room-backed connection profiles with hosts, ports, users, and associated private keys",
+                badge = "Room DB",
+                badgeColor = Color(0xFF3B82F6),
+                onClick = onNavigateToSavedSessions
+            )
+
+            // SSH Servers & Fingerprints Card
+            MenuActionCard(
+                icon = Icons.Default.Security,
+                title = "SSH Host Keys & Fingerprints",
+                subtitle = "Manage trusted SSH host keys, SHA-256 fingerprints, and MITM verification",
+                badge = "TOFU Security",
+                badgeColor = Color(0xFFF59E0B),
                 onClick = onNavigateToServers
             )
 

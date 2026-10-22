@@ -55,12 +55,18 @@ fun ThemeSelectorSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
+    var modeFilter by remember { mutableStateOf<Boolean?>(null) } // null = All, true = Dark, false = Light
 
-    val filteredThemes = remember(searchQuery) {
+    val filteredThemes = remember(searchQuery, modeFilter) {
+        val baseList = when (modeFilter) {
+            true -> RainglowThemes.darkThemes
+            false -> RainglowThemes.lightThemes
+            null -> RainglowThemes.allThemes
+        }
         if (searchQuery.isBlank()) {
-            RainglowThemes.allThemes
+            baseList
         } else {
-            RainglowThemes.allThemes.filter {
+            baseList.filter {
                 it.name.contains(searchQuery, ignoreCase = true)
             }
         }
@@ -90,7 +96,7 @@ fun ThemeSelectorSheet(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Curated terminal color suites by Dayle Rees",
+                        text = "${RainglowThemes.allThemes.size} curated Dark & Light terminal palettes by Dayle Rees",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -106,14 +112,38 @@ fun ThemeSelectorSheet(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search 14+ Rainglow themes...") },
+                placeholder = { Text("Search ${RainglowThemes.allThemes.size} Rainglow themes...") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Dark / Light Filter Chips
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                androidx.compose.material3.FilterChip(
+                    selected = modeFilter == null,
+                    onClick = { modeFilter = null },
+                    label = { Text("All (${RainglowThemes.allThemes.size})") }
+                )
+                androidx.compose.material3.FilterChip(
+                    selected = modeFilter == true,
+                    onClick = { modeFilter = true },
+                    label = { Text("Dark (${RainglowThemes.darkThemes.size})") }
+                )
+                androidx.compose.material3.FilterChip(
+                    selected = modeFilter == false,
+                    onClick = { modeFilter = false },
+                    label = { Text("Light (${RainglowThemes.lightThemes.size})") }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Theme Cards List
             LazyColumn(

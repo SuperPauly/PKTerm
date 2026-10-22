@@ -105,9 +105,7 @@ fun MacroManagerScreen(
                     MacroStepType.CTRL_COMBO -> {
                         val key = step.payload.firstOrNull() ?: 'c'
                         val ctrlCode = if (key in 'a'..'z') key.code - 96 else if (key in 'A'..'Z') key.code - 64 else key.code
-                        val tab = sessionManager.getActiveTab()
-                        tab?.sshClient?.sendBytes(byteArrayOf(ctrlCode.toByte()))
-                        tab?.localShell?.handleInput(ctrlCode.toChar().toString())
+                        sessionManager.sendBytesToActiveTab(byteArrayOf(ctrlCode.toByte()))
                     }
                     MacroStepType.DELAY -> {
                         delay(step.delayMs)

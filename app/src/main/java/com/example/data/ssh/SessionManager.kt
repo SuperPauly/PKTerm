@@ -27,11 +27,9 @@ data class SessionTab(
     var theme: RainglowTheme,
     val buffer: TerminalBuffer = TerminalBuffer(),
     var status: SshConnectionStatus = SshConnectionStatus.IDLE,
-    var hasUnreadOutput: Boolean = false,
-    var isLocal: Boolean = false
+    var hasUnreadOutput: Boolean = false
 ) {
     var sshClient: SshClientManager? = null
-    var localShell: LocalDemoShell? = null
     lateinit var parser: AnsiParser
 
     var isLoggingEnabled: Boolean = true
@@ -82,11 +80,6 @@ class SessionManager(
 
     private val _pendingHostKeyPrompt = MutableStateFlow<HostKeyPromptDetails?>(null)
     val pendingHostKeyPrompt = _pendingHostKeyPrompt.asStateFlow()
-
-    init {
-        // Create initial local demo tab
-        createLocalSession("Local Terminal", RainglowThemes.Aztec)
-    }
 
     fun dismissHostKeyPrompt() {
         _pendingHostKeyPrompt.value = null
@@ -182,12 +175,11 @@ class SessionManager(
         _tabs.value.find { it.id == tabId }?.hasUnreadOutput = false
     }
 
-    fun createLocalSession(title: String, theme: RainglowTheme = RainglowThemes.Aztec): SessionTab {
+    fun createTestingSession(title: String, theme: RainglowTheme = RainglowThemes.Aztec): SessionTab {
         val tab = SessionTab(
             title = title,
             theme = theme,
-            status = SshConnectionStatus.CONNECTED,
-            isLocal = true
+            status = SshConnectionStatus.CONNECTED
         )
 
         tab.parser = AnsiParser(
@@ -198,25 +190,8 @@ class SessionManager(
                     tab.title = newTitle
                     refreshTabs()
                 }
-            },
-            onResponseNeeded = { responseBytes ->
-                tab.localShell?.handleInput(String(responseBytes, Charsets.UTF_8))
             }
         )
-
-        val shell = LocalDemoShell(
-            onOutput = { text ->
-                tab.parser.processString(text)
-                tab.appendTranscript(text)
-                if (_activeTabId.value != tab.id) {
-                    tab.hasUnreadOutput = true
-                }
-                refreshTabs()
-            },
-            currentTheme = { tab.theme }
-        )
-        tab.localShell = shell
-        shell.start()
 
         _tabs.value = _tabs.value + tab
         _activeTabId.value = tab.id
@@ -226,14 +201,14 @@ class SessionManager(
     fun connectToHost(
         host: SshHost,
         privateKeyPem: String? = null,
+        publicKeyOpenSsh: String? = null,
         theme: RainglowTheme = RainglowThemes.getThemeById(host.defaultThemeId)
     ): SessionTab {
         val tab = SessionTab(
             title = host.label.ifEmpty { host.host },
             host = host,
             theme = theme,
-            status = SshConnectionStatus.CONNECTING,
-            isLocal = false
+            status = SshConnectionStatus.CONNECTING
         )
 
         tab.parser = AnsiParser(
@@ -250,37 +225,57 @@ class SessionManager(
             }
         )
 
-        var hostKeyVerifiedInBand = false
-
-        val client = SshClientManager(
-            hostConfig = host,
-            privateKeyPem = privateKeyPem,
-            database = database,
-            onHostKeyVerificationPrompt = { promptDetails ->
-                hostKeyVerifiedInBand = true
-                requestHostKeyVerification(promptDetails)
-            },
-            onDataReceived = { data, length ->
-                tab.parser.processBytes(data, length)
-                val text = String(data, 0, length, Charsets.UTF_8)
-                tab.appendTranscript(text)
-                if (_activeTabId.value != tab.id) {
-                    tab.hasUnreadOutput = true
-                }
-                refreshTabs()
-            },
-            onStatusChanged = { newStatus, errorMsg ->
-                tab.status = newStatus
-                if (errorMsg != null) {
-                    tab.parser.processString("\r\n\u001b[1;31m[Error: $errorMsg]\u001b[0m\r\n")
-                    tab.appendTranscript("[Error: $errorMsg]")
-                }
-                refreshTabs()
-            }
-        )
-        tab.sshClient = client
-
         scope.launch(Dispatchers.IO) {
+            // Automatically resolve private & public key from Room if host has a keyId
+            var resolvedPrivKey = privateKeyPem
+            var resolvedPubKey = publicKeyOpenSsh
+            if (host.keyId != null && database != null && (resolvedPrivKey == null || resolvedPubKey == null)) {
+                val keyEntity = database.sshKeyDao().getKeyById(host.keyId)
+                if (keyEntity != null) {
+                    if (resolvedPrivKey == null) {
+                        resolvedPrivKey = com.example.data.security.KeystoreManager.decrypt(keyEntity.encryptedPrivateKey)
+                    }
+                    if (resolvedPubKey == null) {
+                        resolvedPubKey = keyEntity.publicKey
+                    }
+                }
+            }
+
+            val client = SshClientManager(
+                hostConfig = host,
+                privateKeyPem = resolvedPrivKey,
+                publicKeyOpenSsh = resolvedPubKey,
+                database = database,
+                onHostKeyVerificationPrompt = { promptDetails ->
+                    requestHostKeyVerification(promptDetails)
+                },
+                onDataReceived = { data, length ->
+                    tab.parser.processBytes(data, length)
+                    val text = String(data, 0, length, Charsets.UTF_8)
+                    tab.appendTranscript(text)
+                    if (_activeTabId.value != tab.id) {
+                        tab.hasUnreadOutput = true
+                    }
+                    refreshTabs()
+                },
+                onStatusChanged = { newStatus, errorMsg ->
+                    tab.status = newStatus
+                    if (newStatus == SshConnectionStatus.CONNECTED) {
+                        tab.sshClient?.lastHandshakeInfo?.let { info ->
+                            val bannerLine = "\u001b[1;32m[SSH Handshake] Connected via ${info.authMethod} (${info.serverVersion}, ${info.handshakeLatencyMs}ms)\u001b[0m\r\n"
+                            tab.parser.processString(bannerLine)
+                            tab.appendTranscript("[SSH Handshake] Connected via ${info.authMethod} (${info.serverVersion})")
+                        }
+                    }
+                    if (errorMsg != null) {
+                        tab.parser.processString("\r\n\u001b[1;31m[Error: $errorMsg]\u001b[0m\r\n")
+                        tab.appendTranscript("[Error: $errorMsg]")
+                    }
+                    refreshTabs()
+                }
+            )
+            tab.sshClient = client
+
             tab.parser.processString("\u001b[1;36m[SSH] Initiating connection to ${host.username}@${host.host}:${host.port}...\u001b[0m\r\n")
 
             // Check if the remote TCP socket is directly reachable
@@ -357,13 +352,61 @@ class SessionManager(
         return tab
     }
 
+    /**
+     * Executes a remote command on [host] via JSch `ChannelExec` using the SshService layer.
+     */
+    suspend fun executeRemoteCommand(
+        host: SshHost,
+        command: String,
+        privateKeyPem: String? = null,
+        publicKeyOpenSsh: String? = null,
+        passwordOverride: String? = null,
+        onOutputLine: ((String) -> Unit)? = null
+    ): SshCommandResult {
+        return SshService.executeRemoteCommand(
+            hostConfig = host,
+            command = command,
+            privateKeyPem = privateKeyPem,
+            publicKeyOpenSsh = publicKeyOpenSsh,
+            passwordOverride = passwordOverride,
+            database = database,
+            onHostKeyVerificationPrompt = { promptDetails ->
+                requestHostKeyVerification(promptDetails)
+            },
+            onOutputLine = onOutputLine
+        )
+    }
+
+    /**
+     * Deploys an OpenSSH public key to a remote VPS's `.ssh/authorized_keys` / `.ssh/authorized_hosts`
+     * via JSch `ChannelExec` and verifies key authentication.
+     */
+    suspend fun deployPublicKeyToVps(
+        host: SshHost,
+        publicKeyOpenSsh: String,
+        privateKeyPemForVerification: String? = null,
+        bootstrapPassword: String? = null,
+        existingPrivateKeyPem: String? = null,
+        targetMode: com.example.data.security.SshKeyGenerator.AuthorizedFileTarget =
+            com.example.data.security.SshKeyGenerator.AuthorizedFileTarget.BOTH
+    ): KeyDeploymentResult {
+        return SshService.deployPublicKeyToVps(
+            hostConfig = host,
+            publicKeyOpenSsh = publicKeyOpenSsh,
+            privateKeyPemForVerification = privateKeyPemForVerification,
+            bootstrapPassword = bootstrapPassword,
+            existingPrivateKeyPem = existingPrivateKeyPem,
+            targetMode = targetMode,
+            database = database,
+            onHostKeyVerificationPrompt = { promptDetails ->
+                requestHostKeyVerification(promptDetails)
+            }
+        )
+    }
+
     fun sendTextToActiveTab(text: String) {
         val tab = getActiveTab() ?: return
-        if (tab.isLocal) {
-            tab.localShell?.handleInput(text)
-        } else {
-            tab.sshClient?.sendText(text)
-        }
+        tab.sshClient?.sendText(text)
     }
 
     fun sendKeyToActiveTab(
@@ -380,11 +423,12 @@ class SessionManager(
             ctrl = ctrl,
             keyboardState = tab.buffer.keyboardState
         )
-        if (tab.isLocal) {
-            tab.localShell?.handleInput(String(encodedBytes, Charsets.UTF_8))
-        } else {
-            tab.sshClient?.sendBytes(encodedBytes)
-        }
+        tab.sshClient?.sendBytes(encodedBytes)
+    }
+
+    fun sendBytesToActiveTab(bytes: ByteArray) {
+        val tab = getActiveTab() ?: return
+        tab.sshClient?.sendBytes(bytes)
     }
 
     fun closeTab(tabId: String) {
@@ -396,11 +440,6 @@ class SessionManager(
 
         if (_activeTabId.value == tabId) {
             _activeTabId.value = updated.lastOrNull()?.id ?: ""
-        }
-
-        // Keep at least one tab open
-        if (updated.isEmpty()) {
-            createLocalSession("Local Terminal", RainglowThemes.Aztec)
         }
     }
 
@@ -416,6 +455,21 @@ class SessionManager(
         val tab = _tabs.value.find { it.id == tabId } ?: return
         tab.title = newTitle
         refreshTabs()
+    }
+
+    fun duplicateTab(tabId: String): SessionTab? {
+        val source = _tabs.value.find { it.id == tabId } ?: return null
+        val host = source.host ?: return null
+        return connectToHost(host = host, theme = source.theme)
+    }
+
+    fun moveTab(fromIndex: Int, toIndex: Int) {
+        val currentList = _tabs.value.toMutableList()
+        if (fromIndex in currentList.indices && toIndex in currentList.indices && fromIndex != toIndex) {
+            val item = currentList.removeAt(fromIndex)
+            currentList.add(toIndex, item)
+            _tabs.value = currentList
+        }
     }
 
     private fun refreshTabs() {

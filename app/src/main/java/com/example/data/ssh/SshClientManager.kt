@@ -1,10 +1,9 @@
 package com.example.data.ssh
 
-import com.example.data.model.SshAuthType
+import com.example.data.db.AppDatabase
 import com.example.data.model.SshHost
-import com.example.data.security.KeystoreManager
+import com.example.data.security.HostKeyPromptDetails
 import com.jcraft.jsch.ChannelShell
-import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +15,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.io.OutputStream
-import java.util.Properties
 
 enum class SshConnectionStatus {
     IDLE,
@@ -29,8 +27,9 @@ enum class SshConnectionStatus {
 class SshClientManager(
     val hostConfig: SshHost,
     val privateKeyPem: String? = null,
-    val database: com.example.data.db.AppDatabase? = null,
-    val onHostKeyVerificationPrompt: (suspend (com.example.data.security.HostKeyPromptDetails) -> Boolean)? = null,
+    val publicKeyOpenSsh: String? = null,
+    val database: AppDatabase? = null,
+    val onHostKeyVerificationPrompt: (suspend (HostKeyPromptDetails) -> Boolean)? = null,
     val onDataReceived: (ByteArray, Int) -> Unit,
     val onStatusChanged: (SshConnectionStatus, String?) -> Unit
 ) {
@@ -43,6 +42,9 @@ class SshClientManager(
 
     private val _status = MutableStateFlow(SshConnectionStatus.IDLE)
     val status = _status.asStateFlow()
+
+    var lastHandshakeInfo: SshHandshakeInfo? = null
+        private set
 
     var bytesSent: Long = 0L
         private set
@@ -58,137 +60,29 @@ class SshClientManager(
 
         try {
             updateStatus(SshConnectionStatus.CONNECTING, "Connecting to ${hostConfig.host}:${hostConfig.port}...")
-            val jsch = JSch()
 
-            // Handle Private Key authentication if configured
-            if (hostConfig.authType == SshAuthType.PRIVATE_KEY && !privateKeyPem.isNullOrEmpty()) {
-                val secretDecrypted = if (hostConfig.encryptedSecret.isNotEmpty()) {
-                    KeystoreManager.decrypt(hostConfig.encryptedSecret)
-                } else null
+            val (connectedSession, handshakeInfo) = SshService.createAndConnectSession(
+                hostConfig = hostConfig,
+                privateKeyPem = privateKeyPem,
+                publicKeyOpenSsh = publicKeyOpenSsh,
+                database = database,
+                scope = scope,
+                onHostKeyVerificationPrompt = onHostKeyVerificationPrompt
+            )
 
-                val passphraseBytes = secretDecrypted?.toByteArray(Charsets.UTF_8)
-                jsch.addIdentity(
-                    hostConfig.label,
-                    privateKeyPem.toByteArray(Charsets.UTF_8),
-                    null,
-                    passphraseBytes
-                )
-            }
+            session = connectedSession
+            lastHandshakeInfo = handshakeInfo
 
-            val newSession = jsch.getSession(hostConfig.username, hostConfig.host, hostConfig.port)
-
-            // Password authentication if password type
-            if (hostConfig.authType == SshAuthType.PASSWORD && hostConfig.encryptedSecret.isNotEmpty()) {
-                val password = KeystoreManager.decrypt(hostConfig.encryptedSecret)
-                newSession.setPassword(password)
-            }
-
-            val config = Properties()
-            config["StrictHostKeyChecking"] = if (onHostKeyVerificationPrompt != null) "ask" else "no"
-            config["PreferredAuthentications"] = "publickey,keyboard-interactive,password"
-            newSession.setConfig(config)
-
-            if (onHostKeyVerificationPrompt != null) {
-                newSession.userInfo = object : com.jcraft.jsch.UserInfo, com.jcraft.jsch.UIKeyboardInteractive {
-                    override fun getPassphrase(): String? = null
-                    override fun getPassword(): String? = null
-                    override fun promptPassword(message: String?): Boolean = true
-                    override fun promptPassphrase(message: String?): Boolean = true
-                    override fun showMessage(message: String?) {}
-
-                    override fun promptKeyboardInteractive(
-                        destination: String?,
-                        name: String?,
-                        instruction: String?,
-                        prompt: Array<out String>?,
-                        echo: BooleanArray?
-                    ): Array<String>? = null
-
-                    override fun promptYesNo(message: String?): Boolean {
-                        val hostKey = newSession.hostKey
-                        val rawKeyBase64 = hostKey?.key ?: ""
-                        val rawKeyBytes = try {
-                            android.util.Base64.decode(rawKeyBase64, android.util.Base64.DEFAULT)
-                        } catch (e: Exception) {
-                            rawKeyBase64.toByteArray()
-                        }
-                        val sha256Fp = com.example.data.security.HostKeyVerifier.computeSha256Fingerprint(rawKeyBytes)
-                        val md5Fp = com.example.data.security.HostKeyVerifier.computeMd5Fingerprint(rawKeyBytes)
-                        val formattedType = com.example.data.security.HostKeyVerifier.formatKeyType(hostKey?.type ?: "unknown")
-
-                        // Check local database for previously trusted key
-                        val existing = database?.let { db ->
-                            kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                                db.knownHostDao().getKnownHost(hostConfig.host, hostConfig.port)
-                                    ?: db.knownHostDao().getKnownHostByName(hostConfig.host)
-                            }
-                        }
-
-                        if (existing != null) {
-                            // If key matches saved trusted key, auto-accept and refresh timestamp
-                            if (existing.fingerprintSha256 == sha256Fp ||
-                                (existing.publicKeyBase64.isNotEmpty() && existing.publicKeyBase64 == rawKeyBase64)
-                            ) {
-                                database?.let { db ->
-                                    kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                                        db.knownHostDao().updateLastSeen(existing.host, existing.port, System.currentTimeMillis())
-                                    }
-                                }
-                                return true
-                            }
-                        }
-
-                        val isChanged = (existing != null) || (message?.contains("CHANGED", ignoreCase = true) == true)
-
-                        val promptDetails = com.example.data.security.HostKeyPromptDetails(
-                            host = hostConfig.host,
-                            port = hostConfig.port,
-                            keyType = formattedType,
-                            fingerprintSha256 = sha256Fp,
-                            fingerprintMd5 = md5Fp,
-                            publicKeyBase64 = rawKeyBase64,
-                            isHostKeyChanged = isChanged,
-                            previousFingerprint = existing?.fingerprintSha256,
-                            onConfirm = { rememberChoice ->
-                                if (rememberChoice && database != null) {
-                                    scope.launch(Dispatchers.IO) {
-                                        com.example.data.security.HostKeyVerifier.saveTrustedKey(
-                                            database = database,
-                                            host = hostConfig.host,
-                                            port = hostConfig.port,
-                                            keyType = hostKey?.type ?: "unknown",
-                                            fingerprintSha256 = sha256Fp,
-                                            fingerprintMd5 = md5Fp,
-                                            publicKeyBase64 = rawKeyBase64,
-                                            serverLabel = hostConfig.label
-                                        )
-                                    }
-                                }
-                            },
-                            onReject = {}
-                        )
-
-                        return kotlinx.coroutines.runBlocking {
-                            val accepted = onHostKeyVerificationPrompt.invoke(promptDetails)
-                            accepted
-                        }
-                    }
-                }
-            }
-
-            newSession.setServerAliveInterval(hostConfig.keepAliveIntervalSeconds * 1000)
-            newSession.connect(15000)
-
-            session = newSession
-
-            // Open interactive shell channel
-            val channel = newSession.openChannel("shell") as ChannelShell
-            channel.setPtyType(hostConfig.terminalType.ifEmpty { "xterm-kitty" }, initialCols, initialRows, initialCols * 8, initialRows * 16)
+            // Open interactive shell channel via SshService
+            val channel = SshService.openShellChannel(
+                session = connectedSession,
+                terminalType = hostConfig.terminalType.ifEmpty { "xterm-kitty" },
+                initialCols = initialCols,
+                initialRows = initialRows
+            )
 
             inputStream = channel.inputStream
             outputStream = channel.outputStream
-
-            channel.connect(5000)
             shellChannel = channel
 
             updateStatus(SshConnectionStatus.CONNECTED, null)
@@ -204,6 +98,41 @@ class SshClientManager(
             e.printStackTrace()
             updateStatus(SshConnectionStatus.ERROR, e.message ?: "Connection failed")
             disconnect()
+        }
+    }
+
+    /**
+     * Executes a remote command over an independent JSch `ChannelExec` channel on the active SSH session,
+     * or establishes a temporary session if not yet connected.
+     */
+    suspend fun executeCommand(
+        command: String,
+        allocatePty: Boolean = false,
+        timeoutMs: Long = 30_000L,
+        onOutputLine: ((String) -> Unit)? = null
+    ): SshCommandResult {
+        val activeSession = session
+        return if (activeSession != null && activeSession.isConnected) {
+            SshService.executeCommandOnSession(
+                session = activeSession,
+                command = command,
+                handshakeInfo = lastHandshakeInfo,
+                allocatePty = allocatePty,
+                timeoutMs = timeoutMs,
+                onOutputLine = onOutputLine
+            )
+        } else {
+            SshService.executeRemoteCommand(
+                hostConfig = hostConfig,
+                command = command,
+                privateKeyPem = privateKeyPem,
+                publicKeyOpenSsh = publicKeyOpenSsh,
+                database = database,
+                allocatePty = allocatePty,
+                timeoutMs = timeoutMs,
+                onHostKeyVerificationPrompt = onHostKeyVerificationPrompt,
+                onOutputLine = onOutputLine
+            )
         }
     }
 
@@ -281,3 +210,4 @@ class SshClientManager(
         onStatusChanged(newStatus, message)
     }
 }
+
