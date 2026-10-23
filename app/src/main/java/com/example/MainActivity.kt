@@ -58,6 +58,8 @@ enum class NavDestination(val label: String, val icon: ImageVector) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Configure App Check with launch intent before any UI or Firebase operations
+        com.example.core.configureAppCheck(this, intent)
         enableEdgeToEdge()
 
         val database = AppDatabase.getDatabase(applicationContext)
