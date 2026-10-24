@@ -14,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlinx.coroutines.flow.first
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -324,5 +325,59 @@ class ExampleRobolectricTest {
         database.sshKeyDao().deleteKey(retrieved)
         val afterDelete = database.sshKeyDao().getKeyById(keyEntity.id)
         assertTrue(afterDelete == null)
+    }
+
+    @Test
+    fun `verify both saved sessions and ssh hosts tables are strictly clean of connections`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = com.example.data.db.AppDatabase.getDatabase(context)
+
+        val repository = com.example.data.repository.SavedSessionRepository(
+            sessionDao = database.savedSessionDao(),
+            keyDao = database.sshKeyDao(),
+            hostDao = database.sshHostDao()
+        )
+        repository.purgeLegacyMockConnections()
+
+        val sessionCount = database.savedSessionDao().getCount()
+        assertEquals(0, sessionCount)
+
+        // Verify SSH hosts table is also completely clean
+        val hosts = database.sshHostDao().getAllHosts().first()
+        assertEquals(0, hosts.size)
+    }
+
+    @Test
+    fun `verify key import with passphrase encryption and decryption roundtrip`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = com.example.data.db.AppDatabase.getDatabase(context)
+
+        val samplePem = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABlwAAAAdzc2gtcn\n-----END OPENSSH PRIVATE KEY-----"
+        val samplePub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExamplePublicKeyForImport client@android"
+
+        val encryptedPriv = com.example.data.security.KeystoreManager.encrypt(samplePem)
+        assertNotNull(encryptedPriv)
+        assertTrue(encryptedPriv != samplePem)
+
+        val importedKey = com.example.data.model.SshKeyEntity(
+            name = "Staging Deployment Key",
+            keyType = "Ed25519 (256-bit)",
+            publicKey = samplePub,
+            encryptedPrivateKey = encryptedPriv,
+            fingerprint = "SHA256:4t7X1u2QY9mKexampleFingerprint",
+            hasPassphrase = true
+        )
+
+        database.sshKeyDao().insertKey(importedKey)
+
+        val fetched = database.sshKeyDao().getKeyById(importedKey.id)
+        assertNotNull(fetched)
+        assertEquals("Staging Deployment Key", fetched?.name)
+        assertTrue(fetched!!.hasPassphrase)
+
+        val decryptedPem = com.example.data.security.KeystoreManager.decrypt(fetched.encryptedPrivateKey)
+        assertEquals(samplePem, decryptedPem)
+
+        database.sshKeyDao().deleteKey(fetched)
     }
 }

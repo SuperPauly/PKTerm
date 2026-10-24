@@ -32,7 +32,7 @@ data class TerminalFont(
 
 data class TerminalTypographyConfig(
     val fontId: String = TerminalFontManager.FONT_JETBRAINS_MONO,
-    val fontSizeSp: Float = 13.5f,
+    val fontSizeSp: Float = 12.5f,
     val lineSpacingMultiplier: Float = 1.15f
 )
 

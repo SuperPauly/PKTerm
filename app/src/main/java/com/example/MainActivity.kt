@@ -79,6 +79,7 @@ fun KittySshApp(database: AppDatabase) {
     val sessionManager = remember { SessionManager(scope, database) }
 
     var currentDestination by remember { mutableStateOf(NavDestination.SAVED_SESSIONS) }
+    var keysPreviousDestination by remember { mutableStateOf(NavDestination.SAVED_SESSIONS) }
     var editingFilePath by remember { mutableStateOf<String?>(null) }
     var keyManagerStartWithGenerate by remember { mutableStateOf(false) }
     var keyManagerStartWithImport by remember { mutableStateOf(false) }
@@ -96,9 +97,11 @@ fun KittySshApp(database: AppDatabase) {
             currentDestination = NavDestination.SAVED_SESSIONS
         } else if (currentDestination == NavDestination.APP_MENU) {
             currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS
-        } else if (currentDestination in listOf(NavDestination.SFTP, NavDestination.SERVERS, NavDestination.KEYS, NavDestination.SETTINGS, NavDestination.MACROS)) {
+        } else if (currentDestination == NavDestination.KEYS) {
             keyManagerStartWithGenerate = false
             keyManagerStartWithImport = false
+            currentDestination = keysPreviousDestination
+        } else if (currentDestination in listOf(NavDestination.SFTP, NavDestination.SERVERS, NavDestination.SETTINGS, NavDestination.MACROS)) {
             currentDestination = NavDestination.SAVED_SESSIONS
         }
     }
@@ -146,16 +149,19 @@ fun KittySshApp(database: AppDatabase) {
                             onNavigateToSavedSessions = { currentDestination = NavDestination.SAVED_SESSIONS },
                             onNavigateToServers = { currentDestination = NavDestination.SERVERS },
                             onNavigateToKeys = {
+                                keysPreviousDestination = NavDestination.APP_MENU
                                 keyManagerStartWithGenerate = false
                                 keyManagerStartWithImport = false
                                 currentDestination = NavDestination.KEYS
                             },
                             onCreateClientKey = {
+                                keysPreviousDestination = NavDestination.APP_MENU
                                 keyManagerStartWithGenerate = true
                                 keyManagerStartWithImport = false
                                 currentDestination = NavDestination.KEYS
                             },
                             onImportClientKey = {
+                                keysPreviousDestination = NavDestination.APP_MENU
                                 keyManagerStartWithGenerate = false
                                 keyManagerStartWithImport = true
                                 currentDestination = NavDestination.KEYS
@@ -187,6 +193,7 @@ fun KittySshApp(database: AppDatabase) {
                             onOpenKnownHosts = { currentDestination = NavDestination.SERVERS },
                             onOpenMenu = { currentDestination = NavDestination.APP_MENU },
                             onOpenKeys = {
+                                keysPreviousDestination = NavDestination.SAVED_SESSIONS
                                 keyManagerStartWithGenerate = false
                                 keyManagerStartWithImport = false
                                 currentDestination = NavDestination.KEYS
@@ -211,7 +218,7 @@ fun KittySshApp(database: AppDatabase) {
                             onNavigateBack = {
                                 keyManagerStartWithGenerate = false
                                 keyManagerStartWithImport = false
-                                currentDestination = NavDestination.SAVED_SESSIONS
+                                currentDestination = keysPreviousDestination
                             },
                             startWithGenerate = keyManagerStartWithGenerate,
                             startWithImport = keyManagerStartWithImport
