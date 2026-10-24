@@ -31,4 +31,7 @@ interface SshHostDao {
 
     @Query("UPDATE ssh_hosts SET isFavorite = :isFavorite WHERE id = :id")
     suspend fun updateFavorite(id: String, isFavorite: Boolean)
+
+    @Query("DELETE FROM ssh_hosts WHERE host IN (:hosts) OR label IN (:labels)")
+    suspend fun purgeMockHosts(hosts: List<String>, labels: List<String>)
 }

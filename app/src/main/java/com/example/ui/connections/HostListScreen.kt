@@ -214,25 +214,16 @@ fun HostListScreen(
                         )
                         if (hosts.isEmpty()) {
                             Spacer(modifier = Modifier.height(14.dp))
-                            OutlinedButton(
+                            Button(
                                 onClick = {
-                                    scope.launch {
-                                        val sampleHost = SshHost(
-                                            label = "Prod Telemetry Node",
-                                            host = "10.24.0.15",
-                                            port = 22,
-                                            username = "ubuntu",
-                                            authType = SshAuthType.PASSWORD,
-                                            defaultThemeId = RainglowThemes.Aztec.id
-                                        )
-                                        database.sshHostDao().insertHost(sampleHost)
-                                    }
+                                    hostToEdit = null
+                                    showEditDialog = true
                                 },
-                                modifier = Modifier.testTag("add_sample_server_button")
+                                modifier = Modifier.testTag("add_host_empty_state_button")
                             ) {
-                                Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add Sample Server to Test Fingerprint Verification")
+                                Text("Add SSH Server")
                             }
                         }
                     }

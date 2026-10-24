@@ -67,47 +67,17 @@ class SavedSessionRepository(
         return sessionDao.searchSessions(query)
     }
 
-    suspend fun ensureDefaultSampleIfEmpty() {
-        if (sessionDao.getCount() == 0) {
-            val sample1 = SavedSessionEntity(
-                name = "Production API Cluster",
-                host = "10.24.0.15",
-                port = 22,
-                username = "ubuntu",
-                groupTag = "Production",
-                colorHex = "#3B82F6",
-                isFavorite = true,
-                startupCommand = "tmux attach || tmux",
-                createdAt = System.currentTimeMillis()
-            )
-            val sample2 = SavedSessionEntity(
-                name = "Staging Telemetry Node",
-                host = "192.168.1.150",
-                port = 2222,
-                username = "deploy",
-                groupTag = "Staging",
-                colorHex = "#10B981",
-                isFavorite = false,
-                startupCommand = "htop",
-                createdAt = System.currentTimeMillis()
-            )
-            val sample3 = SavedSessionEntity(
-                name = "Observability DB Primary",
-                host = "db.internal.cloud",
-                port = 22,
-                username = "postgres",
-                groupTag = "Databases",
-                colorHex = "#8B5CF6",
-                isFavorite = true,
-                createdAt = System.currentTimeMillis()
-            )
-            sessionDao.insertSession(sample1)
-            sessionDao.insertSession(sample2)
-            sessionDao.insertSession(sample3)
-
-            hostDao?.insertHost(sample1.toSshHost())
-            hostDao?.insertHost(sample2.toSshHost())
-            hostDao?.insertHost(sample3.toSshHost())
-        }
+    suspend fun purgeLegacyMockConnections() {
+        val mockHosts = listOf("10.24.0.15", "192.168.1.150", "db.internal.cloud")
+        val mockNames = listOf(
+            "Production API Cluster",
+            "Staging Telemetry Node",
+            "Observability DB Primary",
+            "Prod Telemetry Node"
+        )
+        sessionDao.purgeMockSessions(mockHosts, mockNames)
+        hostDao?.purgeMockHosts(mockHosts, mockNames)
     }
 }
+
+

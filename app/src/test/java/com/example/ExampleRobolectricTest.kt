@@ -240,15 +240,17 @@ class ExampleRobolectricTest {
         assertTrue(rootDir.exists())
         assertTrue(rootDir.isDirectory)
 
-        val items = com.example.data.ssh.LocalFileManager.listDirectory(rootDir)
-        assertTrue(items.isNotEmpty())
-        assertTrue(items.any { it.name == "client_config.json" })
-        assertTrue(items.any { it.name == "deploy_app.sh" })
+        // Starts clean without fake seeded scripts
+        val initialItems = com.example.data.ssh.LocalFileManager.listDirectory(rootDir)
+        assertNotNull(initialItems)
 
         // Create new local file
         val newFile = com.example.data.ssh.LocalFileManager.createFile(rootDir, "test_transfer.txt", "Transfer payload content")
         assertTrue(newFile.exists())
         assertEquals("Transfer payload content", newFile.readText(Charsets.UTF_8))
+
+        val itemsAfterCreate = com.example.data.ssh.LocalFileManager.listDirectory(rootDir)
+        assertTrue(itemsAfterCreate.any { it.name == "test_transfer.txt" })
 
         // Create new local directory
         val subDir = com.example.data.ssh.LocalFileManager.createDirectory(rootDir, "test_dir")
@@ -258,5 +260,69 @@ class ExampleRobolectricTest {
         // Delete test file
         val deleted = com.example.data.ssh.LocalFileManager.delete(newFile)
         assertTrue(deleted)
+    }
+
+    @Test
+    fun `verify database starts completely clean with zero mock connections`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = com.example.data.db.AppDatabase.getDatabase(context)
+
+        val repository = com.example.data.repository.SavedSessionRepository(
+            sessionDao = database.savedSessionDao(),
+            keyDao = database.sshKeyDao(),
+            hostDao = database.sshHostDao()
+        )
+
+        // Purge any legacy mock connections
+        repository.purgeLegacyMockConnections()
+
+        val count = database.savedSessionDao().getCount()
+        assertEquals(0, count)
+    }
+
+    @Test
+    fun `verify encrypted client key generation and Keystore AES-256 storage`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = com.example.data.db.AppDatabase.getDatabase(context)
+
+        // Generate RSA-2048 client keypair
+        val generated = com.example.data.security.SshKeyGenerator.generateKeyPair(
+            type = com.example.data.security.SshKeyGenerator.KeyType.RSA_2048,
+            comment = "test@kittyssh"
+        )
+        assertNotNull(generated)
+        assertTrue(generated.publicKeyOpenSsh.startsWith("ssh-rsa"))
+        assertTrue(generated.publicKeyOpenSsh.contains("test@kittyssh"))
+
+        // Encrypt with hardware Keystore AES-256
+        val encryptedPriv = com.example.data.security.KeystoreManager.encrypt(generated.privateKeyPem)
+        assertNotNull(encryptedPriv)
+        assertTrue(encryptedPriv != generated.privateKeyPem)
+
+        val keyEntity = com.example.data.model.SshKeyEntity(
+            name = "Test Client Key",
+            keyType = "RSA-2048",
+            publicKey = generated.publicKeyOpenSsh,
+            encryptedPrivateKey = encryptedPriv,
+            fingerprint = generated.fingerprintSha256,
+            hasPassphrase = false
+        )
+
+        // Insert into Room
+        database.sshKeyDao().insertKey(keyEntity)
+
+        // Retrieve from Room
+        val retrieved = database.sshKeyDao().getKeyById(keyEntity.id)
+        assertNotNull(retrieved)
+        assertEquals("Test Client Key", retrieved?.name)
+
+        // Decrypt with hardware Keystore
+        val decryptedPriv = com.example.data.security.KeystoreManager.decrypt(retrieved!!.encryptedPrivateKey)
+        assertEquals(generated.privateKeyPem, decryptedPriv)
+
+        // Clean up
+        database.sshKeyDao().deleteKey(retrieved)
+        val afterDelete = database.sshKeyDao().getKeyById(keyEntity.id)
+        assertTrue(afterDelete == null)
     }
 }

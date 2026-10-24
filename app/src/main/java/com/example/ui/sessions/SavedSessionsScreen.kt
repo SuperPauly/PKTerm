@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
@@ -87,6 +88,8 @@ fun SavedSessionsScreen(
     onSessionConnected: () -> Unit,
     onOpenSftp: () -> Unit,
     onOpenKnownHosts: () -> Unit,
+    onOpenMenu: () -> Unit = {},
+    onOpenKeys: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -124,20 +127,46 @@ fun SavedSessionsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Saved Sessions",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "${uiState.sessions.size} connection profiles stored in Room",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onOpenMenu,
+                        modifier = Modifier.testTag("saved_sessions_menu_button")
+                    ) {
+                        Icon(Icons.Default.Menu, contentDescription = "Menu & Hub")
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Column {
+                        Text(
+                            text = "Saved Sessions",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${uiState.sessions.size} connection profiles stored in Room",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenKeys,
+                        modifier = Modifier.testTag("saved_sessions_keys_button")
+                    ) {
+                        Icon(
+                            Icons.Default.Key,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Keys", fontSize = 12.sp)
+                    }
+
                     OutlinedButton(
                         onClick = onOpenKnownHosts,
                         modifier = Modifier.testTag("view_known_hosts_button")
@@ -145,18 +174,18 @@ fun SavedSessionsScreen(
                         Icon(
                             Icons.Default.Security,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Host Keys", fontSize = 12.sp)
+                        Text("Hosts", fontSize = 12.sp)
                     }
 
                     Button(
                         onClick = { viewModel.openCreateSession() },
                         modifier = Modifier.testTag("new_session_header_button")
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("New", fontSize = 12.sp)
                     }
@@ -332,13 +361,23 @@ fun SavedSessionsScreen(
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         if (uiState.sessions.isEmpty()) {
-                            Button(
-                                onClick = { viewModel.openCreateSession() },
-                                modifier = Modifier.testTag("create_first_session_button")
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Create First Session Profile")
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = onOpenKeys,
+                                    modifier = Modifier.testTag("empty_state_create_key_button")
+                                ) {
+                                    Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Create Client Key")
+                                }
+                                Button(
+                                    onClick = { viewModel.openCreateSession() },
+                                    modifier = Modifier.testTag("create_first_session_button")
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("New Connection")
+                                }
                             }
                         } else {
                             OutlinedButton(onClick = {

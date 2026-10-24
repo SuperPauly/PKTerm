@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Key
@@ -42,6 +43,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.testTag
+import com.example.data.db.AppDatabase
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,17 +66,22 @@ import com.example.data.ssh.SshConnectionStatus
 @Composable
 fun AppMenuScreen(
     sessionManager: SessionManager,
+    database: AppDatabase? = null,
     onReturnToTerminal: () -> Unit,
     onNavigateToSftp: () -> Unit,
     onNavigateToSavedSessions: () -> Unit,
     onNavigateToServers: () -> Unit,
     onNavigateToKeys: () -> Unit,
+    onCreateClientKey: (() -> Unit)? = null,
+    onImportClientKey: (() -> Unit)? = null,
     onNavigateToMacros: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToEditor: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activeTab = sessionManager.getActiveTab()
+    val keys by database?.sshKeyDao()?.getAllKeys()?.collectAsState(initial = emptyList())
+        ?: remember { mutableStateOf(emptyList<com.example.data.model.SshKeyEntity>()) }
 
     Scaffold(
         topBar = {
@@ -158,6 +170,119 @@ fun AppMenuScreen(
                             modifier = Modifier.height(34.dp)
                         ) {
                             Text("Resume", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            // Client SSH Keys Quick-Action Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("menu_client_keys_card")
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.Key,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Client SSH Keys",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                                Text(
+                                    text = "${keys.size} key(s) configured • Hardware Keystore AES-256",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = Color(0xFF10B981).copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "Hardware TEE",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF10B981),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Generate or import encrypted client keys for passwordless server authentication before connecting.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 16.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                if (onCreateClientKey != null) {
+                                    onCreateClientKey()
+                                } else {
+                                    onNavigateToKeys()
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("menu_create_client_key_button")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Create Key", fontSize = 12.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (onImportClientKey != null) {
+                                    onImportClientKey()
+                                } else {
+                                    onNavigateToKeys()
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("menu_import_client_key_button")
+                        ) {
+                            Text("Import", fontSize = 12.sp)
+                        }
+
+                        IconButton(
+                            onClick = onNavigateToKeys,
+                            modifier = Modifier.testTag("menu_manage_keys_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Manage All Keys")
                         }
                     }
                 }

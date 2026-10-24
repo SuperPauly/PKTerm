@@ -102,7 +102,7 @@ class SavedSessionsViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensureDefaultSampleIfEmpty()
+            repository.purgeLegacyMockConnections()
         }
     }
 

@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
@@ -103,6 +104,9 @@ fun KeyManagementScreen(
     database: AppDatabase,
     sessionManager: SessionManager? = null,
     onHostConnected: (() -> Unit)? = null,
+    onNavigateBack: (() -> Unit)? = null,
+    startWithGenerate: Boolean = false,
+    startWithImport: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -110,8 +114,8 @@ fun KeyManagementScreen(
     val keys by database.sshKeyDao().getAllKeys().collectAsState(initial = emptyList())
     val hosts by database.sshHostDao().getAllHosts().collectAsState(initial = emptyList())
 
-    var showGenerateDialog by remember { mutableStateOf(false) }
-    var showImportDialog by remember { mutableStateOf(false) }
+    var showGenerateDialog by remember { mutableStateOf(startWithGenerate) }
+    var showImportDialog by remember { mutableStateOf(startWithImport) }
     var keyToDelete by remember { mutableStateOf<SshKeyEntity?>(null) }
     var keyToDeployToVps by remember { mutableStateOf<SshKeyEntity?>(null) }
     var keyForRemoteExec by remember { mutableStateOf<SshKeyEntity?>(null) }
@@ -147,17 +151,31 @@ fun KeyManagementScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "SSH Key Manager",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "JSch keygen • VPS .ssh/authorized_hosts deployment • Hardware AES-256",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (onNavigateBack != null) {
+                        IconButton(
+                            onClick = onNavigateBack,
+                            modifier = Modifier.testTag("key_manager_back_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Column {
+                        Text(
+                            text = "SSH Key Manager",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Hardware Keystore AES-256 • Ed25519, RSA & ECDSA",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -234,14 +252,21 @@ fun KeyManagementScreen(
                             color = MaterialTheme.colorScheme.outline,
                             fontSize = 12.sp
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = { showGenerateDialog = true },
-                            modifier = Modifier.testTag("empty_state_generate_key_button")
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Generate SSH Key Pair")
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = { showImportDialog = true },
+                                modifier = Modifier.testTag("empty_state_import_key_button")
+                            ) {
+                                Text("Import Existing Key")
+                            }
+                            Button(
+                                onClick = { showGenerateDialog = true },
+                                modifier = Modifier.testTag("empty_state_generate_key_button")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Generate SSH Key")
+                            }
                         }
                     }
                 }

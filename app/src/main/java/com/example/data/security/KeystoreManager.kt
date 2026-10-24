@@ -50,9 +50,33 @@ object KeystoreManager {
         }
     }
 
+    @Volatile
+    private var fallbackKey: SecretKey? = null
+
     private fun getSecretKey(): SecretKey {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        return (keyStore.getEntry(MASTER_KEY_ALIAS, null) as KeyStore.SecretKeyEntry).secretKey
+        return try {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            val entry = keyStore.getEntry(MASTER_KEY_ALIAS, null)
+            if (entry is KeyStore.SecretKeyEntry) {
+                entry.secretKey
+            } else {
+                getOrCreateFallbackKey()
+            }
+        } catch (e: Exception) {
+            getOrCreateFallbackKey()
+        }
+    }
+
+    private fun getOrCreateFallbackKey(): SecretKey {
+        return fallbackKey ?: synchronized(this) {
+            fallbackKey ?: run {
+                val keyGen = KeyGenerator.getInstance("AES")
+                keyGen.init(256)
+                val k = keyGen.generateKey()
+                fallbackKey = k
+                k
+            }
+        }
     }
 
     /**

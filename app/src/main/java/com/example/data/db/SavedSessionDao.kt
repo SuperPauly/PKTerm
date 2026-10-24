@@ -50,4 +50,7 @@ interface SavedSessionDao {
 
     @Query("SELECT * FROM saved_sessions WHERE name LIKE '%' || :query || '%' OR host LIKE '%' || :query || '%' OR username LIKE '%' || :query || '%' ORDER BY name ASC")
     fun searchSessions(query: String): Flow<List<SavedSessionEntity>>
+
+    @Query("DELETE FROM saved_sessions WHERE host IN (:hosts) OR name IN (:names)")
+    suspend fun purgeMockSessions(hosts: List<String>, names: List<String>)
 }

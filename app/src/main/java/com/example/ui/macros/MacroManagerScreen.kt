@@ -201,23 +201,15 @@ fun MacroManagerScreen(
                             fontSize = 12.sp
                         )
                         Spacer(modifier = Modifier.height(16.dp))
-                        OutlinedButton(
+                        Button(
                             onClick = {
-                                scope.launch {
-                                    // Provision sample developer macros
-                                    database.macroDao().insertMacro(
-                                        MacroEntity.createSimpleCommand("Git Status", "git status", "GIT-ST", "#10B981")
-                                    )
-                                    database.macroDao().insertMacro(
-                                        MacroEntity.createSimpleCommand("Docker Ps", "docker ps -a", "DKR", "#38BDF8")
-                                    )
-                                    database.macroDao().insertMacro(
-                                        MacroEntity.createSimpleCommand("Htop Process Monitor", "htop", "HTOP", "#F59E0B")
-                                    )
-                                }
+                                macroToEdit = null
+                                showCreateDialog = true
                             }
                         ) {
-                            Text("Add Sample Macros")
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Create New Macro")
                         }
                     }
                 }
