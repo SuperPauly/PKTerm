@@ -403,7 +403,8 @@ fun TerminalScreen(
                         )
                         imeFieldValue = TextFieldValue(
                             text = TERMINAL_IME_SENTINEL,
-                            selection = TextRange(TERMINAL_IME_SENTINEL.length)
+                            selection = TextRange(TERMINAL_IME_SENTINEL.length),
+                            composition = null
                         )
                     },
                     singleLine = true,
@@ -460,7 +461,8 @@ fun TerminalScreen(
                                 if (isAltActive) isAltActive = false
                                 imeFieldValue = TextFieldValue(
                                     text = TERMINAL_IME_SENTINEL,
-                                    selection = TextRange(TERMINAL_IME_SENTINEL.length)
+                                    selection = TextRange(TERMINAL_IME_SENTINEL.length),
+                                    composition = null
                                 )
                                 true
                             } else {
@@ -639,10 +641,11 @@ fun TerminalScreen(
 internal const val TERMINAL_IME_SENTINEL = "\u200B"
 
 /**
- * Processes text diffs from the Android soft keyboard IME bridge:
+ * Processes text diffs from the Android soft keyboard IME bridge and feeds them into the
+ * Flow-based `stdin` input pipeline ([TerminalStdinFlow]):
+ * - Bypasses Android `EditorInfo` IME composition lag by immediately resetting the sentinel buffer.
  * - Detects Backspace when the sentinel character (\u200B) is deleted.
- * - Converts any soft-keyboard newline (\n or \r) into an immediate KittyProtocol.KEY_ENTER (\r) command execution.
- * - Batches normal multi-character input or paste into a single SSH write instead of per-character loops.
+ * - Translates all soft-keyboard Enter/newline events (\n or \r) into immediate Carriage Return (\r).
  */
 internal fun processTerminalImeInput(
     newText: String,
@@ -672,70 +675,13 @@ internal fun processTerminalImeInput(
 
     if (payload.isEmpty()) return
 
-    var ctrl = isCtrlActive
-    var alt = isAltActive
-    val batchBuilder = StringBuilder(payload.length)
-
-    fun flushBatch() {
-        if (batchBuilder.isNotEmpty()) {
-            sessionManager.sendTextToActiveTab(batchBuilder.toString())
-            batchBuilder.setLength(0)
-        }
+    sessionManager.sendTextToActiveTab(
+        text = payload,
+        ctrl = isCtrlActive,
+        alt = isAltActive
+    )
+    if (isCtrlActive || isAltActive) {
+        onClearModifiers()
     }
-
-    var i = 0
-    while (i < payload.length) {
-        val ch = payload[i]
-        when {
-            ch == '\r' || ch == '\n' -> {
-                flushBatch()
-                // Skip \n immediately following \r so \r\n only sends a single Enter
-                if (ch == '\r' && i + 1 < payload.length && payload[i + 1] == '\n') {
-                    i++
-                }
-                sessionManager.sendKeyToActiveTab(
-                    unicodeKey = KittyProtocol.KEY_ENTER,
-                    alt = alt,
-                    ctrl = ctrl
-                )
-                if (ctrl || alt) {
-                    ctrl = false
-                    alt = false
-                    onClearModifiers()
-                }
-            }
-            ctrl -> {
-                flushBatch()
-                val ctrlCode = when (ch) {
-                    in 'a'..'z' -> ch.code - 96
-                    in 'A'..'Z' -> ch.code - 64
-                    else -> ch.code
-                }
-                if (alt) {
-                    sessionManager.sendBytesToActiveTab(byteArrayOf(27, ctrlCode.toByte()))
-                } else {
-                    sessionManager.sendBytesToActiveTab(byteArrayOf(ctrlCode.toByte()))
-                }
-                ctrl = false
-                alt = false
-                onClearModifiers()
-            }
-            alt -> {
-                flushBatch()
-                sessionManager.sendKeyToActiveTab(
-                    unicodeKey = ch.code,
-                    alt = true,
-                    ctrl = false
-                )
-                alt = false
-                onClearModifiers()
-            }
-            else -> {
-                batchBuilder.append(ch)
-            }
-        }
-        i++
-    }
-    flushBatch()
 }
 

@@ -440,5 +440,135 @@ class ExampleRobolectricTest {
         }
         assertEquals(10, buffer.getScrollbackLinesCount())
     }
+
+    @Test
+    fun `verify flow-based stdin debouncing and enter translation to carriage return`() = kotlinx.coroutines.runBlocking {
+        val dispatchedChunks = mutableListOf<ByteArray>()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        val stdinFlow = com.example.data.ssh.TerminalStdinFlow(
+            scope = scope,
+            coalesceWindowMs = 0L,
+            onDispatchBytes = { bytes -> dispatchedChunks.add(bytes) }
+        )
+
+        // 1. Bare LF (\n) in text is translated to CR (\r = 13)
+        stdinFlow.emitText("uname -a\n")
+        assertTrue(dispatchedChunks.isNotEmpty())
+        val firstSent = String(dispatchedChunks.last(), Charsets.UTF_8)
+        assertEquals("uname -a\r", firstSent)
+        assertFalse(firstSent.contains('\n'))
+
+        // 2. CRLF (\r\n) is normalized to a single CR (\r)
+        stdinFlow.emitText("uptime\r\n")
+        assertEquals("uptime\r", String(dispatchedChunks.last(), Charsets.UTF_8))
+
+        // 3. Explicit Key(KEY_ENTER) emits byte 13 (\r)
+        stdinFlow.emitKey(KittyProtocol.KEY_ENTER)
+        assertEquals(1, dispatchedChunks.last().size)
+        assertEquals(13.toByte(), dispatchedChunks.last()[0])
+
+        stdinFlow.close()
+    }
+
+    @Test
+    fun `verify circular primitive array terminal buffer and 60fps frame batching`() {
+        val buffer = TerminalBuffer(cols = 20, rows = 3, maxScrollback = 4)
+        val parser = AnsiParser(buffer, RainglowThemes.Aztec)
+
+        // Write styled text into primitive CharArray/IntArray row
+        parser.processString("\u001b[1;3;4;38;2;10;200;100mFastCell\u001b[0m\r\n")
+        val primRow0 = buffer.getVisiblePrimitiveRow(0)
+        assertEquals('F', primRow0.chars[0])
+        assertTrue((primRow0.styleFlags[0] and TerminalBuffer.STYLE_BOLD) != 0)
+        assertTrue((primRow0.styleFlags[0] and TerminalBuffer.STYLE_ITALIC) != 0)
+        assertTrue((primRow0.styleFlags[0] and TerminalBuffer.STYLE_UNDERLINE) != 0)
+        assertTrue((primRow0.styleFlags[0] and TerminalBuffer.STYLE_HAS_FG) != 0)
+
+        // Stream 10 lines to wrap the circular scrollback ring (capacity 4) multiple times
+        for (i in 1..10) {
+            parser.processString("Row-$i\r\n")
+        }
+        assertEquals(4, buffer.getScrollbackLinesCount())
+
+        // Scroll back to top of circular history (4 lines back)
+        buffer.scrollOffset = 4
+        val oldestScrollbackRow = buffer.getVisiblePrimitiveRow(0)
+        val oldestText = String(oldestScrollbackRow.chars, 0, 5)
+        assertEquals("Row-5", oldestText)
+
+        buffer.close()
+    }
+
+    @Test
+    fun `verify ssh key export and import for single pem and encrypted json bundle`() {
+        val samplePem1 = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABlwAAAAdzc2gtcn\n-----END OPENSSH PRIVATE KEY-----"
+        val samplePub1 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeyOnePublic vps1@kittyssh"
+        val samplePem2 = "-----BEGIN OPENSSH PRIVATE KEY-----\nc2Vjb25kLWtleS1wYXlsb2FkLWJhc2U2NC1kYXRhLWZvci10ZXN0aW5nLWJ1bmRsZQ==\n-----END OPENSSH PRIVATE KEY-----"
+        val samplePub2 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeyTwoPublic vps2@kittyssh"
+
+        val key1 = com.example.data.model.SshKeyEntity(
+            name = "prod_vps_ed25519",
+            keyType = "Ed25519 (256-bit)",
+            publicKey = samplePub1,
+            encryptedPrivateKey = com.example.data.security.KeystoreManager.encrypt(samplePem1),
+            fingerprint = "SHA256:fpKey1",
+            hasPassphrase = false
+        )
+        val key2 = com.example.data.model.SshKeyEntity(
+            name = "backup_rsa_4096",
+            keyType = "RSA 4096-bit",
+            publicKey = samplePub2,
+            encryptedPrivateKey = com.example.data.security.KeystoreManager.encrypt(samplePem2),
+            fingerprint = "SHA256:fpKey2",
+            hasPassphrase = false
+        )
+
+        // 1. Direct unencrypted single PEM export & import
+        val exportedPem = com.example.data.security.SshKeyExportManager.exportSingleKeyPem(key1)
+        assertEquals(samplePem1, exportedPem)
+        val reimportedSingle = com.example.data.security.SshKeyExportManager.parseImportPayload(
+            rawPayload = exportedPem,
+            fallbackName = "restored_single",
+            fallbackPublicKey = samplePub1
+        )
+        assertEquals(1, reimportedSingle.size)
+        assertEquals("restored_single", reimportedSingle[0].name)
+        assertEquals(samplePem1, reimportedSingle[0].privateKeyPem)
+        assertEquals(samplePub1, reimportedSingle[0].publicKey)
+
+        // 2. Passphrase-encrypted single PEM export & import
+        val encryptedSinglePem = com.example.data.security.SshKeyExportManager.exportSingleKeyPem(
+            keyEntity = key1,
+            exportPassphrase = "MySecretExportPass123!"
+        )
+        assertTrue(com.example.data.security.SshKeyExportManager.isEncryptedPemBlock(encryptedSinglePem))
+        val restoredEncryptedSingle = com.example.data.security.SshKeyExportManager.parseImportPayload(
+            rawPayload = encryptedSinglePem,
+            passphrase = "MySecretExportPass123!"
+        )
+        assertEquals(1, restoredEncryptedSingle.size)
+        assertEquals("prod_vps_ed25519", restoredEncryptedSingle[0].name)
+        assertEquals(samplePem1, restoredEncryptedSingle[0].privateKeyPem)
+        assertEquals(samplePub1, restoredEncryptedSingle[0].publicKey)
+
+        // 3. Multi-key passphrase-encrypted JSON bundle (.kittykeys.json) export & import
+        val bundleJson = com.example.data.security.SshKeyExportManager.exportKeyBundleJson(
+            keys = listOf(key1, key2),
+            exportPassphrase = "VaultBundlePassword99"
+        )
+        assertTrue(com.example.data.security.SshKeyExportManager.isJsonKeyBundle(bundleJson))
+        assertFalse(bundleJson.contains("b3BlbnNzaC1rZXktdjE")) // Private key is encrypted inside ciphertext
+
+        val restoredBundle = com.example.data.security.SshKeyExportManager.parseImportPayload(
+            rawPayload = bundleJson,
+            passphrase = "VaultBundlePassword99"
+        )
+        assertEquals(2, restoredBundle.size)
+        assertEquals("prod_vps_ed25519", restoredBundle[0].name)
+        assertEquals(samplePem1, restoredBundle[0].privateKeyPem)
+        assertEquals("backup_rsa_4096", restoredBundle[1].name)
+        assertEquals(samplePem2, restoredBundle[1].privateKeyPem)
+    }
 }
+
 

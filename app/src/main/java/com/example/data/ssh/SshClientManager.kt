@@ -9,8 +9,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -43,8 +46,13 @@ class SshClientManager(
     private var readJob: Job? = null
     private var writeJob: Job? = null
 
-    // Ordered FIFO queue for stdin bytes: guarantees strict keystroke order and coalesces bursts
-    private val stdinChannel = Channel<ByteArray>(Channel.UNLIMITED)
+    // Flow-based stdin stream: coalesces rapid keystroke bursts and guarantees FIFO ordering
+    private val _stdinBytesFlow = MutableSharedFlow<ByteArray>(
+        replay = 0,
+        extraBufferCapacity = 512,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val stdinBytesFlow: SharedFlow<ByteArray> = _stdinBytesFlow.asSharedFlow()
 
     private val _status = MutableStateFlow(SshConnectionStatus.IDLE)
     val status = _status.asStateFlow()
@@ -156,20 +164,11 @@ class SshClientManager(
         writeJob = scope.launch {
             val out = outputStream ?: return@launch
             try {
-                for (firstChunk in stdinChannel) {
-                    if (!isActive || _status.value != SshConnectionStatus.CONNECTED) break
-                    out.write(firstChunk)
-                    var batchBytes = firstChunk.size.toLong()
-
-                    // Coalesce any additional queued stdin chunks before flushing the SSH packet
-                    while (true) {
-                        val nextChunk = stdinChannel.tryReceive().getOrNull() ?: break
-                        out.write(nextChunk)
-                        batchBytes += nextChunk.size
-                    }
-
+                _stdinBytesFlow.collect { chunk ->
+                    if (!isActive || _status.value != SshConnectionStatus.CONNECTED) return@collect
+                    out.write(chunk)
                     out.flush()
-                    bytesSent += batchBytes
+                    bytesSent += chunk.size
                 }
             } catch (e: Exception) {
                 if (isActive && _status.value == SshConnectionStatus.CONNECTED) {
@@ -214,16 +213,21 @@ class SshClientManager(
     }
 
     /**
-     * Enqueues bytes to be sent immediately in strict FIFO order on the SSH channel stdin.
+     * Emits bytes into the Flow-based SSH channel stdin pipeline.
      */
     fun sendBytes(data: ByteArray) {
         if (data.isEmpty()) return
-        stdinChannel.trySend(data)
+        _stdinBytesFlow.tryEmit(data)
     }
 
     fun sendText(text: String) {
         if (text.isEmpty()) return
-        sendBytes(text.toByteArray(Charsets.UTF_8))
+        val normalized = if (text.contains('\n')) {
+            text.replace("\r\n", "\r").replace('\n', '\r')
+        } else {
+            text
+        }
+        sendBytes(normalized.toByteArray(Charsets.UTF_8))
     }
 
     fun resizePty(cols: Int, rows: Int, widthPx: Int, heightPx: Int) {

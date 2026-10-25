@@ -13,15 +13,20 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
+    // Stable applicationId and monotonically increasing versionCode ensure Android APK updates
+    // install cleanly over prior builds signed with the same keystore certificate.
     applicationId = "com.aistudio.kittyssh.terminal"
     minSdk = 24
     targetSdk = 36
-    versionCode = 10
-    versionName = "1.10.0"
+    versionCode = 11
+    versionName = "1.11.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
+  // Signing alignment note:
+  // - Debug builds explicitly use debugConfig (${rootDir}/debug.keystore, alias "androiddebugkey").
+  // - Release builds require consistent KEYSTORE_PATH, STORE_PASSWORD, and KEY_PASSWORD credentials.
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
   // and updating Android apps in AI Studio.
   signingConfigs {

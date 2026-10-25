@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
@@ -119,6 +120,8 @@ fun KeyManagementScreen(
 
     var showGenerateDialog by remember { mutableStateOf(startWithGenerate) }
     var showImportDialog by remember { mutableStateOf(startWithImport) }
+    var keyToExport by remember { mutableStateOf<SshKeyEntity?>(null) }
+    var showExportAllDialog by remember { mutableStateOf(false) }
     var keyToDelete by remember { mutableStateOf<SshKeyEntity?>(null) }
     var keyToDeployToVps by remember { mutableStateOf<SshKeyEntity?>(null) }
     var keyForRemoteExec by remember { mutableStateOf<SshKeyEntity?>(null) }
@@ -208,7 +211,7 @@ fun KeyManagementScreen(
                 OutlinedButton(
                     onClick = { showImportDialog = true },
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(38.dp)
@@ -216,17 +219,32 @@ fun KeyManagementScreen(
                 ) {
                     Text("Import", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
+                if (keys.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = { showExportAllDialog = true },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .testTag("export_all_ssh_keys_button")
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Export Key", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
                 Button(
                     onClick = { showGenerateDialog = true },
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(38.dp)
                         .testTag("generate_ssh_key_button")
                 ) {
                     Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text("New Key", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
@@ -378,6 +396,7 @@ fun KeyManagementScreen(
                                 )
                                 copyToClipboard("VPS .ssh/authorized_hosts install command", cmd)
                             },
+                            onExportKey = { keyToExport = key },
                             onDeployToVps = { keyToDeployToVps = key },
                             onRunRemoteExec = { keyForRemoteExec = key },
                             onDelete = { keyToDelete = key }
@@ -548,100 +567,23 @@ fun KeyManagementScreen(
         )
     }
 
-    // Import Key Dialog
+    // Import Key or Bundle Dialog
     if (showImportDialog) {
-        var importName by remember { mutableStateOf("imported_vps_key") }
-        var privateKeyPemInput by remember { mutableStateOf("") }
-        var publicKeyInput by remember { mutableStateOf("") }
-        var passphraseInput by remember { mutableStateOf("") }
+        ImportSshKeyDialog(
+            database = database,
+            onDismiss = { showImportDialog = false }
+        )
+    }
 
-        AlertDialog(
-            onDismissRequest = { showImportDialog = false },
-            title = { Text("Import Existing SSH Key", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = importName,
-                        onValueChange = { importName = it },
-                        label = { Text("Key Label") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = privateKeyPemInput,
-                        onValueChange = { privateKeyPemInput = it },
-                        label = { Text("Private Key PEM") },
-                        placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY-----...") },
-                        maxLines = 5,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = publicKeyInput,
-                        onValueChange = { publicKeyInput = it },
-                        label = { Text("Public Key (auto-derived if left blank)") },
-                        placeholder = { Text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = passphraseInput,
-                        onValueChange = { passphraseInput = it },
-                        label = { Text("Passphrase (if encrypted)") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (importName.isNotBlank() && privateKeyPemInput.isNotBlank()) {
-                            scope.launch {
-                                val inspected = withContext(Dispatchers.Default) {
-                                    SshKeyGenerator.inspectImportedPrivateKey(
-                                        privateKeyPem = privateKeyPemInput.trim(),
-                                        passphrase = passphraseInput,
-                                        comment = "${importName.trim()}@kittyssh"
-                                    )
-                                }
-                                val encrypted = KeystoreManager.encrypt(privateKeyPemInput.trim())
-                                val resolvedPub = publicKeyInput.trim().ifEmpty {
-                                    inspected?.publicKeyOpenSsh ?: "ssh-rsa (imported)"
-                                }
-                                val resolvedType = inspected?.type?.label
-                                    ?: when {
-                                        privateKeyPemInput.contains("ED25519", ignoreCase = true) -> "Ed25519 (256-bit)"
-                                        privateKeyPemInput.contains("EC", ignoreCase = true) -> "ECDSA"
-                                        else -> "RSA"
-                                    }
-                                val resolvedFp = inspected?.fingerprintSha256 ?: "SHA256:imported"
-
-                                val keyEntity = SshKeyEntity(
-                                    name = importName.trim(),
-                                    keyType = resolvedType,
-                                    publicKey = resolvedPub,
-                                    encryptedPrivateKey = encrypted,
-                                    fingerprint = resolvedFp,
-                                    hasPassphrase = passphraseInput.isNotEmpty()
-                                )
-                                database.sshKeyDao().insertKey(keyEntity)
-                                Toast.makeText(context, "Key imported securely", Toast.LENGTH_SHORT).show()
-                                showImportDialog = false
-                            }
-                        }
-                    }
-                ) {
-                    Text("Import")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showImportDialog = false }) { Text("Cancel") }
+    // Export Single Key or Full Key Bundle Dialog
+    if (keyToExport != null || showExportAllDialog) {
+        ExportSshKeyDialog(
+            targetKey = keyToExport,
+            allKeys = keys,
+            onCopyText = { label, text -> copyToClipboard(label, text) },
+            onDismiss = {
+                keyToExport = null
+                showExportAllDialog = false
             }
         )
     }
@@ -706,6 +648,7 @@ private fun KeyCard(
     linkedHostNames: List<String>,
     onCopyPublic: () -> Unit,
     onCopyAuthorizedHostsCmd: () -> Unit,
+    onExportKey: () -> Unit,
     onDeployToVps: () -> Unit,
     onRunRemoteExec: () -> Unit,
     onDelete: () -> Unit
@@ -863,31 +806,44 @@ private fun KeyCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
+                    onClick = onExportKey,
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .testTag("export_ssh_key_${key.name}")
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(13.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Export", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+
+                OutlinedButton(
                     onClick = onRunRemoteExec,
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
                     modifier = Modifier
                         .height(34.dp)
                         .testTag("test_exec_key_${key.name}")
                 ) {
-                    Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(13.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text("Exec", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = onCopyAuthorizedHostsCmd,
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
                     modifier = Modifier.height(34.dp)
                 ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(13.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Copy Cmd", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(12.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("Cmd", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
@@ -895,13 +851,13 @@ private fun KeyCard(
                 Button(
                     onClick = onDeployToVps,
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     modifier = Modifier
                         .height(34.dp)
                         .testTag("add_to_vps_authorized_hosts_${key.name}")
                 ) {
                     Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text("Add to VPS", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }

@@ -42,6 +42,21 @@ data class SessionTab(
     private val transcriptScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val transcriptChannel = Channel<String>(Channel.UNLIMITED)
 
+    // Flow-based stdin input pipeline that debounces rapid keyboard events and translates Enter to \r
+    @Volatile
+    var lastDispatchedStdinBytes: ByteArray = ByteArray(0)
+        private set
+
+    val stdinFlow = TerminalStdinFlow(
+        scope = transcriptScope,
+        coalesceWindowMs = 4L,
+        keyboardStateProvider = { buffer.keyboardState },
+        onDispatchBytes = { bytes ->
+            lastDispatchedStdinBytes = bytes
+            sshClient?.sendBytes(bytes)
+        }
+    )
+
     init {
         transcriptScope.launch {
             for (rawChunk in transcriptChannel) {
@@ -115,6 +130,8 @@ data class SessionTab(
     }
 
     fun closeResources() {
+        stdinFlow.close()
+        buffer.close()
         transcriptChannel.close()
         transcriptScope.cancel()
     }
@@ -398,21 +415,14 @@ class SessionManager(
     }
 
     /**
-     * Sends text to the active tab's SSH stdin stream, automatically normalizing any soft-keyboard
-     * linefeeds (\n) to PTY Carriage Returns (\r) so Enter always executes commands on the remote shell.
+     * Emits text into the active tab's Flow-based SSH stdin stream, debouncing rapid keystrokes
+     * and translating any soft-keyboard linefeeds (\n) to PTY Carriage Returns (\r).
      */
-    fun sendTextToActiveTab(text: String) {
+    fun sendTextToActiveTab(text: String, ctrl: Boolean = false, alt: Boolean = false) {
         if (text.isEmpty()) return
         val tab = getActiveTab() ?: return
         tab.buffer.recordUserInput()
-
-        // Normalize bare \n or \r\n to \r for interactive SSH PTY shell execution
-        val normalized = if (text.contains('\n')) {
-            text.replace("\r\n", "\r").replace('\n', '\r')
-        } else {
-            text
-        }
-        tab.sshClient?.sendText(normalized)
+        tab.stdinFlow.emitText(text = text, ctrl = ctrl, alt = alt)
     }
 
     fun sendKeyToActiveTab(
@@ -423,21 +433,19 @@ class SessionManager(
     ) {
         val tab = getActiveTab() ?: return
         tab.buffer.recordUserInput()
-        val encodedBytes = KittyProtocol.encodeKeyEvent(
+        tab.stdinFlow.emitKey(
             unicodeKey = unicodeKey,
             shift = shift,
             alt = alt,
-            ctrl = ctrl,
-            keyboardState = tab.buffer.keyboardState
+            ctrl = ctrl
         )
-        tab.sshClient?.sendBytes(encodedBytes)
     }
 
-    fun sendBytesToActiveTab(bytes: ByteArray) {
+    fun sendBytesToActiveTab(bytes: ByteArray, normalizeNewlinesToCr: Boolean = false) {
         if (bytes.isEmpty()) return
         val tab = getActiveTab() ?: return
         tab.buffer.recordUserInput()
-        tab.sshClient?.sendBytes(bytes)
+        tab.stdinFlow.emitBytes(bytes = bytes, normalizeNewlinesToCr = normalizeNewlinesToCr)
     }
 
     fun closeTab(tabId: String) {

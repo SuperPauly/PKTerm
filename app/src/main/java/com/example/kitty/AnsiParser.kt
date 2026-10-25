@@ -69,6 +69,41 @@ class AnsiParser(
     private var isInverse = false
     private var isBlink = false
 
+    // Pre-packed primitive style state updated on SGR changes for zero-overhead character writes
+    private var cachedFgArgb: Int = 0
+    private var cachedBgArgb: Int = 0
+    private var cachedStyleFlags: Int = 0
+
+    private fun refreshCachedPrimitiveStyle() {
+        val fg = currentFg
+        val bg = currentBg
+        cachedFgArgb = fg?.let {
+            val a = (it.alpha * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+            val r = (it.red * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+            val g = (it.green * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+            val b = (it.blue * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+            (a shl 24) or (r shl 16) or (g shl 8) or b
+        } ?: 0
+        cachedBgArgb = bg?.let {
+            val a = (it.alpha * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+            val r = (it.red * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+            val g = (it.green * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+            val b = (it.blue * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+            (a shl 24) or (r shl 16) or (g shl 8) or b
+        } ?: 0
+        cachedStyleFlags = TerminalBuffer.packStyleFlags(
+            bold = isBold,
+            italic = isItalic,
+            underline = isUnderline,
+            undercurl = isUndercurl,
+            strikethrough = isStrikethrough,
+            inverse = isInverse,
+            blink = isBlink,
+            hasFg = fg != null,
+            hasBg = bg != null
+        )
+    }
+
     /**
      * Decodes incoming UTF-8 bytes incrementally (preserving split multi-byte codepoints across TCP reads)
      * and processes the entire chunk under a single buffer lock, emitting a single frame version bump.
@@ -159,17 +194,11 @@ class AnsiParser(
                 onBell?.invoke()
             }
             else -> {
-                buffer.writeChar(
+                buffer.writeCharPrimitive(
                     c = c,
-                    fg = currentFg,
-                    bg = currentBg,
-                    bold = isBold,
-                    italic = isItalic,
-                    underline = isUnderline,
-                    undercurl = isUndercurl,
-                    strikethrough = isStrikethrough,
-                    inverse = isInverse,
-                    blink = isBlink
+                    fgArgbColor = cachedFgArgb,
+                    bgArgbColor = cachedBgArgb,
+                    packedStyleFlags = cachedStyleFlags
                 )
             }
         }
@@ -565,6 +594,7 @@ class AnsiParser(
             }
             idx++
         }
+        refreshCachedPrimitiveStyle()
     }
 
     private fun decode256Color(index: Int): Color {
@@ -585,6 +615,9 @@ class AnsiParser(
         isStrikethrough = false
         isInverse = false
         isBlink = false
+        cachedFgArgb = 0
+        cachedBgArgb = 0
+        cachedStyleFlags = 0
     }
 
     private fun handleOsc(c: Char) {

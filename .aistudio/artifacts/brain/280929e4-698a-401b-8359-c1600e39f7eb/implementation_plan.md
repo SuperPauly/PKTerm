@@ -1,100 +1,130 @@
-# High-Velocity SSH Terminal I/O & Android Soft Keyboard Overhaul
+# Implementation Plan: Flow-Based Stdin Pipeline, Circular Terminal Buffer (60fps), SSH Key Export/Import & APK Update Alignment
 
-This plan resolves the Android soft keyboard Enter key bug (where pressing Enter inserted a newline `\n` instead of executing commands with Carriage Return `\r`) and eliminates seven critical performance bottlenecks across the `stdin`, `stdout`/`stderr`, ANSI parser, terminal grid buffer, and hardware Canvas renderer so live SSH sessions feel instantaneous.
+## 1. Architectural Overview
 
-## User Review & Critical Decisions
+This plan addresses four core improvements to the **KittySSH** mobile terminal and key management suite:
 
-> [!IMPORTANT]
-> The following architectural and UX choices incorporate your confirmed preferences from the clarification step:
-
-- **Confirmed Decision 1 (Immediate Carriage Return on Enter)**: Pressing the Android soft keyboard action key (Enter / Send / Done / Go) or hardware Enter key immediately dispatches a terminal Carriage Return (`\r`, ASCII `13` / `KittyProtocol.KEY_ENTER`) to the remote PTY rather than inserting a linefeed (`\n`). Any newline characters injected by soft keyboard IME buffer diffs are also translated directly to `\r`, and a sentinel buffer character ensures soft-keyboard Backspace works reliably even on an empty input buffer.
-- **Confirmed Decision 2 (High-FPS Batched Rendering + Low-CPU Cursor Blink)**: Replace the 60fps continuous `animateFloat` cursor transition (which forced ~192,000 JNI `drawText` calls per second even when idle) with a discrete 500ms cursor blink timer and `bufferVersion`-driven frame invalidation, paired with run-length batched `CharArray` text drawing (`drawText(charArray, start, count, ...)`).
-- **Confirmed Decision 3 (Asynchronous Background Transcript Processing)**: Offload `TranscriptManager.stripAnsi` regex stripping and line splitting from the hot SSH `stdout` socket reader loop onto a conflated/buffered background worker channel so `stdout` and `stderr` stream straight into the terminal grid at full wire speed.
-
----
-
-## 1. Overview & Core Concept
-
-- **What It Does**: Transforms the SSH terminal emulator into a sub-16ms latency interactive console where every keystroke (`stdin`) is transmitted sequentially with `TCP_NODELAY`, and heavy remote output (`stdout`/`stderr` from `htop`, `vim`, `journalctl -f`, or large `cat` streams) renders smoothly without frame drops or UI freezes.
-- **Target Audience / Persona**: Systems engineers, DevOps administrators, and power users managing remote Linux servers from Android phones and tablets.
-- **Key Value**: Instantaneous command execution when pressing Enter on any Android soft keyboard (Gboard, Samsung Keyboard, SwiftKey) and a 10x–30x throughput speedup in terminal rendering and SSH stream processing.
+1. **`Flow`-Based Terminal `stdin` Pipeline & Immediate Enter (`\r`) Translation**:
+   - Replace ad-hoc keystroke forwarding with a structured Kotlin `Flow` (`MutableSharedFlow`) input pipeline that bypasses Android `EditorInfo` IME composition lag, coalesces rapid key bursts within a micro-window, and strictly translates all `Enter` / newline events (`\n`, `Key.Enter`, `ImeAction`) into raw carriage returns (`\r`, byte `0x0D`).
+2. **Circular Primitive-Array Terminal Buffer & 60fps Batched UI Redraws**:
+   - Refactor the terminal character grid and scrollback ring to use flat circular `CharArray` and `IntArray` buffers (character code, foreground ARGB, background ARGB, and packed style bitflags) to eliminate per-character object allocations during heavy stream processing (`htop`, `dmesg`, compiler output).
+   - Introduce a 60fps (`16ms` frame cadence) conflated UI invalidation `StateFlow` so high-volume `stdout` streams trigger at most one screen redraw per 16ms frame rather than contending for the UI thread on every packet.
+3. **SSH Key Export & Enhanced Import (`PEM` + `.kittykeys.json` Backup Bundle)**:
+   - Add **Export Key** (per-key and full-vault **Export All**) so users can reveal/copy their decrypted Private Key PEM and Public Key, share keys via the Android Share Sheet, or save `.pem` and `.kittykeys.json` backup bundles directly to device storage using the Android Storage Access Framework (`CreateDocument`).
+   - Support optional **AES-256-GCM (PBKDF2-HMAC-SHA256)** passphrase protection when exporting keys or bundles so keys can be safely backed up before an app reinstall and restored across devices.
+   - Upgrade **Import Key** to load from device files (`OpenDocument`) or clipboard paste, automatically detecting both single raw `.pem` private keys and multi-key `.kittykeys.json` bundles.
+4. **APK Update & Signing Alignment**:
+   - Align `applicationId`, increment `versionCode`, and document the consistent `debug` and `release` keystore signing setup so APK updates install cleanly over previous builds without signature or version conflicts, while also providing seamless SSH key export/import when migrating across differently signed installs.
 
 ---
 
-## 2. User Experience & Visual Design
+## 2. End-to-End Architecture & Data Flows
 
-- **Key User Flows**:
-  1. **Typing & Executing Commands**: The user taps the terminal canvas to open the Android soft keyboard, types a command (e.g., `ls -la`), and taps the keyboard's Enter/Send key. The command executes immediately on the remote server without inserting a local multiline break.
-  2. **Deleting Characters with Soft Backspace**: The user taps Backspace on the Android soft keyboard to delete characters on the remote shell prompt—even when the local IME field was previously empty—via a zero-width/sentinel buffer character and hardware key event interception.
-  3. **Streaming Heavy Output (`htop`, `dmesg`, `tail -f`)**: As the remote server streams tens of thousands of ANSI-formatted lines per second, the terminal renders crisp monospaced runs at 60–120fps without blocking touch gestures, pinch-to-zoom, or the top bar.
-- **Visual Identity & Theme**:
-  - *Aesthetic Direction*: Obsidian dark terminal workspace (`#0B0C10` background, `#171822` elevated chrome, `#10B981` emerald status accents) with Rainglow syntax palettes.
-  - *Typography & Hierarchy*: Crisp subpixel-antialiased monospaced character grid (`12.5sp` mobile default) with zero-allocation contiguous run rendering so ligatures and box-drawing characters align cleanly.
-- **Interactive Feedback & Motion**:
-  - Discrete, crisp 500ms cursor blink cycle that pauses blinking while actively typing (just like native desktop Kitty/xterm) so the user always sees the cursor solid while entering text.
-
----
-
-## 3. Key Product Decisions & Trade-Offs
-
-- **Decision 1: Single-Line Sentinel IME Bridge + `onPreviewKeyEvent` for Android Keyboards**
-  - *Chosen Approach*: Configure the hidden `BasicTextField` with `singleLine = true`, `imeAction = ImeAction.Send`, all `KeyboardActions` callbacks (`onSend`, `onDone`, `onGo`, `onNext`, `onSearch`) wired to `KittyProtocol.KEY_ENTER` (`\r`), an `onPreviewKeyEvent` interceptor for `Key.Enter`, `Key.NumPadEnter`, `Key.Backspace`, `Key.Tab`, and directional arrows, plus a 1-space sentinel (`" "`) in the IME buffer.
-  - *Why*: Multiline `BasicTextField` with `ImeAction.Default` causes Android IMEs to append `\n` instead of triggering submit actions, and an empty `""` buffer prevents Android IMEs from emitting `deleteSurroundingText` (Backspace) events. A sentinel character + `\n` -> `\r` normalization guarantees 100% compatibility across Gboard, SwiftKey, Samsung Keyboard, and physical keyboards.
-- **Decision 2: Sequential Coalescing `stdin` Channel with `TCP_NODELAY`**
-  - *Chosen Approach*: Replace per-character `scope.launch(Dispatchers.IO) { write(); flush() }` with an ordered `Channel<ByteArray>(Channel.UNLIMITED)` drained by a dedicated single-writer loop that coalesces queued bursts into a single write+flush, and enable `TCP_NODELAY` on the JSch session.
-  - *Why*: Launching a separate coroutine on the multi-threaded `Dispatchers.IO` pool per character risked out-of-order characters during fast typing or pasting and generated excessive 1-byte SSH packet flushes.
-- **Decision 3: Run-Length Batched Canvas Rendering & $O(1)$ Row Pointer Scrolling**
-  - *Chosen Approach*:
-    1. In `KittyHardwareCanvas`, batch adjacent cells on each row that share identical style/foreground color into a pre-allocated `CharArray` and draw the entire run in a single `nativeCanvas.drawText(rowChars, startCol, count, x, y, textPaint)` call, and merge adjacent identical background cells into a single `drawRect`.
-    2. In `TerminalBuffer.scrollUp()`, shift row array references (`screen[r] = screen[r + 1]`) instead of copying `rows * cols` individual `TerminalCell` objects on every linefeed.
-    3. Drive Canvas invalidation from `buffer.bufferVersion` (throttled to display vsync frames) instead of cloning `_tabs.value = _tabs.value.toList()` on every socket read.
-  - *Why*: Reduces JNI draw calls by ~90% per frame, eliminates whole-screen Compose recompositions on every network packet, and turns newline scrolling from $O(\text{rows} \times \text{cols})$ into an $O(\text{rows})$ pointer shift.
-
----
-
-## 4. Technical Architecture & Data Strategy
-
-### Architecture & Low-Latency I/O Pipeline
+### A. `Flow`-Based `stdin` Input & 60fps Circular Buffer Pipeline
 
 ```text
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                        ANDROID SOFT / HARDWARE KEYBOARD                      │
-│  • Single-line Sentinel IME (" ") catches Backspace, Enter (\r), & text      │
-│  • onPreviewKeyEvent intercepts hardware Enter, Backspace, Tab, Arrows, Esc  │
-└───────────────────────────────────────┬──────────────────────────────────────┘
-                                        │ Ordered ByteArray chunks
-                                        ▼
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                     SEQUENTIAL STDIN WRITER (TCP_NODELAY)                    │
-│  • Unbounded FIFO Channel<ByteArray> preserves strict keystroke order        │
-│  • Coalesces burst bytes (paste/macros) into a single SSH packet + flush()   │
-└───────────────────────────────────────┬──────────────────────────────────────┘
-                                        │ JSch ChannelShell (PTY + Extended)
-                                        ▼
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                   HIGH-THROUGHPUT STDOUT / STDERR READER                     │
-│  • 32 KB direct read buffer on dedicated IO thread                           │
-│  • Incremental UTF-8 decoder (handles multi-byte chars split across packets) │
-│  • Zero-allocationCSI/SGR integer parser -> O(rows) pointer-scrolling Buffer │
-└───────────────────┬───────────────────────────────────────┬──────────────────┘
-                    │ Atomic bufferVersion++ (60-120fps)    │ Non-blocking trySend()
-                    ▼                                       ▼
-┌───────────────────────────────────────┐ ┌────────────────────────────────────┐
-│     RUN-BATCHED HARDWARE CANVAS       │ │   ASYNC TRANSCRIPT WORKER QUEUE    │
-│  • Draws contiguous style runs via    │ │  • Background ANSI stripping &     │
-│    CharArray (zero String allocs)     │ │    line indexing off the hot path  │
-│  • Discrete 500ms cursor blink timer  │ │  • Never stalls SSH socket reads   │
-└───────────────────────────────────────┘ └────────────────────────────────────┘
+[Soft Keyboard / Hardware Key / Quick Action Bar]
+                      │
+                      ▼ (Bypasses IME composition lag; '\n' → '\r')
+         ┌─────────────────────────┐
+         │  Stdin SharedFlow       │
+         │  (Micro-batch coalescer)│
+         └────────────┬────────────┘
+                      │ Raw UTF-8 Bytes ('\r' = 0x0D)
+                      ▼
+         ┌─────────────────────────┐
+         │  SSH Channel Output     │
+         │  (Direct Non-Blocking)  │
+         └─────────────────────────┘
+
+[SSH Channel Input (stdout / stderr 32KB Read Loop)]
+                      │
+                      ▼
+         ┌─────────────────────────┐
+         │  Zero-Alloc ANSI Parser │
+         └────────────┬────────────┘
+                      │ Writes in-place to primitive arrays
+                      ▼
+         ┌──────────────────────────────────────────────┐
+         │  Circular Primitive Ring Buffer              │
+         │  • CharArray (glyphs)                        │
+         │  • IntArray  (fgColor, bgColor, styleFlags)  │
+         └────────────┬─────────────────────────────────┘
+                      │ Marks dirty flag
+                      ▼
+         ┌─────────────────────────┐
+         │  60fps Frame Ticker     │
+         │  (16ms Conflated Flow)  │
+         └────────────┬────────────┘
+                      │ Emits frame version every ~16ms when dirty
+                      ▼
+         ┌─────────────────────────┐
+         │  Hardware Canvas UI     │
+         └─────────────────────────┘
 ```
 
-### Interactive Component & State Mapping
+### B. SSH Key Export & Import Lifecycle
 
-- **IME & Hardware Key Handler**:
-  - Maintains sentinel state `TextFieldValue(" ", TextRange(1))`.
-  - If new text length is `0`, emits `KittyProtocol.KEY_BACKSPACE` (`127`) and resets sentinel.
-  - If new text contains `\r` or `\n`, emits `KittyProtocol.KEY_ENTER` (`13` / `\r`).
-  - If multi-character text is typed or pasted, sends the entire batch in a single `sendTextToActiveTab` call rather than looping character-by-character.
-  - Resets the cursor blink timer on every keystroke so the cursor stays solid while typing.
-- **SSH Connection & Stream Pipeline**:
-  - Removes the redundant 2.2-second pre-connect raw `Socket()` check before `client.connect()`, cutting connection establishment latency in half.
-  - Attaches a reactive `bufferVersionFlow` (updated at most once per 16ms frame) so only `KittyHardwareCanvas` redraws when output arrives—keeping the top tab bar, action bar, and quick keys bar completely free from unnecessary recompositions.
+```text
+┌──────────────────────┐       Decrypt via        ┌──────────────────────────┐
+│ Room DB + Android    │ ───► Android Keystore ──►│ SshKeyExportManager      │
+│ Keystore Vault       │                          │ • Single PEM / .pub      │
+└──────────────────────┘                          │ • Multi-Key JSON Bundle  │
+           ▲                                      │ • Optional Passphrase    │
+           │                                      │   (PBKDF2 + AES-256-GCM) │
+           │                                      └────────────┬─────────────┘
+           │ Re-encrypt into Android Keystore                  │
+┌──────────┴───────────┐                                       ▼
+│ Enhanced Import UI   │ ◄─────────────────────── ┌──────────────────────────┐
+│ • Paste PEM / JSON   │   Load File / Paste      │ Export Destinations      │
+│ • File Picker (SAF)  │                          │ • Save to Files (SAF)    │
+│ • Decrypt Passphrase │                          │ • Android Share Sheet    │
+└──────────────────────┘                          │ • Copy to Clipboard      │
+                                                  └──────────────────────────┘
+```
+
+---
+
+## 3. Detailed Component Design
+
+### 3.1 `Flow`-Based Terminal `stdin` Pipeline
+- **Key Event & IME Interception**:
+  - Emit all terminal input events (`String` or `ByteArray`) into a high-capacity `MutableSharedFlow<ByteArray>(extraBufferCapacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)`.
+  - Ensure any `\n` emitted by Android soft keyboards, multi-character paste buffers, or `ImeAction` callbacks is normalized to `\r` (`0x0D`) for interactive shell input.
+  - Coalesce consecutive rapid keystrokes that arrive within the same `4ms` micro-window into a single `ByteArray` write and flush immediately on `Dispatchers.IO`, avoiding per-character coroutine launch overhead while keeping key echo instantaneous.
+
+### 3.2 Circular `CharArray` / `IntArray` Terminal Buffer & 60fps Frame Batching
+- **Primitive Ring Storage**:
+  - Replace per-row object allocations in the primary screen, alternate screen, and scrollback ring with pre-allocated circular row slots backed by primitive `CharArray` (character glyph) and `IntArray` (foreground color, background color, and packed style bitmask for bold, italic, underline, undercurl, strikethrough, inverse, and blink).
+  - Scrolling up or advancing the scrollback ring pointer simply advances the circular head index (`head = (head + 1) % capacity`) and clears the recycled primitive row arrays in-place with `fill()`, eliminating garbage collection pauses during heavy output.
+- **60fps (`16ms`) UI Redraw Batching**:
+  - Maintain an atomic `dirty` flag whenever incoming bytes mutate the buffer.
+  - A lightweight 60fps ticker coroutine checks the `dirty` flag every `16ms` (`~60Hz`) and increments `frameVersion: StateFlow<Long>` only when changes occurred, decoupling network packet arrival rates from Compose Canvas redraws.
+
+### 3.3 SSH Key Export & Enhanced Import
+- **Single Key Export Modal**:
+  - Each key card in the **SSH Key Manager** includes an **Export** action alongside **Copy Public Key** and **Delete**.
+  - Opening **Export** lets the user:
+    - Toggle visibility of the decrypted **Private Key (PEM)** and **Public Key (OpenSSH)**.
+    - **Copy Private Key PEM** or **Copy Public Key** to the clipboard.
+    - Optionally enter an **Export Passphrase** to encrypt the exported key payload using **PBKDF2-HMAC-SHA256 (65,536 iterations) + AES-256-GCM**.
+    - **Save to Device Files** (`.pem` or `.kittykeys.json`) via the system file picker or **Share** via the Android Share Sheet.
+- **Full Vault Export (`Export All`)**:
+  - A top bar action in **SSH Key Manager** exports all stored SSH keys into a single portable `.kittykeys.json` bundle (with optional passphrase encryption) so users can back up their entire key vault in one tap before reinstalling or updating.
+- **Enhanced Import Key Modal**:
+  - Adds a **Load from File (.pem / .json)** button using the Android document picker in addition to text paste.
+  - Automatically detects whether the input is a single raw PEM private key, an encrypted single-key export, or a `.kittykeys.json` multi-key bundle, decrypts with the user's passphrase if encrypted, derives any missing OpenSSH public keys, and saves all imported keys into Room and the Android Keystore.
+
+### 3.4 Build Configuration & Update Compatibility
+- Preserve the required `debugConfig` and `release` signing configurations in the Gradle build script while documenting why Android requires identical signing certificates across updates, aligning `applicationId`, and incrementing `versionCode` to `11` (`versionName = "1.11.0"`).
+
+---
+
+## 4. Verification & Testing Strategy
+
+- **Unit & Robolectric Verification**:
+  - Verify `Flow`-based `stdin` translation of `\n` and `Enter` events into `\r` (`0x0D`) and rapid keystroke coalescing.
+  - Verify circular primitive buffer scrollback wrap-around, ANSI SGR attribute packing/unpacking, and 60fps dirty-frame batching.
+  - Verify SSH Key Export & Import round-trip for both single unencrypted `.pem` keys and passphrase-encrypted `.kittykeys.json` multi-key bundles.
+- **Build Verification**:
+  - Compile the APK and run unit tests to guarantee zero regressions.

@@ -147,11 +147,16 @@ fun KittyHardwareCanvas(
             val totalRows = buffer.rows
             val totalCols = buffer.cols
 
-            // Render each row using contiguous background and text run batching
+            // Render each row directly from primitive CharArray & IntArray buffers
             for (r in 0 until totalRows) {
-                val line = buffer.getVisibleRow(r)
-                val maxCols = minOf(totalCols, line.size)
+                val primRow = buffer.getVisiblePrimitiveRow(r)
+                val maxCols = minOf(totalCols, primRow.capacity)
                 if (maxCols <= 0) continue
+
+                val rowChars = primRow.chars
+                val rowFg = primRow.fgArgb
+                val rowBg = primRow.bgArgb
+                val rowFlags = primRow.styleFlags
 
                 val yTop = r * cellHeight
                 val yBaseline = yTop - fontMetrics.top + verticalCenterOffset
@@ -160,18 +165,27 @@ fun KittyHardwareCanvas(
                 var bgStartCol = -1
                 var currentBgColor = 0
                 for (c in 0 until maxCols) {
-                    val cell = line[c]
-                    val cellBg: Int? = if (cell.isInverse) {
-                        cell.fgColor?.toArgb() ?: defaultFgArgb
+                    val flags = rowFlags[c]
+                    val isInverse = (flags and TerminalBuffer.STYLE_INVERSE) != 0
+                    val hasCellBg: Boolean
+                    val cellBgColor: Int
+
+                    if (isInverse) {
+                        hasCellBg = true
+                        cellBgColor = if ((flags and TerminalBuffer.STYLE_HAS_FG) != 0) rowFg[c] else defaultFgArgb
+                    } else if ((flags and TerminalBuffer.STYLE_HAS_BG) != 0) {
+                        hasCellBg = true
+                        cellBgColor = rowBg[c]
                     } else {
-                        cell.bgColor?.toArgb()
+                        hasCellBg = false
+                        cellBgColor = 0
                     }
 
-                    if (cellBg != null) {
+                    if (hasCellBg) {
                         if (bgStartCol == -1) {
                             bgStartCol = c
-                            currentBgColor = cellBg
-                        } else if (cellBg != currentBgColor) {
+                            currentBgColor = cellBgColor
+                        } else if (cellBgColor != currentBgColor) {
                             bgPaint.color = currentBgColor
                             nativeCanvas.drawRect(
                                 bgStartCol * cellWidth,
@@ -181,7 +195,7 @@ fun KittyHardwareCanvas(
                                 bgPaint
                             )
                             bgStartCol = c
-                            currentBgColor = cellBg
+                            currentBgColor = cellBgColor
                         }
                     } else if (bgStartCol != -1) {
                         bgPaint.color = currentBgColor
@@ -195,7 +209,7 @@ fun KittyHardwareCanvas(
                         bgStartCol = -1
                     }
 
-                    val ch = cell.char
+                    val ch = rowChars[c]
                     chars[c] = if (ch == '\u0000') ' ' else ch
                 }
                 if (bgStartCol != -1) {
@@ -213,25 +227,33 @@ fun KittyHardwareCanvas(
                 var runStart = -1
                 var runLastNonSpace = -1
                 var runFg = 0
-                var runBold = false
-                var runItalic = false
-                var runUnderline = false
-                var runUndercurl = false
-                var runStrike = false
+                var runStyleMask = 0
+
+                val textStyleMask = TerminalBuffer.STYLE_BOLD or
+                    TerminalBuffer.STYLE_ITALIC or
+                    TerminalBuffer.STYLE_UNDERLINE or
+                    TerminalBuffer.STYLE_UNDERCURL or
+                    TerminalBuffer.STYLE_STRIKETHROUGH
 
                 fun flushTextRun() {
                     if (runStart != -1 && runLastNonSpace >= runStart) {
                         val runLen = runLastNonSpace - runStart + 1
                         val runX = runStart * cellWidth
+                        val isBold = (runStyleMask and TerminalBuffer.STYLE_BOLD) != 0
+                        val isItalic = (runStyleMask and TerminalBuffer.STYLE_ITALIC) != 0
+                        val isUnderline = (runStyleMask and TerminalBuffer.STYLE_UNDERLINE) != 0
+                        val isUndercurl = (runStyleMask and TerminalBuffer.STYLE_UNDERCURL) != 0
+                        val isStrike = (runStyleMask and TerminalBuffer.STYLE_STRIKETHROUGH) != 0
+
                         textPaint.color = runFg
-                        textPaint.isFakeBoldText = runBold
-                        textPaint.textSkewX = if (runItalic) -0.25f else 0f
-                        textPaint.isStrikeThruText = runStrike
-                        textPaint.isUnderlineText = runUnderline && !runUndercurl
+                        textPaint.isFakeBoldText = isBold
+                        textPaint.textSkewX = if (isItalic) -0.25f else 0f
+                        textPaint.isStrikeThruText = isStrike
+                        textPaint.isUnderlineText = isUnderline && !isUndercurl
 
                         nativeCanvas.drawText(chars, runStart, runLen, runX, yBaseline, textPaint)
 
-                        if (runUndercurl) {
+                        if (isUndercurl) {
                             undercurlPath.reset()
                             val curlY = yBaseline + 2f
                             val halfW = cellWidth / 2f
@@ -252,49 +274,40 @@ fun KittyHardwareCanvas(
                     runLastNonSpace = -1
                 }
 
+                val decorationMask = TerminalBuffer.STYLE_UNDERLINE or
+                    TerminalBuffer.STYLE_UNDERCURL or
+                    TerminalBuffer.STYLE_STRIKETHROUGH
+
                 for (c in 0 until maxCols) {
-                    val cell = line[c]
+                    val flags = rowFlags[c]
                     val ch = chars[c]
-                    val hasDecoration = cell.isUnderline || cell.isUndercurl || cell.isStrikethrough
+                    val hasDecoration = (flags and decorationMask) != 0
 
                     if (ch == ' ' && !hasDecoration) {
                         continue
                     }
 
-                    val cellFg = if (cell.isInverse) {
-                        cell.bgColor?.toArgb() ?: defaultBgArgb
+                    val isInverse = (flags and TerminalBuffer.STYLE_INVERSE) != 0
+                    val cellFg = if (isInverse) {
+                        if ((flags and TerminalBuffer.STYLE_HAS_BG) != 0) rowBg[c] else defaultBgArgb
                     } else {
-                        cell.fgColor?.toArgb() ?: defaultFgArgb
+                        if ((flags and TerminalBuffer.STYLE_HAS_FG) != 0) rowFg[c] else defaultFgArgb
                     }
+                    val cellStyle = flags and textStyleMask
 
                     if (runStart == -1) {
                         runStart = c
                         runLastNonSpace = c
                         runFg = cellFg
-                        runBold = cell.isBold
-                        runItalic = cell.isItalic
-                        runUnderline = cell.isUnderline
-                        runUndercurl = cell.isUndercurl
-                        runStrike = cell.isStrikethrough
-                    } else if (
-                        cellFg == runFg &&
-                        cell.isBold == runBold &&
-                        cell.isItalic == runItalic &&
-                        cell.isUnderline == runUnderline &&
-                        cell.isUndercurl == runUndercurl &&
-                        cell.isStrikethrough == runStrike
-                    ) {
+                        runStyleMask = cellStyle
+                    } else if (cellFg == runFg && cellStyle == runStyleMask) {
                         runLastNonSpace = c
                     } else {
                         flushTextRun()
                         runStart = c
                         runLastNonSpace = c
                         runFg = cellFg
-                        runBold = cell.isBold
-                        runItalic = cell.isItalic
-                        runUnderline = cell.isUnderline
-                        runUndercurl = cell.isUndercurl
-                        runStrike = cell.isStrikethrough
+                        runStyleMask = cellStyle
                     }
                 }
                 flushTextRun()
@@ -332,9 +345,9 @@ fun KittyHardwareCanvas(
                     CursorStyle.BLOCK -> {
                         nativeCanvas.drawRect(cursorX, cursorY, cursorX + cellWidth, cursorY + cellHeight, bgPaint)
                         // Draw character inside block in inverse color for maximum readability
-                        val cursorRowCells = buffer.getVisibleRow(safeCursorRow)
-                        if (safeCursorCol in cursorRowCells.indices) {
-                            val activeChar = cursorRowCells[safeCursorCol].char
+                        val cursorPrimRow = buffer.getVisiblePrimitiveRow(safeCursorRow)
+                        if (safeCursorCol in 0 until cursorPrimRow.capacity) {
+                            val activeChar = cursorPrimRow.chars[safeCursorCol]
                             if (activeChar != ' ' && activeChar != '\u0000') {
                                 chars[0] = activeChar
                                 textPaint.color = defaultBgArgb

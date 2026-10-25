@@ -1,10 +1,23 @@
 package com.example.kitty
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
+/**
+ * Compatibility cell view used by external callers and unit tests.
+ * Internally, [TerminalBuffer] stores all character and attribute data in flat primitive
+ * [CharArray] and [IntArray] buffers inside [PrimitiveTerminalRow] to eliminate per-character object allocations.
+ */
 data class TerminalCell(
     var char: Char = ' ',
     var fgColor: Color? = null,
@@ -31,19 +44,68 @@ data class TerminalCell(
         isBlink = false
         kittyImageId = null
     }
+}
 
-    fun copyFrom(other: TerminalCell) {
-        char = other.char
-        fgColor = other.fgColor
-        bgColor = other.bgColor
-        isBold = other.isBold
-        isItalic = other.isItalic
-        isUnderline = other.isUnderline
-        isUndercurl = other.isUndercurl
-        isStrikethrough = other.isStrikethrough
-        isInverse = other.isInverse
-        isBlink = other.isBlink
-        kittyImageId = other.kittyImageId
+/**
+ * High-performance primitive row backed exclusively by contiguous [CharArray] and [IntArray] buffers.
+ * Eliminates object header overhead and GC churn during high-throughput SSH streaming.
+ */
+class PrimitiveTerminalRow(cols: Int) {
+    var capacity: Int = cols.coerceAtLeast(1)
+        private set
+
+    var chars: CharArray = CharArray(capacity) { ' ' }
+        private set
+    var fgArgb: IntArray = IntArray(capacity)
+        private set
+    var bgArgb: IntArray = IntArray(capacity)
+        private set
+    var styleFlags: IntArray = IntArray(capacity)
+        private set
+
+    fun clear() {
+        chars.fill(' ')
+        fgArgb.fill(0)
+        bgArgb.fill(0)
+        styleFlags.fill(0)
+    }
+
+    fun clearRange(startCol: Int, endColExclusive: Int) {
+        val s = startCol.coerceIn(0, capacity)
+        val e = endColExclusive.coerceIn(s, capacity)
+        if (s < e) {
+            chars.fill(' ', s, e)
+            fgArgb.fill(0, s, e)
+            bgArgb.fill(0, s, e)
+            styleFlags.fill(0, s, e)
+        }
+    }
+
+    fun ensureCapacity(newCols: Int) {
+        if (newCols <= 0 || newCols == capacity) return
+        val newChars = CharArray(newCols) { ' ' }
+        val newFg = IntArray(newCols)
+        val newBg = IntArray(newCols)
+        val newFlags = IntArray(newCols)
+
+        val copyLen = minOf(capacity, newCols)
+        System.arraycopy(chars, 0, newChars, 0, copyLen)
+        System.arraycopy(fgArgb, 0, newFg, 0, copyLen)
+        System.arraycopy(bgArgb, 0, newBg, 0, copyLen)
+        System.arraycopy(styleFlags, 0, newFlags, 0, copyLen)
+
+        chars = newChars
+        fgArgb = newFg
+        bgArgb = newBg
+        styleFlags = newFlags
+        capacity = newCols
+    }
+
+    fun copyCell(fromCol: Int, toCol: Int) {
+        chars[toCol] = chars[fromCol]
+        fgArgb[toCol] = fgArgb[fromCol]
+        bgArgb[toCol] = bgArgb[fromCol]
+        styleFlags[toCol] = styleFlags[fromCol]
     }
 }
 
@@ -58,10 +120,54 @@ class TerminalBuffer(
     var rows: Int = 24,
     val maxScrollback: Int = 3000
 ) {
-    // Current primary and alternate screen grids
-    private var primaryScreen: Array<Array<TerminalCell>> = createScreen(cols, rows)
-    private var alternateScreen: Array<Array<TerminalCell>> = createScreen(cols, rows)
-    private val scrollbackBuffer = ArrayList<Array<TerminalCell>>(256)
+    companion object {
+        const val STYLE_BOLD = 1 shl 0
+        const val STYLE_ITALIC = 1 shl 1
+        const val STYLE_UNDERLINE = 1 shl 2
+        const val STYLE_UNDERCURL = 1 shl 3
+        const val STYLE_STRIKETHROUGH = 1 shl 4
+        const val STYLE_INVERSE = 1 shl 5
+        const val STYLE_BLINK = 1 shl 6
+        const val STYLE_HAS_FG = 1 shl 8
+        const val STYLE_HAS_BG = 1 shl 9
+
+        // 60fps frame budget (~16ms per frame)
+        const val FRAME_INTERVAL_60FPS_MS = 16L
+
+        fun packStyleFlags(
+            bold: Boolean,
+            italic: Boolean,
+            underline: Boolean,
+            undercurl: Boolean,
+            strikethrough: Boolean,
+            inverse: Boolean,
+            blink: Boolean,
+            hasFg: Boolean,
+            hasBg: Boolean
+        ): Int {
+            var flags = 0
+            if (bold) flags = flags or STYLE_BOLD
+            if (italic) flags = flags or STYLE_ITALIC
+            if (underline) flags = flags or STYLE_UNDERLINE
+            if (undercurl) flags = flags or STYLE_UNDERCURL
+            if (strikethrough) flags = flags or STYLE_STRIKETHROUGH
+            if (inverse) flags = flags or STYLE_INVERSE
+            if (blink) flags = flags or STYLE_BLINK
+            if (hasFg) flags = flags or STYLE_HAS_FG
+            if (hasBg) flags = flags or STYLE_HAS_BG
+            return flags
+        }
+    }
+
+    // Primary and alternate screen grids backed by primitive CharArray & IntArray rows
+    private var primaryScreen: Array<PrimitiveTerminalRow> = createPrimitiveScreen(cols, rows)
+    private var alternateScreen: Array<PrimitiveTerminalRow> = createPrimitiveScreen(cols, rows)
+
+    // Circular ring buffer for scrollback history (O(1) wrap-around, zero array shifting)
+    private val ringCapacity = maxScrollback.coerceAtLeast(1)
+    private val scrollbackRing = arrayOfNulls<PrimitiveTerminalRow>(ringCapacity)
+    private var scrollbackHead: Int = 0
+    private var scrollbackSize: Int = 0
 
     var isAlternateBuffer: Boolean = false
         private set
@@ -83,7 +189,7 @@ class TerminalBuffer(
     // View scroll offset in scrollback buffer (0 = bottom / live view)
     var scrollOffset: Int = 0
 
-    // Dirty row tracking & reactive version counter for hardware-accelerated rendering
+    // Dirty row tracking & 60fps batched reactive version counter
     var dirtyRows = BooleanArray(rows) { true }
     @Volatile
     var bufferVersion: Long = 0L
@@ -91,25 +197,30 @@ class TerminalBuffer(
     private val _versionFlow = MutableStateFlow(0L)
     val versionFlow: StateFlow<Long> = _versionFlow.asStateFlow()
 
+    // 60fps UI frame batching state to prevent per-character / per-packet UI thread contention
+    private val frameBatchScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    @Volatile
+    private var lastUiFrameDispatchMs: Long = 0L
+    @Volatile
+    private var hasPendingUiFrame: Boolean = false
+    private var scheduledFrameJob: Job? = null
+
     // Tracks last user keystroke timestamp so the cursor stays solid while actively typing
     @Volatile
     var lastInputTimestamp: Long = 0L
 
     val keyboardState = KittyProtocol.KeyboardState()
 
-    private fun createScreen(cols: Int, rows: Int): Array<Array<TerminalCell>> {
-        return Array(rows) {
-            Array(cols) { TerminalCell() }
-        }
+    private fun createPrimitiveScreen(cols: Int, rows: Int): Array<PrimitiveTerminalRow> {
+        return Array(rows) { PrimitiveTerminalRow(cols) }
     }
 
-    private fun activeScreen(): Array<Array<TerminalCell>> {
+    private fun activeScreen(): Array<PrimitiveTerminalRow> {
         return if (isAlternateBuffer) alternateScreen else primaryScreen
     }
 
     fun recordUserInput() {
         lastInputTimestamp = System.currentTimeMillis()
-        // If user was scrolled up in history, snap back to live bottom on typing
         if (scrollOffset != 0) {
             scrollOffset = 0
             markAllDirty()
@@ -118,8 +229,54 @@ class TerminalBuffer(
         }
     }
 
+    /**
+     * Triggers a 60fps-batched UI frame update.
+     * - If >= 16ms has elapsed since the last UI frame, dispatches immediately on the current frame.
+     * - If called repeatedly within a 16ms burst (e.g., heavy `htop` or log output), coalesces
+     *   updates into the next 16ms (60fps) frame tick.
+     */
     fun notifyVersionChanged() {
-        _versionFlow.value = ++bufferVersion
+        val v = ++bufferVersion
+        val now = System.currentTimeMillis()
+        val elapsed = now - lastUiFrameDispatchMs
+        if (elapsed >= FRAME_INTERVAL_60FPS_MS) {
+            lastUiFrameDispatchMs = now
+            hasPendingUiFrame = false
+            scheduledFrameJob?.cancel()
+            scheduledFrameJob = null
+            _versionFlow.value = v
+        } else {
+            hasPendingUiFrame = true
+            scheduleNext60FpsTick(FRAME_INTERVAL_60FPS_MS - elapsed)
+        }
+    }
+
+    private fun scheduleNext60FpsTick(delayMs: Long) {
+        if (scheduledFrameJob?.isActive == true) return
+        scheduledFrameJob = frameBatchScope.launch {
+            delay(delayMs.coerceIn(1L, FRAME_INTERVAL_60FPS_MS))
+            if (hasPendingUiFrame) {
+                hasPendingUiFrame = false
+                lastUiFrameDispatchMs = System.currentTimeMillis()
+                _versionFlow.value = bufferVersion
+            }
+        }
+    }
+
+    /**
+     * Forces an immediate flush of the latest [bufferVersion] to [versionFlow].
+     */
+    fun flushFrameImmediately() {
+        scheduledFrameJob?.cancel()
+        scheduledFrameJob = null
+        hasPendingUiFrame = false
+        lastUiFrameDispatchMs = System.currentTimeMillis()
+        _versionFlow.value = bufferVersion
+    }
+
+    fun close() {
+        scheduledFrameJob?.cancel()
+        frameBatchScope.cancel()
     }
 
     @Synchronized
@@ -128,7 +285,7 @@ class TerminalBuffer(
         if (row in current.indices) {
             current[row] = true
         }
-        _versionFlow.value = ++bufferVersion
+        notifyVersionChanged()
     }
 
     @Synchronized
@@ -137,7 +294,7 @@ class TerminalBuffer(
         for (i in current.indices) {
             current[i] = true
         }
-        _versionFlow.value = ++bufferVersion
+        notifyVersionChanged()
     }
 
     @Synchronized
@@ -146,13 +303,17 @@ class TerminalBuffer(
         if (newCols == cols && newRows == rows) return false
 
         val newPrimary = Array(newRows) { r ->
-            Array(newCols) { c ->
-                if (r < rows && c < cols) primaryScreen[r][c] else TerminalCell()
+            if (r < rows) {
+                primaryScreen[r].apply { ensureCapacity(newCols) }
+            } else {
+                PrimitiveTerminalRow(newCols)
             }
         }
         val newAlternate = Array(newRows) { r ->
-            Array(newCols) { c ->
-                if (r < rows && c < cols) alternateScreen[r][c] else TerminalCell()
+            if (r < rows) {
+                alternateScreen[r].apply { ensureCapacity(newCols) }
+            } else {
+                PrimitiveTerminalRow(newCols)
             }
         }
 
@@ -193,9 +354,7 @@ class TerminalBuffer(
             scrollBottom = rows - 1
             if (enabled) {
                 for (r in 0 until rows) {
-                    for (c in 0 until cols) {
-                        alternateScreen[r][c].reset()
-                    }
+                    alternateScreen[r].clear()
                 }
             }
             markAllDirty()
@@ -214,6 +373,34 @@ class TerminalBuffer(
         strikethrough: Boolean,
         inverse: Boolean,
         blink: Boolean
+    ) {
+        val hasFg = fg != null
+        val hasBg = bg != null
+        val fgInt = if (hasFg) fg!!.toArgb() else 0
+        val bgInt = if (hasBg) bg!!.toArgb() else 0
+        val packedFlags = packStyleFlags(
+            bold = bold,
+            italic = italic,
+            underline = underline,
+            undercurl = undercurl,
+            strikethrough = strikethrough,
+            inverse = inverse,
+            blink = blink,
+            hasFg = hasFg,
+            hasBg = hasBg
+        )
+        writeCharPrimitive(c, fgInt, bgInt, packedFlags)
+    }
+
+    /**
+     * Zero-allocation primitive character write directly into [CharArray] and [IntArray] row buffers.
+     */
+    @Synchronized
+    fun writeCharPrimitive(
+        c: Char,
+        fgArgbColor: Int,
+        bgArgbColor: Int,
+        packedStyleFlags: Int
     ) {
         when (c) {
             '\r' -> {
@@ -247,18 +434,13 @@ class TerminalBuffer(
 
         val screen = activeScreen()
         if (cursorRow in 0 until rows && cursorCol in 0 until cols) {
-            val cell = screen[cursorRow][cursorCol]
-            cell.char = c
-            cell.fgColor = fg
-            cell.bgColor = bg
-            cell.isBold = bold
-            cell.isItalic = italic
-            cell.isUnderline = underline
-            cell.isUndercurl = undercurl
-            cell.isStrikethrough = strikethrough
-            cell.isInverse = inverse
-            cell.isBlink = blink
-            cell.kittyImageId = null
+            val row = screen[cursorRow]
+            if (cursorCol < row.capacity) {
+                row.chars[cursorCol] = c
+                row.fgArgb[cursorCol] = fgArgbColor
+                row.bgArgb[cursorCol] = bgArgbColor
+                row.styleFlags[cursorCol] = packedStyleFlags
+            }
 
             val currentDirty = dirtyRows
             if (cursorRow in currentDirty.indices) {
@@ -271,8 +453,6 @@ class TerminalBuffer(
 
     @Synchronized
     fun newLine() {
-        // Note: Standard LF (\n) moves down; in PTY ONLCR mode the remote sends \r\n,
-        // but we also reset cursorCol = 0 for local safety if raw LF is emitted.
         cursorCol = 0
         val effectiveBottom = scrollBottom.coerceIn(0, rows - 1)
         if (cursorRow == effectiveBottom) {
@@ -304,7 +484,8 @@ class TerminalBuffer(
     }
 
     /**
-     * O(rows) pointer-shifting scroll up instead of O(rows * cols) cell copying.
+     * O(rows) pointer-shifting scroll up backed by a true O(1) circular scrollback ring buffer
+     * of pre-allocated primitive [CharArray]/[IntArray] rows.
      */
     @Synchronized
     fun scrollUpRegion(top: Int, bottom: Int) {
@@ -318,26 +499,36 @@ class TerminalBuffer(
             screen[r] = screen[r + 1]
         }
 
-        if (!isAlternateBuffer && top == 0) {
-            // Save evicted top row directly to scrollback history without copying cells
-            val newBottomRow: Array<TerminalCell> = if (scrollbackBuffer.size >= maxScrollback) {
-                val recycled = scrollbackBuffer.removeAt(0)
-                if (recycled.size == cols) {
-                    for (c in 0 until cols) recycled[c].reset()
+        if (!isAlternateBuffer && top == 0 && maxScrollback > 0) {
+            if (scrollbackSize < ringCapacity) {
+                val tailIdx = (scrollbackHead + scrollbackSize) % ringCapacity
+                val recycled = scrollbackRing[tailIdx]
+                scrollbackRing[tailIdx] = evictedRow
+                scrollbackSize++
+                screen[bottom] = if (recycled != null) {
+                    recycled.ensureCapacity(cols)
+                    recycled.clear()
                     recycled
                 } else {
-                    Array(cols) { TerminalCell() }
+                    PrimitiveTerminalRow(cols)
                 }
             } else {
-                Array(cols) { TerminalCell() }
+                // Circular ring is full: swap evictedRow into scrollbackHead and advance head in O(1)
+                val oldestRow = scrollbackRing[scrollbackHead]
+                scrollbackRing[scrollbackHead] = evictedRow
+                scrollbackHead = (scrollbackHead + 1) % ringCapacity
+
+                screen[bottom] = if (oldestRow != null) {
+                    oldestRow.ensureCapacity(cols)
+                    oldestRow.clear()
+                    oldestRow
+                } else {
+                    PrimitiveTerminalRow(cols)
+                }
             }
-            scrollbackBuffer.add(evictedRow)
-            screen[bottom] = newBottomRow
         } else {
             // Reuse evictedRow directly as the cleared bottom row (zero allocation)
-            for (c in 0 until evictedRow.size) {
-                evictedRow[c].reset()
-            }
+            evictedRow.clear()
             screen[bottom] = evictedRow
         }
 
@@ -357,9 +548,7 @@ class TerminalBuffer(
         for (r in bottom downTo top + 1) {
             screen[r] = screen[r - 1]
         }
-        for (c in 0 until evictedBottom.size) {
-            evictedBottom[c].reset()
-        }
+        evictedBottom.clear()
         screen[top] = evictedBottom
 
         val currentDirty = dirtyRows
@@ -375,26 +564,27 @@ class TerminalBuffer(
         when (mode) {
             0 -> { // Erase from cursor to end
                 if (cursorRow in 0 until rows) {
-                    for (c in cursorCol.coerceAtLeast(0) until cols) screen[cursorRow][c].reset()
+                    screen[cursorRow].clearRange(cursorCol.coerceAtLeast(0), cols)
                 }
                 for (r in (cursorRow + 1).coerceAtLeast(0) until rows) {
-                    for (c in 0 until cols) screen[r][c].reset()
+                    screen[r].clear()
                 }
             }
             1 -> { // Erase from start to cursor
                 for (r in 0 until cursorRow.coerceAtMost(rows)) {
-                    for (c in 0 until cols) screen[r][c].reset()
+                    screen[r].clear()
                 }
                 if (cursorRow in 0 until rows) {
-                    for (c in 0..cursorCol.coerceIn(0, cols - 1)) screen[cursorRow][c].reset()
+                    screen[cursorRow].clearRange(0, (cursorCol + 1).coerceIn(0, cols))
                 }
             }
             2, 3 -> { // Erase all
                 for (r in 0 until rows) {
-                    for (c in 0 until cols) screen[r][c].reset()
+                    screen[r].clear()
                 }
                 if (mode == 3 && !isAlternateBuffer) {
-                    scrollbackBuffer.clear()
+                    scrollbackHead = 0
+                    scrollbackSize = 0
                     scrollOffset = 0
                 }
             }
@@ -406,10 +596,11 @@ class TerminalBuffer(
     fun eraseLine(mode: Int) {
         val screen = activeScreen()
         if (cursorRow !in 0 until rows) return
+        val row = screen[cursorRow]
         when (mode) {
-            0 -> for (c in cursorCol.coerceAtLeast(0) until cols) screen[cursorRow][c].reset()
-            1 -> for (c in 0..cursorCol.coerceIn(0, cols - 1)) screen[cursorRow][c].reset()
-            2 -> for (c in 0 until cols) screen[cursorRow][c].reset()
+            0 -> row.clearRange(cursorCol.coerceAtLeast(0), cols)
+            1 -> row.clearRange(0, (cursorCol + 1).coerceIn(0, cols))
+            2 -> row.clear()
         }
         val currentDirty = dirtyRows
         if (cursorRow in currentDirty.indices) currentDirty[cursorRow] = true
@@ -423,11 +614,9 @@ class TerminalBuffer(
         val n = count.coerceIn(1, cols - cursorCol)
         val row = screen[cursorRow]
         for (c in cols - 1 downTo cursorCol + n) {
-            row[c].copyFrom(row[c - n])
+            row.copyCell(c - n, c)
         }
-        for (c in cursorCol until (cursorCol + n).coerceAtMost(cols)) {
-            row[c].reset()
-        }
+        row.clearRange(cursorCol, (cursorCol + n).coerceAtMost(cols))
         markDirty(cursorRow)
     }
 
@@ -438,11 +627,9 @@ class TerminalBuffer(
         val n = count.coerceIn(1, cols - cursorCol)
         val row = screen[cursorRow]
         for (c in cursorCol until cols - n) {
-            row[c].copyFrom(row[c + n])
+            row.copyCell(c + n, c)
         }
-        for (c in cols - n until cols) {
-            row[c].reset()
-        }
+        row.clearRange(cols - n, cols)
         markDirty(cursorRow)
     }
 
@@ -451,10 +638,7 @@ class TerminalBuffer(
         val screen = activeScreen()
         if (cursorRow !in 0 until rows || cursorCol !in 0 until cols) return
         val end = (cursorCol + count.coerceAtLeast(1)).coerceAtMost(cols)
-        val row = screen[cursorRow]
-        for (c in cursorCol until end) {
-            row[c].reset()
-        }
+        screen[cursorRow].clearRange(cursorCol, end)
         markDirty(cursorRow)
     }
 
@@ -471,37 +655,71 @@ class TerminalBuffer(
         markDirty(cursorRow)
     }
 
+    private fun getScrollbackRowAt(logicalIndex: Int): PrimitiveTerminalRow? {
+        if (logicalIndex !in 0 until scrollbackSize) return null
+        val physicalIndex = (scrollbackHead + logicalIndex) % ringCapacity
+        return scrollbackRing[physicalIndex]
+    }
+
+    /**
+     * Fast direct accessor for the primitive [PrimitiveTerminalRow] at [screenRow]
+     * used by [com.example.ui.components.KittyHardwareCanvas] for zero-allocation 60fps rendering.
+     */
     @Synchronized
-    fun getVisibleRow(screenRow: Int): Array<TerminalCell> {
+    fun getVisiblePrimitiveRow(screenRow: Int): PrimitiveTerminalRow {
         val screen = activeScreen()
-        if (screen.isEmpty()) return emptyArray()
-        val maxRowIdx = screen.size - 1
+        val maxRowIdx = (screen.size - 1).coerceAtLeast(0)
         if (scrollOffset == 0 || isAlternateBuffer) {
             return screen[screenRow.coerceIn(0, maxRowIdx)]
         }
-        val historyIndex = scrollbackBuffer.size - scrollOffset + screenRow
-        return if (historyIndex in 0 until scrollbackBuffer.size) {
-            scrollbackBuffer[historyIndex]
+        val historyIndex = scrollbackSize - scrollOffset + screenRow
+        return if (historyIndex in 0 until scrollbackSize) {
+            getScrollbackRowAt(historyIndex) ?: screen[screenRow.coerceIn(0, maxRowIdx)]
         } else {
-            val adjustedRow = historyIndex - scrollbackBuffer.size
+            val adjustedRow = historyIndex - scrollbackSize
             if (adjustedRow in 0..maxRowIdx) screen[adjustedRow] else screen[screenRow.coerceIn(0, maxRowIdx)]
         }
     }
 
+    /**
+     * Returns a [TerminalCell] array representation of [screenRow] for compatibility with external callers and tests.
+     */
     @Synchronized
-    fun getScrollbackLinesCount(): Int = scrollbackBuffer.size
+    fun getVisibleRow(screenRow: Int): Array<TerminalCell> {
+        val prim = getVisiblePrimitiveRow(screenRow)
+        val count = minOf(cols, prim.capacity)
+        return Array(count) { c ->
+            val flags = prim.styleFlags[c]
+            TerminalCell(
+                char = prim.chars[c],
+                fgColor = if ((flags and STYLE_HAS_FG) != 0) Color(prim.fgArgb[c]) else null,
+                bgColor = if ((flags and STYLE_HAS_BG) != 0) Color(prim.bgArgb[c]) else null,
+                isBold = (flags and STYLE_BOLD) != 0,
+                isItalic = (flags and STYLE_ITALIC) != 0,
+                isUnderline = (flags and STYLE_UNDERLINE) != 0,
+                isUndercurl = (flags and STYLE_UNDERCURL) != 0,
+                isStrikethrough = (flags and STYLE_STRIKETHROUGH) != 0,
+                isInverse = (flags and STYLE_INVERSE) != 0,
+                isBlink = (flags and STYLE_BLINK) != 0
+            )
+        }
+    }
+
+    @Synchronized
+    fun getScrollbackLinesCount(): Int = scrollbackSize
 
     @Synchronized
     fun getSelectedText(startCol: Int, startRow: Int, endCol: Int, endRow: Int): String {
         val sb = StringBuilder()
-        val r1 = Math.min(startRow, endRow).coerceIn(0, rows - 1)
-        val r2 = Math.max(startRow, endRow).coerceIn(0, rows - 1)
+        val r1 = minOf(startRow, endRow).coerceIn(0, rows - 1)
+        val r2 = maxOf(startRow, endRow).coerceIn(0, rows - 1)
         for (r in r1..r2) {
-            val line = getVisibleRow(r)
-            val c1 = if (r == r1) Math.min(startCol, endCol).coerceIn(0, cols - 1) else 0
-            val c2 = if (r == r2) Math.max(startCol, endCol).coerceIn(0, cols - 1) else cols - 1
+            val row = getVisiblePrimitiveRow(r)
+            val maxCol = (minOf(cols, row.capacity) - 1).coerceAtLeast(0)
+            val c1 = if (r == r1) minOf(startCol, endCol).coerceIn(0, maxCol) else 0
+            val c2 = if (r == r2) maxOf(startCol, endCol).coerceIn(0, maxCol) else maxCol
             for (c in c1..c2) {
-                sb.append(line[c].char)
+                sb.append(row.chars[c])
             }
             if (r < r2) sb.append('\n')
         }

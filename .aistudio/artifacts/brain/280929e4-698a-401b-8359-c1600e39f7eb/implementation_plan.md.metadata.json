@@ -1,6 +1,6 @@
 {
-  "summary":  "Implementation plan to fix the Android soft keyboard Enter key behavior (sending immediate Carriage Return \\r instead of a newline) and eliminate all major terminal performance bottlenecks across stdin, stdout/stderr, ANSI parsing, buffer scrolling, and hardware Canvas rendering.",
-  "updatedAt":  "2026-10-25T04:05:08.741667456Z",
+  "summary":  "Implementation plan for Flow-based terminal stdin handling with immediate Enter-to-CR translation, circular primitive array terminal buffer with 60fps batched UI redraws, SSH Key Export & Import (single PEM and encrypted/unencrypted JSON bundle with file picker, share sheet, and clipboard), and APK signing/version alignment.",
+  "updatedAt":  "2026-10-25T05:20:28.613180225Z",
   "requestFeedback":  true,
   "userFacing":  true
 }
