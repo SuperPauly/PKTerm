@@ -1,6 +1,6 @@
 {
-  "summary":  "Implementation plan for redesigning the portrait mode UI, focusing on the Main Menu Hub cards and typography, compact auto-scaling terminal viewport, and a modern sleek dark theme with clean spacing.",
-  "updatedAt":  "2026-10-24T02:51:25.756663045Z",
+  "summary":  "Implementation plan to fix the Android soft keyboard Enter key behavior (sending immediate Carriage Return \\r instead of a newline) and eliminate all major terminal performance bottlenecks across stdin, stdout/stderr, ANSI parsing, buffer scrolling, and hardware Canvas rendering.",
+  "updatedAt":  "2026-10-25T04:05:08.741667456Z",
   "requestFeedback":  true,
   "userFacing":  true
 }

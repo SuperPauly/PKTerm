@@ -23,11 +23,62 @@ data class TranscriptEntry(
 
 object TranscriptManager {
 
-    private val ANSI_REGEX = Regex("\u001B\\[[;?0-9]*[a-zA-Z]|\u001B\\][^\u0007]*\u0007|\u001B[()][A-Z0-9]")
-
+    /**
+     * Single-pass linear ANSI escape sequence and carriage-return stripper.
+     * Avoids Regex engine backtracking and intermediate String allocations during heavy output.
+     */
     fun stripAnsi(raw: String): String {
-        return raw.replace(ANSI_REGEX, "")
-            .replace("\r", "")
+        if (raw.isEmpty()) return ""
+        if (!raw.contains('\u001B') && !raw.contains('\r')) return raw
+
+        val sb = StringBuilder(raw.length)
+        var i = 0
+        val len = raw.length
+        while (i < len) {
+            val c = raw[i]
+            if (c == '\r') {
+                i++
+                continue
+            }
+            if (c == '\u001B') {
+                if (i + 1 >= len) break
+                when (raw[i + 1]) {
+                    '[' -> {
+                        // CSI sequence: skip until final byte in 0x40..0x7E
+                        i += 2
+                        while (i < len && (raw[i].code < 0x40 || raw[i].code > 0x7E)) {
+                            i++
+                        }
+                        i++ // skip final byte
+                    }
+                    ']', '_' -> {
+                        // OSC or APC sequence: skip until BEL (\u0007) or ST (ESC \)
+                        i += 2
+                        while (i < len) {
+                            if (raw[i] == '\u0007') {
+                                i++
+                                break
+                            }
+                            if (raw[i] == '\u001B' && i + 1 < len && raw[i + 1] == '\\') {
+                                i += 2
+                                break
+                            }
+                            i++
+                        }
+                    }
+                    '(', ')', '*', '+' -> {
+                        i += 3
+                    }
+                    else -> {
+                        i += 2
+                    }
+                }
+            } else {
+                sb.append(c)
+                i++
+            }
+        }
+        return sb.toString()
     }
 
     fun generateTranscript(

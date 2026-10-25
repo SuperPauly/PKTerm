@@ -2,6 +2,9 @@ package com.example.kitty
 
 import androidx.compose.ui.graphics.Color
 import com.example.theme.RainglowTheme
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
 
 class AnsiParser(
     private val buffer: TerminalBuffer,
@@ -14,6 +17,7 @@ class AnsiParser(
     private enum class State {
         NORMAL,
         ESC,
+        ESC_CHARSET,
         CSI,
         OSC,
         KITTY_GRAPHICS,
@@ -21,9 +25,38 @@ class AnsiParser(
     }
 
     private var state = State.NORMAL
-    private val paramBuffer = StringBuilder()
-    private val oscBuffer = StringBuilder()
-    private val kittyBuffer = StringBuilder()
+    private val paramBuffer = StringBuilder(64)
+    private val oscBuffer = StringBuilder(256)
+    private val kittyBuffer = StringBuilder(1024)
+
+    // Pre-allocated integer parameter array for zero-allocation CSI/SGR parsing
+    private val csiParams = IntArray(32)
+    private var csiParamCount = 0
+
+    // Incremental UTF-8 decoder to avoid String allocations and handle split multi-byte characters across packets
+    private val utf8Decoder = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPLACE)
+        .onUnmappableCharacter(CodingErrorAction.REPLACE)
+    private val leftoverBytes = ByteBuffer.allocate(64)
+    private var decodeCharBuffer = CharBuffer.allocate(32768)
+
+    // Pre-computed 256-color palette cache for zero-allocation SGR 38;5;n / 48;5;n lookups
+    private val color256Cache = Array(256) { index ->
+        when (index) {
+            in 16..231 -> {
+                val n = index - 16
+                val b = (n % 6) * 51
+                val g = ((n / 6) % 6) * 51
+                val r = (n / 36) * 51
+                Color(r, g, b)
+            }
+            in 232..255 -> {
+                val gray = (index - 232) * 10 + 8
+                Color(gray, gray, gray)
+            }
+            else -> Color.Unspecified
+        }
+    }
 
     // Active text formatting state
     private var currentFg: Color? = null
@@ -36,23 +69,83 @@ class AnsiParser(
     private var isInverse = false
     private var isBlink = false
 
+    /**
+     * Decodes incoming UTF-8 bytes incrementally (preserving split multi-byte codepoints across TCP reads)
+     * and processes the entire chunk under a single buffer lock, emitting a single frame version bump.
+     */
+    @Synchronized
     fun processBytes(data: ByteArray, length: Int) {
-        val text = String(data, 0, length, Charsets.UTF_8)
-        processString(text)
+        if (length <= 0) return
+
+        val totalBytes = leftoverBytes.position() + length
+        val inputBuffer = if (leftoverBytes.position() > 0) {
+            val combined = ByteBuffer.allocate(totalBytes)
+            leftoverBytes.flip()
+            combined.put(leftoverBytes)
+            leftoverBytes.clear()
+            combined.put(data, 0, length)
+            combined.flip()
+            combined
+        } else {
+            ByteBuffer.wrap(data, 0, length)
+        }
+
+        if (decodeCharBuffer.capacity() < totalBytes) {
+            decodeCharBuffer = CharBuffer.allocate((totalBytes * 2).coerceAtLeast(32768))
+        }
+        decodeCharBuffer.clear()
+
+        utf8Decoder.decode(inputBuffer, decodeCharBuffer, false)
+
+        if (inputBuffer.hasRemaining()) {
+            leftoverBytes.clear()
+            while (inputBuffer.hasRemaining() && leftoverBytes.hasRemaining()) {
+                leftoverBytes.put(inputBuffer.get())
+            }
+        }
+
+        decodeCharBuffer.flip()
+        val charCount = decodeCharBuffer.remaining()
+        if (charCount > 0) {
+            val chars = decodeCharBuffer.array()
+            val offset = decodeCharBuffer.arrayOffset() + decodeCharBuffer.position()
+            processCharArray(chars, offset, charCount)
+        }
     }
 
+    @Synchronized
     fun processString(text: String) {
-        for (i in text.indices) {
-            val c = text[i]
-            when (state) {
-                State.NORMAL -> handleNormal(c)
-                State.ESC -> handleEsc(c)
-                State.CSI -> handleCsi(c)
-                State.OSC -> handleOsc(c)
-                State.KITTY_GRAPHICS -> handleKittyGraphics(c)
-                State.STRING_TERMINATOR -> {
-                    state = State.NORMAL
-                }
+        if (text.isEmpty()) return
+        synchronized(buffer) {
+            for (i in 0 until text.length) {
+                processSingleChar(text[i])
+            }
+            buffer.notifyVersionChanged()
+        }
+    }
+
+    private fun processCharArray(chars: CharArray, offset: Int, count: Int) {
+        synchronized(buffer) {
+            val end = offset + count
+            for (i in offset until end) {
+                processSingleChar(chars[i])
+            }
+            buffer.notifyVersionChanged()
+        }
+    }
+
+    private fun processSingleChar(c: Char) {
+        when (state) {
+            State.NORMAL -> handleNormal(c)
+            State.ESC -> handleEsc(c)
+            State.ESC_CHARSET -> {
+                state = State.NORMAL
+            }
+            State.CSI -> handleCsi(c)
+            State.OSC -> handleOsc(c)
+            State.KITTY_GRAPHICS -> handleKittyGraphics(c)
+            State.STRING_TERMINATOR -> {
+                state = State.NORMAL
             }
         }
     }
@@ -96,6 +189,9 @@ class AnsiParser(
                 kittyBuffer.setLength(0)
                 state = State.KITTY_GRAPHICS
             }
+            '(', ')', '*', '+' -> {
+                state = State.ESC_CHARSET
+            }
             '7' -> {
                 buffer.saveCursor()
                 state = State.NORMAL
@@ -104,131 +200,265 @@ class AnsiParser(
                 buffer.restoreCursor()
                 state = State.NORMAL
             }
+            'D' -> {
+                buffer.newLine()
+                state = State.NORMAL
+            }
+            'E' -> {
+                buffer.cursorCol = 0
+                buffer.newLine()
+                state = State.NORMAL
+            }
             'M' -> {
-                // Reverse index (scroll down / move up)
-                if (buffer.cursorRow > 0) {
-                    buffer.cursorRow--
-                    buffer.markDirty(buffer.cursorRow)
-                }
+                buffer.reverseIndex()
                 state = State.NORMAL
             }
-            '=' -> { // Application keypad
+            'c' -> {
+                resetSgr()
+                buffer.eraseScreen(2)
+                buffer.cursorRow = 0
+                buffer.cursorCol = 0
                 state = State.NORMAL
             }
-            '>' -> { // Normal keypad
-                state = State.NORMAL
-            }
-            '\\' -> {
+            '=', '>', '\\' -> {
                 state = State.NORMAL
             }
             else -> {
-                // Unknown single ESC sequence
                 state = State.NORMAL
             }
         }
     }
 
     private fun handleCsi(c: Char) {
-        if ((c in '0'..'9') || c == ';' || c == '?' || c == ':' || c == '>' || c == '<' || c == '=') {
+        if ((c in '0'..'9') || c == ';' || c == '?' || c == ':' || c == '>' || c == '<' || c == '=' || c == ' ') {
             paramBuffer.append(c)
         } else {
-            // Execution character reached
-            executeCsi(c, paramBuffer.toString())
+            executeCsi(c)
             paramBuffer.setLength(0)
             state = State.NORMAL
         }
     }
 
-    private fun executeCsi(cmd: Char, params: String) {
-        val isPrivate = params.startsWith("?")
-        val cleanParams = if (isPrivate) params.substring(1) else params
-        val parts = cleanParams.split(";").mapNotNull { it.toIntOrNull() }
+    /**
+     * Zero-allocation parser that extracts semicolon/colon separated integer parameters from [paramBuffer]
+     * starting at [startIndex] into [csiParams].
+     */
+    private fun parseCsiParams(startIndex: Int, endIndex: Int = paramBuffer.length) {
+        csiParamCount = 0
+        if (startIndex >= endIndex) return
+
+        var currentVal = -1
+        for (i in startIndex until endIndex) {
+            val ch = paramBuffer[i]
+            when {
+                ch in '0'..'9' -> {
+                    currentVal = if (currentVal < 0) (ch - '0') else (currentVal * 10 + (ch - '0'))
+                }
+                ch == ';' || ch == ':' -> {
+                    if (csiParamCount < csiParams.size) {
+                        csiParams[csiParamCount++] = if (currentVal < 0) 0 else currentVal
+                    }
+                    currentVal = -1
+                }
+            }
+        }
+        if (csiParamCount < csiParams.size) {
+            csiParams[csiParamCount++] = if (currentVal < 0) 0 else currentVal
+        }
+    }
+
+    private fun getParamOrDefault(index: Int, defaultVal: Int): Int {
+        if (index >= csiParamCount) return defaultVal
+        val v = csiParams[index]
+        return if (v <= 0) defaultVal else v
+    }
+
+    private fun executeCsi(cmd: Char) {
+        val len = paramBuffer.length
+        val firstChar = if (len > 0) paramBuffer[0] else '\u0000'
+        val isPrivate = firstChar == '?'
+        val startIdx = if (isPrivate) 1 else 0
+        val effectiveEnd = if (len > 0 && paramBuffer[len - 1] == ' ') len - 1 else len
 
         when (cmd) {
-            'm' -> handleSgr(cleanParams)
+            'm' -> handleSgr(startIdx, effectiveEnd)
             'H', 'f' -> {
-                val row = (parts.getOrNull(0) ?: 1) - 1
-                val col = (parts.getOrNull(1) ?: 1) - 1
+                parseCsiParams(startIdx, effectiveEnd)
+                val row = getParamOrDefault(0, 1) - 1
+                val col = getParamOrDefault(1, 1) - 1
                 buffer.cursorRow = row.coerceIn(0, buffer.rows - 1)
                 buffer.cursorCol = col.coerceIn(0, buffer.cols - 1)
-                buffer.markDirty(buffer.cursorRow)
+                val dirty = buffer.dirtyRows
+                if (buffer.cursorRow in dirty.indices) dirty[buffer.cursorRow] = true
             }
             'A' -> {
-                val n = parts.getOrNull(0) ?: 1
+                parseCsiParams(startIdx, effectiveEnd)
+                val n = getParamOrDefault(0, 1)
                 buffer.cursorRow = (buffer.cursorRow - n).coerceAtLeast(0)
-                buffer.markDirty(buffer.cursorRow)
             }
             'B' -> {
-                val n = parts.getOrNull(0) ?: 1
+                parseCsiParams(startIdx, effectiveEnd)
+                val n = getParamOrDefault(0, 1)
                 buffer.cursorRow = (buffer.cursorRow + n).coerceAtMost(buffer.rows - 1)
-                buffer.markDirty(buffer.cursorRow)
             }
             'C' -> {
-                val n = parts.getOrNull(0) ?: 1
+                parseCsiParams(startIdx, effectiveEnd)
+                val n = getParamOrDefault(0, 1)
                 buffer.cursorCol = (buffer.cursorCol + n).coerceAtMost(buffer.cols - 1)
             }
             'D' -> {
-                val n = parts.getOrNull(0) ?: 1
+                parseCsiParams(startIdx, effectiveEnd)
+                val n = getParamOrDefault(0, 1)
                 buffer.cursorCol = (buffer.cursorCol - n).coerceAtLeast(0)
             }
-            'G' -> {
-                val col = (parts.getOrNull(0) ?: 1) - 1
+            'E' -> {
+                parseCsiParams(startIdx, effectiveEnd)
+                val n = getParamOrDefault(0, 1)
+                buffer.cursorRow = (buffer.cursorRow + n).coerceAtMost(buffer.rows - 1)
+                buffer.cursorCol = 0
+            }
+            'F' -> {
+                parseCsiParams(startIdx, effectiveEnd)
+                val n = getParamOrDefault(0, 1)
+                buffer.cursorRow = (buffer.cursorRow - n).coerceAtLeast(0)
+                buffer.cursorCol = 0
+            }
+            'G', '`' -> {
+                parseCsiParams(startIdx, effectiveEnd)
+                val col = getParamOrDefault(0, 1) - 1
                 buffer.cursorCol = col.coerceIn(0, buffer.cols - 1)
             }
             'd' -> {
-                val row = (parts.getOrNull(0) ?: 1) - 1
+                parseCsiParams(startIdx, effectiveEnd)
+                val row = getParamOrDefault(0, 1) - 1
                 buffer.cursorRow = row.coerceIn(0, buffer.rows - 1)
-                buffer.markDirty(buffer.cursorRow)
             }
             'J' -> {
-                val mode = parts.getOrNull(0) ?: 0
+                parseCsiParams(startIdx, effectiveEnd)
+                val mode = if (csiParamCount > 0) csiParams[0] else 0
                 buffer.eraseScreen(mode)
             }
             'K' -> {
-                val mode = parts.getOrNull(0) ?: 0
+                parseCsiParams(startIdx, effectiveEnd)
+                val mode = if (csiParamCount > 0) csiParams[0] else 0
                 buffer.eraseLine(mode)
+            }
+            '@' -> {
+                parseCsiParams(startIdx, effectiveEnd)
+                buffer.insertBlankChars(getParamOrDefault(0, 1))
+            }
+            'P' -> {
+                parseCsiParams(startIdx, effectiveEnd)
+                buffer.deleteChars(getParamOrDefault(0, 1))
+            }
+            'X' -> {
+                parseCsiParams(startIdx, effectiveEnd)
+                buffer.eraseChars(getParamOrDefault(0, 1))
+            }
+            'L' -> {
+                parseCsiParams(startIdx, effectiveEnd)
+                val count = getParamOrDefault(0, 1)
+                repeat(count) {
+                    buffer.scrollDownRegion(buffer.cursorRow, buffer.rows - 1)
+                }
+            }
+            'M' -> {
+                parseCsiParams(startIdx, effectiveEnd)
+                val count = getParamOrDefault(0, 1)
+                repeat(count) {
+                    buffer.scrollUpRegion(buffer.cursorRow, buffer.rows - 1)
+                }
+            }
+            'S' -> {
+                parseCsiParams(startIdx, effectiveEnd)
+                val count = getParamOrDefault(0, 1)
+                repeat(count) { buffer.scrollUp() }
+            }
+            'T' -> {
+                parseCsiParams(startIdx, effectiveEnd)
+                val count = getParamOrDefault(0, 1)
+                repeat(count) { buffer.scrollDownRegion(0, buffer.rows - 1) }
+            }
+            'r' -> {
+                if (!isPrivate) {
+                    parseCsiParams(startIdx, effectiveEnd)
+                    val top = getParamOrDefault(0, 1)
+                    val bottom = if (csiParamCount >= 2 && csiParams[1] > 0) csiParams[1] else buffer.rows
+                    buffer.setScrollRegion(top, bottom)
+                }
             }
             's' -> buffer.saveCursor()
             'u' -> {
                 // Kitty keyboard protocol progressive enhancement or restore cursor
-                if (params.startsWith(">")) {
-                    val flags = params.substring(1).toIntOrNull() ?: 0
-                    buffer.keyboardState.pushFlags(flags)
-                } else if (params.startsWith("<")) {
-                    val count = params.substring(1).toIntOrNull() ?: 1
-                    buffer.keyboardState.popFlags(count)
-                } else if (params.startsWith("=")) {
-                    val sub = params.substring(1).split(";")
-                    val flags = sub.getOrNull(0)?.toIntOrNull() ?: 0
-                    val mode = sub.getOrNull(1)?.toIntOrNull() ?: 1
-                    buffer.keyboardState.setFlags(flags, mode)
-                } else if (params.startsWith("?")) {
-                    // Query kitty keyboard protocol flags
-                    val response = "\u001b[?${buffer.keyboardState.currentFlags}u"
-                    onResponseNeeded?.invoke(response.toByteArray(Charsets.UTF_8))
-                } else {
-                    buffer.restoreCursor()
+                when (firstChar) {
+                    '>' -> {
+                        parseCsiParams(1, effectiveEnd)
+                        val flags = if (csiParamCount > 0) csiParams[0] else 0
+                        buffer.keyboardState.pushFlags(flags)
+                    }
+                    '<' -> {
+                        parseCsiParams(1, effectiveEnd)
+                        val count = getParamOrDefault(0, 1)
+                        buffer.keyboardState.popFlags(count)
+                    }
+                    '=' -> {
+                        parseCsiParams(1, effectiveEnd)
+                        val flags = if (csiParamCount > 0) csiParams[0] else 0
+                        val mode = getParamOrDefault(1, 1)
+                        buffer.keyboardState.setFlags(flags, mode)
+                    }
+                    '?' -> {
+                        val response = "\u001b[?${buffer.keyboardState.currentFlags}u"
+                        onResponseNeeded?.invoke(response.toByteArray(Charsets.UTF_8))
+                    }
+                    else -> {
+                        buffer.restoreCursor()
+                    }
                 }
             }
             'h' -> {
                 if (isPrivate) {
-                    when (parts.getOrNull(0)) {
-                        25 -> buffer.isCursorVisible = true
-                        1049 -> buffer.setAlternateBuffer(true)
+                    parseCsiParams(startIdx, effectiveEnd)
+                    for (i in 0 until csiParamCount) {
+                        when (csiParams[i]) {
+                            25 -> buffer.isCursorVisible = true
+                            47, 1047, 1049 -> buffer.setAlternateBuffer(true)
+                        }
                     }
                 }
             }
             'l' -> {
                 if (isPrivate) {
-                    when (parts.getOrNull(0)) {
-                        25 -> buffer.isCursorVisible = false
-                        1049 -> buffer.setAlternateBuffer(false)
+                    parseCsiParams(startIdx, effectiveEnd)
+                    for (i in 0 until csiParamCount) {
+                        when (csiParams[i]) {
+                            25 -> buffer.isCursorVisible = false
+                            47, 1047, 1049 -> buffer.setAlternateBuffer(false)
+                        }
                     }
                 }
             }
+            'n' -> {
+                parseCsiParams(startIdx, effectiveEnd)
+                if (!isPrivate && csiParamCount > 0) {
+                    when (csiParams[0]) {
+                        5 -> onResponseNeeded?.invoke("\u001b[0n".toByteArray(Charsets.UTF_8))
+                        6 -> {
+                            val r = buffer.cursorRow + 1
+                            val c = buffer.cursorCol + 1
+                            onResponseNeeded?.invoke("\u001b[$r;${c}R".toByteArray(Charsets.UTF_8))
+                        }
+                    }
+                }
+            }
+            'c' -> {
+                if (firstChar == '>' || firstChar == '\u0000' || !isPrivate) {
+                    onResponseNeeded?.invoke("\u001b[?62;c".toByteArray(Charsets.UTF_8))
+                }
+            }
             'q' -> {
-                // Set cursor style CSI n SP q
-                val style = parts.getOrNull(0) ?: 2
+                parseCsiParams(startIdx, effectiveEnd)
+                val style = if (csiParamCount > 0) csiParams[0] else 2
                 buffer.cursorStyle = when (style) {
                     0, 1, 2 -> CursorStyle.BLOCK
                     3, 4 -> CursorStyle.UNDERLINE
@@ -239,26 +469,39 @@ class AnsiParser(
         }
     }
 
-    private fun handleSgr(paramStr: String) {
-        if (paramStr.isEmpty()) {
+    private fun handleSgr(startIndex: Int, endIndex: Int) {
+        if (startIndex >= endIndex) {
             resetSgr()
             return
         }
 
-        val tokens = paramStr.split(";").map { it.trim() }
+        // Check for Kitty undercurl sub-parameter "4:3" before parsing integer tokens
+        var hasUndercurl = false
+        for (i in startIndex until endIndex - 2) {
+            if (paramBuffer[i] == '4' && paramBuffer[i + 1] == ':' && paramBuffer[i + 2] == '3') {
+                hasUndercurl = true
+                break
+            }
+        }
+
+        parseCsiParams(startIndex, endIndex)
+        if (csiParamCount == 0) {
+            resetSgr()
+            return
+        }
+
         var idx = 0
-        while (idx < tokens.size) {
-            val token = tokens[idx]
-            val code = token.toIntOrNull() ?: 0
+        while (idx < csiParamCount) {
+            val code = csiParams[idx]
             when (code) {
                 0 -> resetSgr()
                 1 -> isBold = true
                 2 -> isBold = false
                 3 -> isItalic = true
                 4 -> {
-                    // Underline or undercurl (e.g. 4:3)
-                    if (token.contains(":3")) {
+                    if (hasUndercurl && idx + 1 < csiParamCount && csiParams[idx + 1] == 3) {
                         isUndercurl = true
+                        idx++
                     } else {
                         isUnderline = true
                     }
@@ -285,17 +528,17 @@ class AnsiParser(
 
                 38 -> {
                     // Extended foreground: 38;5;n (256 color) or 38;2;r;g;b (24-bit TrueColor)
-                    if (idx + 1 < tokens.size && tokens[idx + 1] == "5") {
-                        if (idx + 2 < tokens.size) {
-                            val colorIdx = tokens[idx + 2].toIntOrNull() ?: 0
+                    if (idx + 1 < csiParamCount && csiParams[idx + 1] == 5) {
+                        if (idx + 2 < csiParamCount) {
+                            val colorIdx = csiParams[idx + 2]
                             currentFg = decode256Color(colorIdx)
                             idx += 2
                         }
-                    } else if (idx + 1 < tokens.size && tokens[idx + 1] == "2") {
-                        if (idx + 4 < tokens.size) {
-                            val r = tokens[idx + 2].toIntOrNull() ?: 0
-                            val g = tokens[idx + 3].toIntOrNull() ?: 0
-                            val b = tokens[idx + 4].toIntOrNull() ?: 0
+                    } else if (idx + 1 < csiParamCount && csiParams[idx + 1] == 2) {
+                        if (idx + 4 < csiParamCount) {
+                            val r = csiParams[idx + 2].coerceIn(0, 255)
+                            val g = csiParams[idx + 3].coerceIn(0, 255)
+                            val b = csiParams[idx + 4].coerceIn(0, 255)
                             currentFg = Color(r, g, b)
                             idx += 4
                         }
@@ -303,17 +546,17 @@ class AnsiParser(
                 }
                 48 -> {
                     // Extended background: 48;5;n or 48;2;r;g;b
-                    if (idx + 1 < tokens.size && tokens[idx + 1] == "5") {
-                        if (idx + 2 < tokens.size) {
-                            val colorIdx = tokens[idx + 2].toIntOrNull() ?: 0
+                    if (idx + 1 < csiParamCount && csiParams[idx + 1] == 5) {
+                        if (idx + 2 < csiParamCount) {
+                            val colorIdx = csiParams[idx + 2]
                             currentBg = decode256Color(colorIdx)
                             idx += 2
                         }
-                    } else if (idx + 1 < tokens.size && tokens[idx + 1] == "2") {
-                        if (idx + 4 < tokens.size) {
-                            val r = tokens[idx + 2].toIntOrNull() ?: 0
-                            val g = tokens[idx + 3].toIntOrNull() ?: 0
-                            val b = tokens[idx + 4].toIntOrNull() ?: 0
+                    } else if (idx + 1 < csiParamCount && csiParams[idx + 1] == 2) {
+                        if (idx + 4 < csiParamCount) {
+                            val r = csiParams[idx + 2].coerceIn(0, 255)
+                            val g = csiParams[idx + 3].coerceIn(0, 255)
+                            val b = csiParams[idx + 4].coerceIn(0, 255)
                             currentBg = Color(r, g, b)
                             idx += 4
                         }
@@ -327,17 +570,7 @@ class AnsiParser(
     private fun decode256Color(index: Int): Color {
         return when (index) {
             in 0..15 -> theme.getAnsiColor(index)
-            in 16..231 -> {
-                val n = index - 16
-                val b = (n % 6) * 51
-                val g = ((n / 6) % 6) * 51
-                val r = (n / 36) * 51
-                Color(r, g, b)
-            }
-            in 232..255 -> {
-                val gray = (index - 232) * 10 + 8
-                Color(gray, gray, gray)
-            }
+            in 16..255 -> color256Cache[index]
             else -> theme.foreground
         }
     }
@@ -359,20 +592,20 @@ class AnsiParser(
             executeOsc(oscBuffer.toString())
             oscBuffer.setLength(0)
             state = if (c == '\u001b') State.STRING_TERMINATOR else State.NORMAL
-        } else {
+        } else if (oscBuffer.length < 4096) {
             oscBuffer.append(c)
         }
     }
 
     private fun executeOsc(data: String) {
-        val parts = data.split(";", limit = 2)
-        val command = parts.getOrNull(0)?.toIntOrNull() ?: -1
-        val payload = parts.getOrNull(1) ?: ""
+        val semiIdx = data.indexOf(';')
+        if (semiIdx <= 0) return
+        val command = data.substring(0, semiIdx).toIntOrNull() ?: return
+        val payload = data.substring(semiIdx + 1)
 
         when (command) {
             0, 2 -> onTitleChanged?.invoke(payload)
             7 -> {
-                // CWD reporting: e.g. file://hostname/path
                 val cleanPath = if (payload.startsWith("file://")) {
                     val afterScheme = payload.substring(7)
                     val slashIdx = afterScheme.indexOf('/')
@@ -385,12 +618,9 @@ class AnsiParser(
 
     private fun handleKittyGraphics(c: Char) {
         if (c == '\u001b') {
-            // End of Kitty Graphics APC sequence: ESC \
             val fullCmd = kittyBuffer.toString().removePrefix("G")
             val img = KittyGraphics.parseGraphicsCommand(fullCmd, buffer.cursorCol, buffer.cursorRow)
             if (img != null) {
-                // Place image footprint in buffer
-                val screen = if (buffer.isAlternateBuffer) buffer.cols else buffer.cols
                 buffer.markAllDirty()
             }
             kittyBuffer.setLength(0)

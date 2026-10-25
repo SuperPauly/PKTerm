@@ -56,11 +56,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
@@ -175,7 +184,9 @@ fun TerminalScreen(
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    var imeFieldValue by remember { mutableStateOf(TextFieldValue()) }
+    var imeFieldValue by remember {
+        mutableStateOf(TextFieldValue(TERMINAL_IME_SENTINEL, TextRange(TERMINAL_IME_SENTINEL.length)))
+    }
 
     LaunchedEffect(activeTabId) {
         focusRequester.requestFocus()
@@ -365,38 +376,97 @@ fun TerminalScreen(
                 }
         ) {
             if (activeTab != null) {
-                // Invisible input bridge for soft keyboard
+                val sendEnterAction: () -> Unit = {
+                    sessionManager.sendKeyToActiveTab(
+                        unicodeKey = KittyProtocol.KEY_ENTER,
+                        alt = isAltActive,
+                        ctrl = isCtrlActive
+                    )
+                    if (isCtrlActive) isCtrlActive = false
+                    if (isAltActive) isAltActive = false
+                    imeFieldValue = TextFieldValue(TERMINAL_IME_SENTINEL, TextRange(TERMINAL_IME_SENTINEL.length))
+                }
+
+                // Single-line sentinel input bridge for Android soft and hardware keyboards
                 BasicTextField(
                     value = imeFieldValue,
                     onValueChange = { newValue ->
-                        val typed = newValue.text
-                        if (typed.isNotEmpty()) {
-                            for (ch in typed) {
-                                if (isCtrlActive) {
-                                    val ctrlCode = if (ch in 'a'..'z') ch.code - 96 else if (ch in 'A'..'Z') ch.code - 64 else ch.code
-                                    sessionManager.sendBytesToActiveTab(byteArrayOf(ctrlCode.toByte()))
-                                    isCtrlActive = false
-                                } else {
-                                    sessionManager.sendTextToActiveTab(ch.toString())
-                                }
-                            }
-                            imeFieldValue = TextFieldValue("", TextRange(0))
-                        }
+                        processTerminalImeInput(
+                            newText = newValue.text,
+                            isCtrlActive = isCtrlActive,
+                            isAltActive = isAltActive,
+                            onClearModifiers = {
+                                isCtrlActive = false
+                                isAltActive = false
+                            },
+                            sessionManager = sessionManager
+                        )
+                        imeFieldValue = TextFieldValue(
+                            text = TERMINAL_IME_SENTINEL,
+                            selection = TextRange(TERMINAL_IME_SENTINEL.length)
+                        )
                     },
+                    singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Ascii,
-                        imeAction = ImeAction.Default,
+                        imeAction = ImeAction.Send,
+                        capitalization = KeyboardCapitalization.None,
                         autoCorrectEnabled = false
                     ),
                     keyboardActions = KeyboardActions(
-                        onDone = {
-                            sessionManager.sendKeyToActiveTab(KittyProtocol.KEY_ENTER)
-                        }
+                        onSend = { sendEnterAction() },
+                        onDone = { sendEnterAction() },
+                        onGo = { sendEnterAction() },
+                        onNext = { sendEnterAction() },
+                        onPrevious = { sendEnterAction() },
+                        onSearch = { sendEnterAction() }
                     ),
                     cursorBrush = SolidColor(Color.Transparent),
                     modifier = Modifier
                         .size(1.dp)
                         .focusRequester(focusRequester)
+                        .onPreviewKeyEvent { keyEvent ->
+                            if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            val ctrl = isCtrlActive || keyEvent.isCtrlPressed
+                            val alt = isAltActive || keyEvent.isAltPressed
+                            val shift = keyEvent.isShiftPressed
+
+                            val mappedKittyKey: Int? = when (keyEvent.key) {
+                                Key.Enter, Key.NumPadEnter -> KittyProtocol.KEY_ENTER
+                                Key.Backspace -> KittyProtocol.KEY_BACKSPACE
+                                Key.Delete -> KittyProtocol.KEY_DELETE
+                                Key.Tab -> KittyProtocol.KEY_TAB
+                                Key.Escape -> KittyProtocol.KEY_ESCAPE
+                                Key.DirectionUp -> KittyProtocol.KEY_UP
+                                Key.DirectionDown -> KittyProtocol.KEY_DOWN
+                                Key.DirectionLeft -> KittyProtocol.KEY_LEFT
+                                Key.DirectionRight -> KittyProtocol.KEY_RIGHT
+                                Key.MoveHome -> KittyProtocol.KEY_HOME
+                                Key.MoveEnd -> KittyProtocol.KEY_END
+                                Key.PageUp -> KittyProtocol.KEY_PAGE_UP
+                                Key.PageDown -> KittyProtocol.KEY_PAGE_DOWN
+                                Key.Insert -> KittyProtocol.KEY_INSERT
+                                else -> null
+                            }
+
+                            if (mappedKittyKey != null) {
+                                sessionManager.sendKeyToActiveTab(
+                                    unicodeKey = mappedKittyKey,
+                                    shift = shift,
+                                    alt = alt,
+                                    ctrl = ctrl
+                                )
+                                if (isCtrlActive) isCtrlActive = false
+                                if (isAltActive) isAltActive = false
+                                imeFieldValue = TextFieldValue(
+                                    text = TERMINAL_IME_SENTINEL,
+                                    selection = TextRange(TERMINAL_IME_SENTINEL.length)
+                                )
+                                true
+                            } else {
+                                false
+                            }
+                        }
                 )
 
                 // Native Hardware-Accelerated Canvas
@@ -407,6 +477,9 @@ fun TerminalScreen(
                     typeface = activeTypeface,
                     lineSpacingMultiplier = typographyConfig.lineSpacingMultiplier,
                     onFontSizeChanged = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
+                    onPtyResize = { cols, rows, widthPx, heightPx ->
+                        activeTab.sshClient?.resizePty(cols, rows, widthPx, heightPx)
+                    },
                     onTap = {
                         focusRequester.requestFocus()
                         keyboardController?.show()
@@ -562,3 +635,107 @@ fun TerminalScreen(
         )
     }
 }
+
+internal const val TERMINAL_IME_SENTINEL = "\u200B"
+
+/**
+ * Processes text diffs from the Android soft keyboard IME bridge:
+ * - Detects Backspace when the sentinel character (\u200B) is deleted.
+ * - Converts any soft-keyboard newline (\n or \r) into an immediate KittyProtocol.KEY_ENTER (\r) command execution.
+ * - Batches normal multi-character input or paste into a single SSH write instead of per-character loops.
+ */
+internal fun processTerminalImeInput(
+    newText: String,
+    isCtrlActive: Boolean,
+    isAltActive: Boolean,
+    onClearModifiers: () -> Unit,
+    sessionManager: SessionManager
+) {
+    if (newText == TERMINAL_IME_SENTINEL) return
+
+    // If the user pressed Backspace on the soft keyboard, the sentinel was deleted
+    if (newText.isEmpty()) {
+        sessionManager.sendKeyToActiveTab(
+            unicodeKey = KittyProtocol.KEY_BACKSPACE,
+            alt = isAltActive,
+            ctrl = isCtrlActive
+        )
+        if (isCtrlActive || isAltActive) onClearModifiers()
+        return
+    }
+
+    val payload = if (newText.startsWith(TERMINAL_IME_SENTINEL)) {
+        newText.substring(TERMINAL_IME_SENTINEL.length)
+    } else {
+        newText.replace(TERMINAL_IME_SENTINEL, "")
+    }
+
+    if (payload.isEmpty()) return
+
+    var ctrl = isCtrlActive
+    var alt = isAltActive
+    val batchBuilder = StringBuilder(payload.length)
+
+    fun flushBatch() {
+        if (batchBuilder.isNotEmpty()) {
+            sessionManager.sendTextToActiveTab(batchBuilder.toString())
+            batchBuilder.setLength(0)
+        }
+    }
+
+    var i = 0
+    while (i < payload.length) {
+        val ch = payload[i]
+        when {
+            ch == '\r' || ch == '\n' -> {
+                flushBatch()
+                // Skip \n immediately following \r so \r\n only sends a single Enter
+                if (ch == '\r' && i + 1 < payload.length && payload[i + 1] == '\n') {
+                    i++
+                }
+                sessionManager.sendKeyToActiveTab(
+                    unicodeKey = KittyProtocol.KEY_ENTER,
+                    alt = alt,
+                    ctrl = ctrl
+                )
+                if (ctrl || alt) {
+                    ctrl = false
+                    alt = false
+                    onClearModifiers()
+                }
+            }
+            ctrl -> {
+                flushBatch()
+                val ctrlCode = when (ch) {
+                    in 'a'..'z' -> ch.code - 96
+                    in 'A'..'Z' -> ch.code - 64
+                    else -> ch.code
+                }
+                if (alt) {
+                    sessionManager.sendBytesToActiveTab(byteArrayOf(27, ctrlCode.toByte()))
+                } else {
+                    sessionManager.sendBytesToActiveTab(byteArrayOf(ctrlCode.toByte()))
+                }
+                ctrl = false
+                alt = false
+                onClearModifiers()
+            }
+            alt -> {
+                flushBatch()
+                sessionManager.sendKeyToActiveTab(
+                    unicodeKey = ch.code,
+                    alt = true,
+                    ctrl = false
+                )
+                alt = false
+                onClearModifiers()
+            }
+            else -> {
+                batchBuilder.append(ch)
+            }
+        }
+        i++
+    }
+    flushBatch()
+}
+

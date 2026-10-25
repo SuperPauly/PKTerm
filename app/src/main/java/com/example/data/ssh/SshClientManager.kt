@@ -8,6 +8,8 @@ import com.jcraft.jsch.Session
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -33,12 +35,16 @@ class SshClientManager(
     val onDataReceived: (ByteArray, Int) -> Unit,
     val onStatusChanged: (SshConnectionStatus, String?) -> Unit
 ) {
-    private val scope = CoroutineScope(Dispatchers.IO + Job())
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var session: Session? = null
     private var shellChannel: ChannelShell? = null
     private var outputStream: OutputStream? = null
     private var inputStream: InputStream? = null
     private var readJob: Job? = null
+    private var writeJob: Job? = null
+
+    // Ordered FIFO queue for stdin bytes: guarantees strict keystroke order and coalesces bursts
+    private val stdinChannel = Channel<ByteArray>(Channel.UNLIMITED)
 
     private val _status = MutableStateFlow(SshConnectionStatus.IDLE)
     val status = _status.asStateFlow()
@@ -46,10 +52,16 @@ class SshClientManager(
     var lastHandshakeInfo: SshHandshakeInfo? = null
         private set
 
+    @Volatile
     var bytesSent: Long = 0L
         private set
+
+    @Volatile
     var bytesReceived: Long = 0L
         private set
+
+    private var lastPtyCols: Int = -1
+    private var lastPtyRows: Int = -1
 
     fun getSession(): Session? = session
 
@@ -73,7 +85,7 @@ class SshClientManager(
             session = connectedSession
             lastHandshakeInfo = handshakeInfo
 
-            // Open interactive shell channel via SshService
+            // Open interactive shell channel via SshService (PTY merges stdout & stderr streams)
             val channel = SshService.openShellChannel(
                 session = connectedSession,
                 terminalType = hostConfig.terminalType.ifEmpty { "xterm-kitty" },
@@ -81,19 +93,22 @@ class SshClientManager(
                 initialRows = initialRows
             )
 
+            lastPtyCols = initialCols
+            lastPtyRows = initialRows
             inputStream = channel.inputStream
             outputStream = channel.outputStream
             shellChannel = channel
 
             updateStatus(SshConnectionStatus.CONNECTED, null)
 
-            // Run startup command if provided
-            if (hostConfig.startupCommand.isNotEmpty()) {
-                sendText(hostConfig.startupCommand + "\n")
-            }
-
-            // Start reading incoming data
+            // Start sequential low-latency stdin writer and high-throughput stdout/stderr reader
+            startWriting()
             startReading()
+
+            // Run startup command if provided (terminated with CR \r for PTY execution)
+            if (hostConfig.startupCommand.isNotEmpty()) {
+                sendText(hostConfig.startupCommand.trimEnd('\r', '\n') + "\r")
+            }
         } catch (e: Exception) {
             e.printStackTrace()
             updateStatus(SshConnectionStatus.ERROR, e.message ?: "Connection failed")
@@ -136,18 +151,56 @@ class SshClientManager(
         }
     }
 
+    private fun startWriting() {
+        writeJob?.cancel()
+        writeJob = scope.launch {
+            val out = outputStream ?: return@launch
+            try {
+                for (firstChunk in stdinChannel) {
+                    if (!isActive || _status.value != SshConnectionStatus.CONNECTED) break
+                    out.write(firstChunk)
+                    var batchBytes = firstChunk.size.toLong()
+
+                    // Coalesce any additional queued stdin chunks before flushing the SSH packet
+                    while (true) {
+                        val nextChunk = stdinChannel.tryReceive().getOrNull() ?: break
+                        out.write(nextChunk)
+                        batchBytes += nextChunk.size
+                    }
+
+                    out.flush()
+                    bytesSent += batchBytes
+                }
+            } catch (e: Exception) {
+                if (isActive && _status.value == SshConnectionStatus.CONNECTED) {
+                    e.printStackTrace()
+                }
+            }
+        }
+    }
+
     private fun startReading() {
         readJob?.cancel()
         readJob = scope.launch {
-            val buffer = ByteArray(8192)
+            val buffer = ByteArray(32768)
             try {
                 val stream = inputStream ?: return@launch
                 while (isActive && _status.value == SshConnectionStatus.CONNECTED) {
-                    val count = stream.read(buffer)
+                    val count = stream.read(buffer, 0, buffer.size)
                     if (count == -1) break
                     if (count > 0) {
-                        bytesReceived += count
-                        onDataReceived(buffer, count)
+                        var totalCount = count
+                        // Coalesce immediately available buffered bytes into the same 32 KB frame
+                        while (totalCount < buffer.size) {
+                            val avail = stream.available()
+                            if (avail <= 0) break
+                            val toRead = minOf(avail, buffer.size - totalCount)
+                            val extra = stream.read(buffer, totalCount, toRead)
+                            if (extra <= 0) break
+                            totalCount += extra
+                        }
+                        bytesReceived += totalCount
+                        onDataReceived(buffer, totalCount)
                     }
                 }
             } catch (e: Exception) {
@@ -160,13 +213,28 @@ class SshClientManager(
         }
     }
 
+    /**
+     * Enqueues bytes to be sent immediately in strict FIFO order on the SSH channel stdin.
+     */
     fun sendBytes(data: ByteArray) {
+        if (data.isEmpty()) return
+        stdinChannel.trySend(data)
+    }
+
+    fun sendText(text: String) {
+        if (text.isEmpty()) return
+        sendBytes(text.toByteArray(Charsets.UTF_8))
+    }
+
+    fun resizePty(cols: Int, rows: Int, widthPx: Int, heightPx: Int) {
+        if (cols == lastPtyCols && rows == lastPtyRows) return
+        lastPtyCols = cols
+        lastPtyRows = rows
+        val ch = shellChannel ?: return
         scope.launch {
             try {
-                outputStream?.let {
-                    it.write(data)
-                    it.flush()
-                    bytesSent += data.size
+                if (ch.isConnected) {
+                    ch.setPtySize(cols, rows, widthPx, heightPx)
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -174,22 +242,12 @@ class SshClientManager(
         }
     }
 
-    fun sendText(text: String) {
-        sendBytes(text.toByteArray(Charsets.UTF_8))
-    }
-
-    fun resizePty(cols: Int, rows: Int, widthPx: Int, heightPx: Int) {
-        try {
-            shellChannel?.setPtySize(cols, rows, widthPx, heightPx)
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
     fun disconnect() {
         try {
             readJob?.cancel()
             readJob = null
+            writeJob?.cancel()
+            writeJob = null
             shellChannel?.disconnect()
             shellChannel = null
             session?.disconnect()
@@ -210,4 +268,3 @@ class SshClientManager(
         onStatusChanged(newStatus, message)
     }
 }
-

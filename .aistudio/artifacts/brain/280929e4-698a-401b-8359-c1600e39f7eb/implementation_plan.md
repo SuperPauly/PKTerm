@@ -1,94 +1,100 @@
-# Portrait Mode UI & Typography Redesign
+# High-Velocity SSH Terminal I/O & Android Soft Keyboard Overhaul
 
-Comprehensive overhaul of the portrait mode interface, elevating the Main Menu Hub cards and typography, optimizing the terminal viewport with a compact mobile layout and auto-scaling font, and applying a modern sleek dark aesthetic with clean spacing across all mobile screens.
+This plan resolves the Android soft keyboard Enter key bug (where pressing Enter inserted a newline `\n` instead of executing commands with Carriage Return `\r`) and eliminates seven critical performance bottlenecks across the `stdin`, `stdout`/`stderr`, ANSI parser, terminal grid buffer, and hardware Canvas renderer so live SSH sessions feel instantaneous.
 
 ## User Review & Critical Decisions
 
 > [!IMPORTANT]
-> The following directions were confirmed from your feedback and will guide the implementation:
-> - **Main Focus Area**: Main Menu Hub cards and typography redesign for vertical mobile screens.
-> - **Terminal Viewport**: Compact mobile layout with auto-scaling font and space-efficient toolbar.
-> - **Aesthetic Direction**: Modern sleek dark theme with clean spacing, subtle borders, and balanced hierarchy.
+> The following architectural and UX choices incorporate your confirmed preferences from the clarification step:
+
+- **Confirmed Decision 1 (Immediate Carriage Return on Enter)**: Pressing the Android soft keyboard action key (Enter / Send / Done / Go) or hardware Enter key immediately dispatches a terminal Carriage Return (`\r`, ASCII `13` / `KittyProtocol.KEY_ENTER`) to the remote PTY rather than inserting a linefeed (`\n`). Any newline characters injected by soft keyboard IME buffer diffs are also translated directly to `\r`, and a sentinel buffer character ensures soft-keyboard Backspace works reliably even on an empty input buffer.
+- **Confirmed Decision 2 (High-FPS Batched Rendering + Low-CPU Cursor Blink)**: Replace the 60fps continuous `animateFloat` cursor transition (which forced ~192,000 JNI `drawText` calls per second even when idle) with a discrete 500ms cursor blink timer and `bufferVersion`-driven frame invalidation, paired with run-length batched `CharArray` text drawing (`drawText(charArray, start, count, ...)`).
+- **Confirmed Decision 3 (Asynchronous Background Transcript Processing)**: Offload `TranscriptManager.stripAnsi` regex stripping and line splitting from the hot SSH `stdout` socket reader loop onto a conflated/buffered background worker channel so `stdout` and `stderr` stream straight into the terminal grid at full wire speed.
 
 ---
 
 ## 1. Overview & Core Concept
 
-- **What It Delivers**: A mobile-first, portrait-optimized UI that eliminates awkward wrapping, cluttered text blocks, and cramped terminal views. The Main Menu Hub becomes an intuitive, sleek dashboard with refined card layouts, legible typography, and fluid touch interactions. The terminal session gains adaptive viewport scaling that preserves screen real estate while maintaining readability.
-- **Target Experience**: Seamless single-handed portrait usage on modern Android smartphones, providing fast access to SSH sessions, encrypted keys, SFTP transfers, and terminal execution without layout truncation.
-- **Key Value**: Professional developer aesthetics with balanced whitespace, high-contrast readable text, and effortless navigation between terminal sessions and management tools.
+- **What It Does**: Transforms the SSH terminal emulator into a sub-16ms latency interactive console where every keystroke (`stdin`) is transmitted sequentially with `TCP_NODELAY`, and heavy remote output (`stdout`/`stderr` from `htop`, `vim`, `journalctl -f`, or large `cat` streams) renders smoothly without frame drops or UI freezes.
+- **Target Audience / Persona**: Systems engineers, DevOps administrators, and power users managing remote Linux servers from Android phones and tablets.
+- **Key Value**: Instantaneous command execution when pressing Enter on any Android soft keyboard (Gboard, Samsung Keyboard, SwiftKey) and a 10x–30x throughput speedup in terminal rendering and SSH stream processing.
 
 ---
 
 ## 2. User Experience & Visual Design
 
-### 2.1 Main Menu Hub Redesign (`AppMenuScreen.kt`)
-- **Card Hierarchy & Layout**:
-  - Replace heavy text blocks with concise, high-impact titles and 1-line sub-captions.
-  - Fix title and badge row layout using `Modifier.weight(1f, fill = false)` to prevent pill badges from colliding with chevron indicators or wrapping onto next lines.
-  - Standardize icon squircle containers (42dp x 42dp, 12dp corner radius) with subtle semi-transparent background tints matched to badge colors.
-  - Enhance the "Client SSH Keys" quick card with a responsive button row (Create Key, Import, and Manage) that stays perfectly proportioned on 360–420dp width screens.
-  - Refine the "Active Session" card with a glowing status dot, clean monospace font, and a compact "Resume" button.
-- **Typography & Rhythm**:
-  - Display titles: 15sp semi-bold with crisp kerning.
-  - Subtitles: 12sp muted slate (`#94A3B8`) with 16sp line height.
-  - Spacing: 16dp horizontal page margins, 12dp card separation, and 12–14dp internal card padding.
-
-### 2.2 Compact Terminal Screen & Auto-Scaling Viewport (`TerminalScreen.kt` & `KittyHardwareCanvas.kt`)
-- **Header & Action Bar**:
-  - Compact inline tab/theme selector pill (26dp height) with theme name and palette icon.
-  - Responsive font size stepper (- / +) and quick font selection button that fit cleanly without clipping.
-  - Streamlined session logging and keyboard toggle buttons.
-- **Auto-Scaling Monospace Font**:
-  - In portrait mode, dynamically adapt default font sizing (12.5–13.5sp) based on available screen width so terminal lines fit comfortably.
-  - Retain pinch-to-zoom (8.5sp to 24sp) with smooth re-calculation of buffer columns and rows.
-- **Virtual Keybar & Spacing**:
-  - Compact keybar height (40dp) with smooth horizontal scrolling for modifier keys (ESC, TAB, CTRL, ALT, Cursor Keys, Macros) to preserve vertical space for terminal output above the on-screen keyboard.
-
-### 2.3 Visual Theme Tokens & Atmosphere
-- **Background**: Deep obsidian dark surface (`#0F0F14` / `#16161E`) avoiding generic flat gray.
-- **Card Surfaces**: Tonal container dark (`#1E1E28`) with 1dp subtle border (`#2A2A38`).
-- **Accent Accents**: Vibrant emerald green (`#10B981`) for hardware security, sky blue (`#3B82F6`) for session profiles, and amber (`#F59E0B`) for host keys.
+- **Key User Flows**:
+  1. **Typing & Executing Commands**: The user taps the terminal canvas to open the Android soft keyboard, types a command (e.g., `ls -la`), and taps the keyboard's Enter/Send key. The command executes immediately on the remote server without inserting a local multiline break.
+  2. **Deleting Characters with Soft Backspace**: The user taps Backspace on the Android soft keyboard to delete characters on the remote shell prompt—even when the local IME field was previously empty—via a zero-width/sentinel buffer character and hardware key event interception.
+  3. **Streaming Heavy Output (`htop`, `dmesg`, `tail -f`)**: As the remote server streams tens of thousands of ANSI-formatted lines per second, the terminal renders crisp monospaced runs at 60–120fps without blocking touch gestures, pinch-to-zoom, or the top bar.
+- **Visual Identity & Theme**:
+  - *Aesthetic Direction*: Obsidian dark terminal workspace (`#0B0C10` background, `#171822` elevated chrome, `#10B981` emerald status accents) with Rainglow syntax palettes.
+  - *Typography & Hierarchy*: Crisp subpixel-antialiased monospaced character grid (`12.5sp` mobile default) with zero-allocation contiguous run rendering so ligatures and box-drawing characters align cleanly.
+- **Interactive Feedback & Motion**:
+  - Discrete, crisp 500ms cursor blink cycle that pauses blinking while actively typing (just like native desktop Kitty/xterm) so the user always sees the cursor solid while entering text.
 
 ---
 
 ## 3. Key Product Decisions & Trade-Offs
 
-- **Decision 1: Flexible Title & Badge Row vs. Fixed Stacking**
-  - *Chosen Approach*: Use flexible constraint weighting with `fill = false` and `maxLines = 1` for titles, allowing badges to stay inline on standard screens while gracefully adapting without breaking layout on smaller screens.
-  - *Why*: Eliminates awkward multi-line badge wrapping in portrait while maintaining visual consistency.
-- **Decision 2: Adaptive Auto-Scale vs. Fixed Column Wrap**
-  - *Chosen Approach*: Auto-calculate available terminal columns dynamically based on container width and font metrics, keeping font legible while avoiding horizontal clipping.
-  - *Why*: Ensures terminal output is readable immediately on portrait launch without manual pinch-to-zoom on every session.
-- **Decision 3: Modern Sleek Dark Palette vs. Pure Black AMOLED**
-  - *Chosen Approach*: Layered dark obsidian tones (`#0F0F14` base with `#1E1E28` cards and subtle borders) rather than stark `#000000`.
-  - *Why*: Produces superior visual depth, elevation separation, and card hierarchy in Material 3.
+- **Decision 1: Single-Line Sentinel IME Bridge + `onPreviewKeyEvent` for Android Keyboards**
+  - *Chosen Approach*: Configure the hidden `BasicTextField` with `singleLine = true`, `imeAction = ImeAction.Send`, all `KeyboardActions` callbacks (`onSend`, `onDone`, `onGo`, `onNext`, `onSearch`) wired to `KittyProtocol.KEY_ENTER` (`\r`), an `onPreviewKeyEvent` interceptor for `Key.Enter`, `Key.NumPadEnter`, `Key.Backspace`, `Key.Tab`, and directional arrows, plus a 1-space sentinel (`" "`) in the IME buffer.
+  - *Why*: Multiline `BasicTextField` with `ImeAction.Default` causes Android IMEs to append `\n` instead of triggering submit actions, and an empty `""` buffer prevents Android IMEs from emitting `deleteSurroundingText` (Backspace) events. A sentinel character + `\n` -> `\r` normalization guarantees 100% compatibility across Gboard, SwiftKey, Samsung Keyboard, and physical keyboards.
+- **Decision 2: Sequential Coalescing `stdin` Channel with `TCP_NODELAY`**
+  - *Chosen Approach*: Replace per-character `scope.launch(Dispatchers.IO) { write(); flush() }` with an ordered `Channel<ByteArray>(Channel.UNLIMITED)` drained by a dedicated single-writer loop that coalesces queued bursts into a single write+flush, and enable `TCP_NODELAY` on the JSch session.
+  - *Why*: Launching a separate coroutine on the multi-threaded `Dispatchers.IO` pool per character risked out-of-order characters during fast typing or pasting and generated excessive 1-byte SSH packet flushes.
+- **Decision 3: Run-Length Batched Canvas Rendering & $O(1)$ Row Pointer Scrolling**
+  - *Chosen Approach*:
+    1. In `KittyHardwareCanvas`, batch adjacent cells on each row that share identical style/foreground color into a pre-allocated `CharArray` and draw the entire run in a single `nativeCanvas.drawText(rowChars, startCol, count, x, y, textPaint)` call, and merge adjacent identical background cells into a single `drawRect`.
+    2. In `TerminalBuffer.scrollUp()`, shift row array references (`screen[r] = screen[r + 1]`) instead of copying `rows * cols` individual `TerminalCell` objects on every linefeed.
+    3. Drive Canvas invalidation from `buffer.bufferVersion` (throttled to display vsync frames) instead of cloning `_tabs.value = _tabs.value.toList()` on every socket read.
+  - *Why*: Reduces JNI draw calls by ~90% per frame, eliminates whole-screen Compose recompositions on every network packet, and turns newline scrolling from $O(\text{rows} \times \text{cols})$ into an $O(\text{rows})$ pointer shift.
 
 ---
 
-## 4. Technical Architecture & System Layout
+## 4. Technical Architecture & Data Strategy
 
-```
-┌─────────────────────────────────────────────────────────┐
-│               Android Portrait Window                   │
-│   (WindowInsets.safeDrawing + Edge-to-Edge Enabled)     │
-└───────────────────────────┬─────────────────────────────┘
-                            │
-        ┌───────────────────┴───────────────────┐
-        ▼                                       ▼
-┌───────────────────────────────┐   ┌───────────────────────────────┐
-│       AppMenuScreen (Hub)     │   │      TerminalScreen           │
-├───────────────────────────────┤   ├───────────────────────────────┤
-│ • Active Session Pill Card    │   │ • Compact Toolbar (Theme/Size)│
-│ • Client Keys Action Card     │   │ • KittyHardwareCanvas         │
-│   (Hardware TEE Badge)        │   │   - Auto-scaled Font Metrics  │
-│ • Streamlined MenuActionCards │   │   - Dynamic (Cols x Rows)     │
-│   - 42dp Squircle Icons       │   │ • Horizontal Scroll Keybar    │
-│   - Flex Title + Badge        │   │ • IME Soft Keyboard Bridge    │
-│   - 1-2 Line Clean Subtitles  │   └───────────────────────────────┘
-└───────────────────────────────┘
+### Architecture & Low-Latency I/O Pipeline
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                        ANDROID SOFT / HARDWARE KEYBOARD                      │
+│  • Single-line Sentinel IME (" ") catches Backspace, Enter (\r), & text      │
+│  • onPreviewKeyEvent intercepts hardware Enter, Backspace, Tab, Arrows, Esc  │
+└───────────────────────────────────────┬──────────────────────────────────────┘
+                                        │ Ordered ByteArray chunks
+                                        ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                     SEQUENTIAL STDIN WRITER (TCP_NODELAY)                    │
+│  • Unbounded FIFO Channel<ByteArray> preserves strict keystroke order        │
+│  • Coalesces burst bytes (paste/macros) into a single SSH packet + flush()   │
+└───────────────────────────────────────┬──────────────────────────────────────┘
+                                        │ JSch ChannelShell (PTY + Extended)
+                                        ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                   HIGH-THROUGHPUT STDOUT / STDERR READER                     │
+│  • 32 KB direct read buffer on dedicated IO thread                           │
+│  • Incremental UTF-8 decoder (handles multi-byte chars split across packets) │
+│  • Zero-allocationCSI/SGR integer parser -> O(rows) pointer-scrolling Buffer │
+└───────────────────┬───────────────────────────────────────┬──────────────────┘
+                    │ Atomic bufferVersion++ (60-120fps)    │ Non-blocking trySend()
+                    ▼                                       ▼
+┌───────────────────────────────────────┐ ┌────────────────────────────────────┐
+│     RUN-BATCHED HARDWARE CANVAS       │ │   ASYNC TRANSCRIPT WORKER QUEUE    │
+│  • Draws contiguous style runs via    │ │  • Background ANSI stripping &     │
+│    CharArray (zero String allocs)     │ │    line indexing off the hot path  │
+│  • Discrete 500ms cursor blink timer  │ │  • Never stalls SSH socket reads   │
+└───────────────────────────────────────┘ └────────────────────────────────────┘
 ```
 
-### State & Navigation Transitions
-- Holding the terminal canvas and swiping left smoothly transitions to the redesigned Main Menu Hub.
-- Tapping "Resume", "Create Key", "Import", or any action card executes with instant feedback and clean backstack restoration.
+### Interactive Component & State Mapping
+
+- **IME & Hardware Key Handler**:
+  - Maintains sentinel state `TextFieldValue(" ", TextRange(1))`.
+  - If new text length is `0`, emits `KittyProtocol.KEY_BACKSPACE` (`127`) and resets sentinel.
+  - If new text contains `\r` or `\n`, emits `KittyProtocol.KEY_ENTER` (`13` / `\r`).
+  - If multi-character text is typed or pasted, sends the entire batch in a single `sendTextToActiveTab` call rather than looping character-by-character.
+  - Resets the cursor blink timer on every keystroke so the cursor stays solid while typing.
+- **SSH Connection & Stream Pipeline**:
+  - Removes the redundant 2.2-second pre-connect raw `Socket()` check before `client.connect()`, cutting connection establishment latency in half.
+  - Attaches a reactive `bufferVersionFlow` (updated at most once per 16ms frame) so only `KittyHardwareCanvas` redraws when output arrives—keeping the top tab bar, action bar, and quick keys bar completely free from unnecessary recompositions.

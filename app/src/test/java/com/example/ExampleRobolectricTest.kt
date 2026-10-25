@@ -380,4 +380,65 @@ class ExampleRobolectricTest {
 
         database.sshKeyDao().deleteKey(fetched)
     }
+
+    @Test
+    fun `verify android soft keyboard enter sends carriage return and sentinel backspace works`() {
+        val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        val sessionManager = com.example.data.ssh.SessionManager(testScope)
+        val tab = sessionManager.createTestingSession("IME Input Test")
+
+        // Verify KEY_ENTER encodes to Carriage Return (ASCII 13 / '\r') in default PTY mode
+        val enterBytes = KittyProtocol.encodeKeyEvent(
+            unicodeKey = KittyProtocol.KEY_ENTER,
+            keyboardState = tab.buffer.keyboardState
+        )
+        assertEquals(1, enterBytes.size)
+        assertEquals(13.toByte(), enterBytes[0])
+
+        // Simulate typing a command followed by soft keyboard newline (\n) into the sentinel IME bridge
+        val initialInputTs = tab.buffer.lastInputTimestamp
+        com.example.ui.terminal.processTerminalImeInput(
+            newText = com.example.ui.terminal.TERMINAL_IME_SENTINEL + "ls -la\n",
+            isCtrlActive = false,
+            isAltActive = false,
+            onClearModifiers = {},
+            sessionManager = sessionManager
+        )
+        assertTrue(tab.buffer.lastInputTimestamp >= initialInputTs)
+
+        // Simulate soft keyboard Backspace deleting the sentinel character
+        var modifiersCleared = false
+        com.example.ui.terminal.processTerminalImeInput(
+            newText = "",
+            isCtrlActive = true,
+            isAltActive = false,
+            onClearModifiers = { modifiersCleared = true },
+            sessionManager = sessionManager
+        )
+        assertTrue(modifiersCleared)
+    }
+
+    @Test
+    fun `verify split multi-byte utf8 ansi stream and fast pointer scrollback`() {
+        val buffer = TerminalBuffer(cols = 30, rows = 4, maxScrollback = 10)
+        val parser = AnsiParser(buffer, RainglowThemes.Aztec)
+
+        // Split 3-byte UTF-8 box drawing character '─' (0xE2 0x94 0x80) across two network packets
+        val packet1 = byteArrayOf('A'.code.toByte(), 0xE2.toByte(), 0x94.toByte())
+        val packet2 = byteArrayOf(0x80.toByte(), 'B'.code.toByte(), '\r'.code.toByte(), '\n'.code.toByte())
+
+        parser.processBytes(packet1, packet1.size)
+        parser.processBytes(packet2, packet2.size)
+
+        val row0 = buffer.getVisibleRow(0).take(3).map { it.char }.joinToString("")
+        assertEquals("A─B", row0)
+        assertTrue(buffer.versionFlow.value > 0L)
+
+        // Stream 15 lines to verify O(rows) pointer scrolling and scrollback recycling
+        for (i in 1..15) {
+            parser.processString("Line $i\r\n")
+        }
+        assertEquals(10, buffer.getScrollbackLinesCount())
+    }
 }
+

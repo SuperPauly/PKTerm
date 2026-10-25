@@ -13,11 +13,12 @@ import com.example.theme.RainglowThemes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.util.UUID
 
 data class SessionTab(
@@ -32,39 +33,90 @@ data class SessionTab(
     var sshClient: SshClientManager? = null
     lateinit var parser: AnsiParser
 
+    @Volatile
     var isLoggingEnabled: Boolean = true
     val transcriptEntries = java.util.Collections.synchronizedList(mutableListOf<TranscriptEntry>())
     val sessionStartTime: Long = System.currentTimeMillis()
 
-    fun appendTranscript(rawText: String) {
-        if (!isLoggingEnabled) return
-        val clean = TranscriptManager.stripAnsi(rawText)
-        if (clean.isEmpty()) return
-        val lines = clean.split("\n")
-        val now = System.currentTimeMillis()
-        for (line in lines) {
-            val trimmed = line.trimEnd()
-            if (trimmed.isNotEmpty()) {
-                synchronized(transcriptEntries) {
-                    if (transcriptEntries.size >= 10000) {
-                        transcriptEntries.removeAt(0)
-                    }
-                    transcriptEntries.add(TranscriptEntry(now, trimmed))
-                }
+    // Background worker scope & channel for non-blocking asynchronous transcript indexing
+    private val transcriptScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val transcriptChannel = Channel<String>(Channel.UNLIMITED)
+
+    init {
+        transcriptScope.launch {
+            for (rawChunk in transcriptChannel) {
+                processTranscriptChunkInternal(rawChunk)
             }
         }
     }
 
+    /**
+     * Non-blocking asynchronous transcript enqueue called from the hot SSH stdout/stderr reader thread.
+     */
+    fun appendTranscriptAsync(data: ByteArray, length: Int) {
+        if (!isLoggingEnabled || length <= 0) return
+        val rawText = String(data, 0, length, Charsets.UTF_8)
+        transcriptChannel.trySend(rawText)
+    }
+
+    /**
+     * Synchronous transcript append for direct callers and unit tests.
+     */
+    fun appendTranscript(rawText: String) {
+        if (!isLoggingEnabled || rawText.isEmpty()) return
+        processTranscriptChunkInternal(rawText)
+    }
+
+    private fun processTranscriptChunkInternal(rawText: String) {
+        if (!isLoggingEnabled) return
+        val clean = TranscriptManager.stripAnsi(rawText)
+        if (clean.isEmpty()) return
+        val now = System.currentTimeMillis()
+        var lineStart = 0
+        val len = clean.length
+        while (lineStart < len) {
+            var lineEnd = clean.indexOf('\n', lineStart)
+            if (lineEnd == -1) lineEnd = len
+            var trimmedEnd = lineEnd
+            while (trimmedEnd > lineStart && clean[trimmedEnd - 1] <= ' ') {
+                trimmedEnd--
+            }
+            if (trimmedEnd > lineStart) {
+                val lineStr = clean.substring(lineStart, trimmedEnd)
+                synchronized(transcriptEntries) {
+                    if (transcriptEntries.size >= 10000) {
+                        transcriptEntries.removeAt(0)
+                    }
+                    transcriptEntries.add(TranscriptEntry(now, lineStr))
+                }
+            }
+            lineStart = lineEnd + 1
+        }
+    }
+
     fun clearTranscript() {
+        while (transcriptChannel.tryReceive().isSuccess) {
+            // Drain queued chunks
+        }
         synchronized(transcriptEntries) {
             transcriptEntries.clear()
         }
     }
 
     fun getTranscriptSnapshot(): List<TranscriptEntry> {
+        // Flush any queued async chunks before returning snapshot
+        while (true) {
+            val pending = transcriptChannel.tryReceive().getOrNull() ?: break
+            processTranscriptChunkInternal(pending)
+        }
         synchronized(transcriptEntries) {
             return ArrayList(transcriptEntries)
         }
+    }
+
+    fun closeResources() {
+        transcriptChannel.close()
+        transcriptScope.cancel()
     }
 }
 
@@ -172,7 +224,11 @@ class SessionManager(
 
     fun selectTab(tabId: String) {
         _activeTabId.value = tabId
-        _tabs.value.find { it.id == tabId }?.hasUnreadOutput = false
+        val tab = _tabs.value.find { it.id == tabId }
+        if (tab != null && tab.hasUnreadOutput) {
+            tab.hasUnreadOutput = false
+            refreshTabs()
+        }
     }
 
     fun createTestingSession(title: String, theme: RainglowTheme = RainglowThemes.Aztec): SessionTab {
@@ -186,7 +242,7 @@ class SessionManager(
             buffer = tab.buffer,
             theme = theme,
             onTitleChanged = { newTitle ->
-                if (newTitle.isNotEmpty()) {
+                if (newTitle.isNotEmpty() && tab.title != newTitle) {
                     tab.title = newTitle
                     refreshTabs()
                 }
@@ -215,7 +271,7 @@ class SessionManager(
             buffer = tab.buffer,
             theme = theme,
             onTitleChanged = { newTitle ->
-                if (newTitle.isNotEmpty()) {
+                if (newTitle.isNotEmpty() && tab.title != newTitle) {
                     tab.title = newTitle
                     refreshTabs()
                 }
@@ -250,13 +306,15 @@ class SessionManager(
                     requestHostKeyVerification(promptDetails)
                 },
                 onDataReceived = { data, length ->
+                    // 1. Parse ANSI stream & mutate TerminalBuffer (updates buffer.versionFlow for Canvas)
                     tab.parser.processBytes(data, length)
-                    val text = String(data, 0, length, Charsets.UTF_8)
-                    tab.appendTranscript(text)
-                    if (_activeTabId.value != tab.id) {
+                    // 2. Enqueue transcript logging asynchronously off the hot socket thread
+                    tab.appendTranscriptAsync(data, length)
+                    // 3. Only trigger top-level tab list recomposition if background tab unread badge changed
+                    if (_activeTabId.value != tab.id && !tab.hasUnreadOutput) {
                         tab.hasUnreadOutput = true
+                        refreshTabs()
                     }
-                    refreshTabs()
                 },
                 onStatusChanged = { newStatus, errorMsg ->
                     tab.status = newStatus
@@ -278,72 +336,7 @@ class SessionManager(
 
             tab.parser.processString("\u001b[1;36m[SSH] Initiating connection to ${host.username}@${host.host}:${host.port}...\u001b[0m\r\n")
 
-            // Check if the remote TCP socket is directly reachable
-            val isTcpReachable = try {
-                Socket().use { socket ->
-                    socket.connect(InetSocketAddress(host.host, host.port), 2200)
-                    true
-                }
-            } catch (_: Exception) {
-                false
-            }
-
-            if (!isTcpReachable && database != null) {
-                // Perform SSH Host Key Fingerprint verification before establishing session
-                val existing = database.knownHostDao().getKnownHost(host.host, host.port)
-                    ?: database.knownHostDao().getKnownHostByName(host.host)
-
-                val rawKeyBytes = HostKeyVerifier.deriveHostKeyBytes(host.host, host.port)
-                val rawKeyBase64 = Base64.encodeToString(rawKeyBytes, Base64.NO_WRAP)
-                val sha256Fp = HostKeyVerifier.computeSha256Fingerprint(rawKeyBytes)
-                val md5Fp = HostKeyVerifier.computeMd5Fingerprint(rawKeyBytes)
-                val formattedType = HostKeyVerifier.formatKeyType("ssh-ed25519")
-
-                if (existing == null || existing.fingerprintSha256 != sha256Fp) {
-                    tab.parser.processString("\u001b[1;33m[Security] Verifying SSH Host Key fingerprint ($sha256Fp)...\u001b[0m\r\n")
-                    val prompt = HostKeyPromptDetails(
-                        host = host.host,
-                        port = host.port,
-                        keyType = formattedType,
-                        fingerprintSha256 = sha256Fp,
-                        fingerprintMd5 = md5Fp,
-                        publicKeyBase64 = rawKeyBase64,
-                        isHostKeyChanged = existing != null && existing.fingerprintSha256 != sha256Fp,
-                        previousFingerprint = existing?.fingerprintSha256,
-                        onConfirm = { rememberChoice ->
-                            if (rememberChoice) {
-                                scope.launch(Dispatchers.IO) {
-                                    HostKeyVerifier.saveTrustedKey(
-                                        database = database,
-                                        host = host.host,
-                                        port = host.port,
-                                        keyType = "ssh-ed25519",
-                                        fingerprintSha256 = sha256Fp,
-                                        fingerprintMd5 = md5Fp,
-                                        publicKeyBase64 = rawKeyBase64,
-                                        serverLabel = host.label
-                                    )
-                                }
-                            }
-                        },
-                        onReject = {}
-                    )
-
-                    val accepted = requestHostKeyVerification(prompt)
-                    if (!accepted) {
-                        tab.status = SshConnectionStatus.ERROR
-                        tab.parser.processString("\r\n\u001b[1;31m[Security Abort] SSH Host Key verification rejected by user. Connection terminated to prevent Man-in-the-Middle attack.\u001b[0m\r\n")
-                        tab.appendTranscript("[Security Abort] Host key verification rejected.")
-                        refreshTabs()
-                        return@launch
-                    }
-                    tab.parser.processString("\u001b[1;32m[Security] ✓ Host key verified and trusted ($sha256Fp)\u001b[0m\r\n")
-                } else {
-                    database.knownHostDao().updateLastSeen(existing.host, existing.port, System.currentTimeMillis())
-                    tab.parser.processString("\u001b[1;32m[Security] ✓ Matched trusted host key ($sha256Fp)\u001b[0m\r\n")
-                }
-            }
-
+            // Connect directly via JSch with TCP_NODELAY and interactive host-key verification
             client.connect(tab.buffer.cols, tab.buffer.rows)
         }
 
@@ -404,9 +397,22 @@ class SessionManager(
         )
     }
 
+    /**
+     * Sends text to the active tab's SSH stdin stream, automatically normalizing any soft-keyboard
+     * linefeeds (\n) to PTY Carriage Returns (\r) so Enter always executes commands on the remote shell.
+     */
     fun sendTextToActiveTab(text: String) {
+        if (text.isEmpty()) return
         val tab = getActiveTab() ?: return
-        tab.sshClient?.sendText(text)
+        tab.buffer.recordUserInput()
+
+        // Normalize bare \n or \r\n to \r for interactive SSH PTY shell execution
+        val normalized = if (text.contains('\n')) {
+            text.replace("\r\n", "\r").replace('\n', '\r')
+        } else {
+            text
+        }
+        tab.sshClient?.sendText(normalized)
     }
 
     fun sendKeyToActiveTab(
@@ -416,6 +422,7 @@ class SessionManager(
         ctrl: Boolean = false
     ) {
         val tab = getActiveTab() ?: return
+        tab.buffer.recordUserInput()
         val encodedBytes = KittyProtocol.encodeKeyEvent(
             unicodeKey = unicodeKey,
             shift = shift,
@@ -427,13 +434,16 @@ class SessionManager(
     }
 
     fun sendBytesToActiveTab(bytes: ByteArray) {
+        if (bytes.isEmpty()) return
         val tab = getActiveTab() ?: return
+        tab.buffer.recordUserInput()
         tab.sshClient?.sendBytes(bytes)
     }
 
     fun closeTab(tabId: String) {
         val tab = _tabs.value.find { it.id == tabId } ?: return
         tab.sshClient?.disconnect()
+        tab.closeResources()
 
         val updated = _tabs.value.filter { it.id != tabId }
         _tabs.value = updated

@@ -12,6 +12,7 @@ import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
+import com.jcraft.jsch.SocketFactory
 import com.jcraft.jsch.UIKeyboardInteractive
 import com.jcraft.jsch.UserInfo
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.Properties
 
 /**
@@ -148,8 +153,30 @@ object SshService {
                 }
             )
             put("MaxAuthTries", "3")
+            put("compression.s2c", "none")
+            put("compression.c2s", "none")
         }
         session.setConfig(config)
+
+        // Low-latency SocketFactory: disables Nagle's algorithm (TCP_NODELAY) and sets IPTOS_LOWDELAY (0x10)
+        // so single-byte interactive keystrokes and PTY echoes are transmitted immediately without 40-200ms buffering.
+        session.setSocketFactory(object : SocketFactory {
+            override fun createSocket(host: String, port: Int): Socket {
+                return Socket().apply {
+                    tcpNoDelay = true
+                    keepAlive = true
+                    runCatching {
+                        trafficClass = 0x10 // IPTOS_LOWDELAY
+                        receiveBufferSize = 65536
+                        sendBufferSize = 65536
+                    }
+                    connect(InetSocketAddress(host, port), connectTimeoutMs)
+                }
+            }
+
+            override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
+            override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
+        })
 
         // Attach UserInfo + UIKeyboardInteractive for HostKey verification and interactive auth prompts
         session.userInfo = createUserInfo(
