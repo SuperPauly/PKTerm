@@ -211,6 +211,17 @@ class TerminalBuffer(
 
     val keyboardState = KittyProtocol.KeyboardState()
 
+    // Terminal mode flags for tmux, journalctl, batcat, and less compatibility
+    var applicationCursorKeysMode: Boolean
+        get() = keyboardState.applicationCursorKeys
+        set(value) {
+            keyboardState.applicationCursorKeys = value
+        }
+
+    var bracketedPasteMode: Boolean = false
+    var mouseTrackingMode: Int = 0
+    var sgrMouseMode: Boolean = false
+
     private fun createPrimitiveScreen(cols: Int, rows: Int): Array<PrimitiveTerminalRow> {
         return Array(rows) { PrimitiveTerminalRow(cols) }
     }

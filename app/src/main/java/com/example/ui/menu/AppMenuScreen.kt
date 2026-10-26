@@ -378,22 +378,12 @@ fun AppMenuScreen(
                 onClick = onNavigateToSavedSessions
             )
 
-            // SSH Servers & Fingerprints Card
-            MenuActionCard(
-                icon = Icons.Default.Security,
-                title = "SSH Host Keys & Verification",
-                subtitle = "Manage trusted SSH host keys and MITM verification",
-                badge = "TOFU",
-                badgeColor = Color(0xFFF59E0B),
-                onClick = onNavigateToServers
-            )
-
-            // Encrypted Keys Card
+            // Unified SSH Keys & Verification Card (Client Keys + Host Fingerprints & TOFU)
             MenuActionCard(
                 icon = Icons.Default.Key,
-                title = "SSH Key Manager",
-                subtitle = "Hardware Keystore AES-256 Ed25519, RSA & ECDSA keys",
-                badge = "Security",
+                title = "SSH Keys & Verification",
+                subtitle = "Hardware AES-256 client keys, PEM/JSON export & TOFU host verification",
+                badge = "Keys & TOFU",
                 badgeColor = Color(0xFF10B981),
                 onClick = onNavigateToKeys
             )

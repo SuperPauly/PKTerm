@@ -30,11 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.testTag
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
 import com.example.data.security.KeystoreManager
 import com.example.theme.RainglowThemes
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -219,6 +222,66 @@ fun EditHostDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                var isTestingHost by remember { mutableStateOf(false) }
+                var testHostMessage by remember { mutableStateOf<String?>(null) }
+                val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        val cleanHost = host.trim()
+                        if (cleanHost.isEmpty()) {
+                            testHostMessage = "✗ Please enter a valid hostname or IP address first."
+                        } else {
+                            isTestingHost = true
+                            testHostMessage = "⏳ Testing TCP & SSH handshake to $cleanHost:$port..."
+                            coroutineScope.launch {
+                                val res = com.example.data.ssh.SshService.testServerReachability(cleanHost, port)
+                                testHostMessage = res.getOrElse { err ->
+                                    err.message ?: "✗ Could not reach $cleanHost:$port"
+                                }
+                                isTestingHost = false
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("test_host_connection_button")
+                ) {
+                    if (isTestingHost) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.height(16.dp).width(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Testing TCP & SSH Handshake...")
+                    } else {
+                        Text("Test Connection Reachability")
+                    }
+                }
+
+                testHostMessage?.let { msg ->
+                    val isOk = msg.startsWith("✓")
+                    androidx.compose.material3.Surface(
+                        color = if (isOk) {
+                            androidx.compose.ui.graphics.Color(0xFF10B981).copy(alpha = 0.15f)
+                        } else {
+                            androidx.compose.material3.MaterialTheme.colorScheme.errorContainer
+                        },
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = msg,
+                            color = if (isOk) {
+                                androidx.compose.ui.graphics.Color(0xFF10B981)
+                            } else {
+                                androidx.compose.material3.MaterialTheme.colorScheme.onErrorContainer
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
             }
         },
         confirmButton = {

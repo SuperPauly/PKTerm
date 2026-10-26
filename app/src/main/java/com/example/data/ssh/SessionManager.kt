@@ -139,7 +139,8 @@ data class SessionTab(
 
 class SessionManager(
     private val scope: CoroutineScope,
-    private val database: AppDatabase? = null
+    private val database: AppDatabase? = null,
+    private val appContext: android.content.Context? = null
 ) {
     private val _tabs = MutableStateFlow<List<SessionTab>>(emptyList())
     val tabs = _tabs.asStateFlow()
@@ -263,6 +264,25 @@ class SessionManager(
                     tab.title = newTitle
                     refreshTabs()
                 }
+            },
+            onBell = {
+                appContext?.let { ctx ->
+                    com.example.ui.terminal.TerminalSoundPlayer.onTerminalBell(ctx)
+                }
+            },
+            onOscNotification = { oscCode, notifTitle, notifMsg, uri, clip ->
+                appContext?.let { ctx ->
+                    com.example.ui.terminal.TerminalNotificationManager.dispatchNotification(
+                        ctx,
+                        com.example.ui.terminal.TerminalOscNotification(
+                            oscCode = oscCode,
+                            title = notifTitle,
+                            message = notifMsg,
+                            uri = uri,
+                            clipboardText = clip
+                        )
+                    )
+                }
             }
         )
 
@@ -291,6 +311,25 @@ class SessionManager(
                 if (newTitle.isNotEmpty() && tab.title != newTitle) {
                     tab.title = newTitle
                     refreshTabs()
+                }
+            },
+            onBell = {
+                appContext?.let { ctx ->
+                    com.example.ui.terminal.TerminalSoundPlayer.onTerminalBell(ctx)
+                }
+            },
+            onOscNotification = { oscCode, notifTitle, notifMsg, uri, clip ->
+                appContext?.let { ctx ->
+                    com.example.ui.terminal.TerminalNotificationManager.dispatchNotification(
+                        ctx,
+                        com.example.ui.terminal.TerminalOscNotification(
+                            oscCode = oscCode,
+                            title = notifTitle,
+                            message = notifMsg,
+                            uri = uri,
+                            clipboardText = clip
+                        )
+                    )
                 }
             },
             onResponseNeeded = { responseBytes ->
@@ -347,6 +386,7 @@ class SessionManager(
                         tab.appendTranscript("[Error: $errorMsg]")
                     }
                     refreshTabs()
+                    syncKeepAliveService()
                 }
             )
             tab.sshClient = client
@@ -359,6 +399,7 @@ class SessionManager(
 
         _tabs.value = _tabs.value + tab
         _activeTabId.value = tab.id
+        syncKeepAliveService()
         return tab
     }
 
@@ -448,6 +489,52 @@ class SessionManager(
         tab.stdinFlow.emitBytes(bytes = bytes, normalizeNewlinesToCr = normalizeNewlinesToCr)
     }
 
+    /**
+     * Translates touch scrolling on the Alternate Screen (`journalctl`, `batcat`, `less`, `tmux`, `vim`)
+     * into SGR mouse wheel sequences (when mouse tracking is active) or cursor Up/Down line keys.
+     *
+     * @param linesDelta positive when scrolling up into earlier lines, negative when scrolling down.
+     */
+    fun sendAlternateScreenScrollToActiveTab(linesDelta: Int, col: Int = 1, row: Int = 1) {
+        if (linesDelta == 0) return
+        val tab = getActiveTab() ?: return
+        if (!tab.buffer.isAlternateBuffer) return
+        tab.buffer.recordUserInput()
+
+        val steps = kotlin.math.abs(linesDelta).coerceIn(1, 6)
+        val isScrollUp = linesDelta > 0
+        val safeCol = col.coerceIn(1, tab.buffer.cols.coerceAtLeast(1))
+        val safeRow = row.coerceIn(1, tab.buffer.rows.coerceAtLeast(1))
+
+        val payload = buildString {
+            if (tab.buffer.mouseTrackingMode != 0) {
+                val buttonCode = if (isScrollUp) 64 else 65
+                repeat(steps) {
+                    if (tab.buffer.sgrMouseMode) {
+                        append("\u001b[<$buttonCode;$safeCol;${safeRow}M")
+                    } else {
+                        val cb = (buttonCode + 32).toChar()
+                        val cx = (safeCol.coerceIn(1, 223) + 32).toChar()
+                        val cy = (safeRow.coerceIn(1, 223) + 32).toChar()
+                        append("\u001b[M$cb$cx$cy")
+                    }
+                }
+            } else {
+                val arrowSeq = if (isScrollUp) {
+                    if (tab.buffer.applicationCursorKeysMode) "\u001bOA" else "\u001b[A"
+                } else {
+                    if (tab.buffer.applicationCursorKeysMode) "\u001bOB" else "\u001b[B"
+                }
+                repeat(steps) {
+                    append(arrowSeq)
+                }
+            }
+        }
+        if (payload.isNotEmpty()) {
+            tab.stdinFlow.emitBytes(payload.toByteArray(Charsets.UTF_8), normalizeNewlinesToCr = false)
+        }
+    }
+
     fun closeTab(tabId: String) {
         val tab = _tabs.value.find { it.id == tabId } ?: return
         tab.sshClient?.disconnect()
@@ -459,6 +546,7 @@ class SessionManager(
         if (_activeTabId.value == tabId) {
             _activeTabId.value = updated.lastOrNull()?.id ?: ""
         }
+        syncKeepAliveService()
     }
 
     fun setTabTheme(tabId: String, theme: RainglowTheme) {
@@ -488,6 +576,14 @@ class SessionManager(
             currentList.add(toIndex, item)
             _tabs.value = currentList
         }
+    }
+
+    private fun syncKeepAliveService() {
+        val ctx = appContext ?: return
+        val activeSessions = _tabs.value.filter {
+            it.host != null && (it.status == SshConnectionStatus.CONNECTED || it.status == SshConnectionStatus.CONNECTING)
+        }
+        SshKeepAliveService.updateKeepAliveState(ctx, activeSessions)
     }
 
     private fun refreshTabs() {

@@ -1,0 +1,285 @@
+package com.example.ui.terminal
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.example.MainActivity
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Represents a parsed terminal escape notification or event from:
+ * - OSC 9 (`ESC ] 9 ; message ST`)
+ * - OSC 99 (`ESC ] 99 ; metadata ; payload ST` - Kitty notification protocol)
+ * - OSC 777 (`ESC ] 777 ; notify ; title ; body ST`)
+ * - OSC 52 (`ESC ] 52 ; c ; base64 ST` - Clipboard sync with optional notification)
+ * - OSC 8 (`ESC ] 8 ; params ; uri ST` - Hyperlink detection)
+ */
+data class TerminalOscNotification(
+    val oscCode: Int,
+    val title: String,
+    val message: String,
+    val uri: String? = null,
+    val clipboardText: String? = null,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+/**
+ * User-configurable settings for terminal notifications, sounds, and Ctrl+P shortcut.
+ * Users can enable Pop-up, Vibrate, and Sound individually or in any combination of all three.
+ */
+data class TerminalNotificationConfig(
+    val popupEnabled: Boolean = true,
+    val vibrateEnabled: Boolean = true,
+    val soundEnabled: Boolean = true,
+    val speakerBellEnabled: Boolean = true,
+    val vibrateOnBell: Boolean = true,
+    val bellFrequencyHz: Int = 880,
+    val osc52ClipboardNotifications: Boolean = true,
+    val osc8HyperlinkNotifications: Boolean = true,
+    val commandMenuShortcutKey: String = "P",
+    val commandMenuRequiresCtrl: Boolean = true
+)
+
+object TerminalNotificationManager {
+    private const val PREFS_NAME = "kittyssh_notification_prefs"
+    private const val KEY_POPUP = "notif_popup_enabled"
+    private const val KEY_VIBRATE = "notif_vibrate_enabled"
+    private const val KEY_SOUND = "notif_sound_enabled"
+    private const val KEY_SPEAKER_BELL = "speaker_bell_enabled"
+    private const val KEY_VIBRATE_BELL = "vibrate_on_bell"
+    private const val KEY_BELL_FREQ = "bell_frequency_hz"
+    private const val KEY_OSC52_NOTIF = "osc52_clipboard_notif"
+    private const val KEY_OSC8_NOTIF = "osc8_hyperlink_notif"
+    private const val KEY_CMD_SHORTCUT_KEY = "cmd_menu_shortcut_key"
+    private const val KEY_CMD_SHORTCUT_CTRL = "cmd_menu_shortcut_ctrl"
+
+    private const val CHANNEL_POPUP_HIGH = "kittyssh_terminal_alerts_high"
+    private const val CHANNEL_SILENT_BANNER = "kittyssh_terminal_alerts_silent"
+
+    private val notificationIdGenerator = AtomicInteger(5000)
+
+    private val _configFlow = MutableStateFlow(TerminalNotificationConfig())
+    val configFlow: StateFlow<TerminalNotificationConfig> = _configFlow.asStateFlow()
+
+    private val _latestInAppAlert = MutableStateFlow<TerminalOscNotification?>(null)
+    val latestInAppAlert: StateFlow<TerminalOscNotification?> = _latestInAppAlert.asStateFlow()
+
+    private val _notificationHistory = MutableStateFlow<List<TerminalOscNotification>>(emptyList())
+    val notificationHistory: StateFlow<List<TerminalOscNotification>> = _notificationHistory.asStateFlow()
+
+    fun init(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        _configFlow.value = TerminalNotificationConfig(
+            popupEnabled = prefs.getBoolean(KEY_POPUP, true),
+            vibrateEnabled = prefs.getBoolean(KEY_VIBRATE, true),
+            soundEnabled = prefs.getBoolean(KEY_SOUND, true),
+            speakerBellEnabled = prefs.getBoolean(KEY_SPEAKER_BELL, true),
+            vibrateOnBell = prefs.getBoolean(KEY_VIBRATE_BELL, true),
+            bellFrequencyHz = prefs.getInt(KEY_BELL_FREQ, 880).coerceIn(300, 2400),
+            osc52ClipboardNotifications = prefs.getBoolean(KEY_OSC52_NOTIF, true),
+            osc8HyperlinkNotifications = prefs.getBoolean(KEY_OSC8_NOTIF, true),
+            commandMenuShortcutKey = (prefs.getString(KEY_CMD_SHORTCUT_KEY, "P") ?: "P").uppercase().take(1).ifEmpty { "P" },
+            commandMenuRequiresCtrl = prefs.getBoolean(KEY_CMD_SHORTCUT_CTRL, true)
+        )
+        ensureNotificationChannels(context)
+    }
+
+    fun getConfig(context: Context): TerminalNotificationConfig {
+        return _configFlow.value
+    }
+
+    fun updateConfig(
+        context: Context,
+        popupEnabled: Boolean? = null,
+        vibrateEnabled: Boolean? = null,
+        soundEnabled: Boolean? = null,
+        speakerBellEnabled: Boolean? = null,
+        vibrateOnBell: Boolean? = null,
+        bellFrequencyHz: Int? = null,
+        osc52ClipboardNotifications: Boolean? = null,
+        osc8HyperlinkNotifications: Boolean? = null,
+        commandMenuShortcutKey: String? = null,
+        commandMenuRequiresCtrl: Boolean? = null
+    ) {
+        val cur = _configFlow.value
+        val nextKey = (commandMenuShortcutKey ?: cur.commandMenuShortcutKey).trim().uppercase().take(1).ifEmpty { "P" }
+        val updated = cur.copy(
+            popupEnabled = popupEnabled ?: cur.popupEnabled,
+            vibrateEnabled = vibrateEnabled ?: cur.vibrateEnabled,
+            soundEnabled = soundEnabled ?: cur.soundEnabled,
+            speakerBellEnabled = speakerBellEnabled ?: cur.speakerBellEnabled,
+            vibrateOnBell = vibrateOnBell ?: cur.vibrateOnBell,
+            bellFrequencyHz = (bellFrequencyHz ?: cur.bellFrequencyHz).coerceIn(300, 2400),
+            osc52ClipboardNotifications = osc52ClipboardNotifications ?: cur.osc52ClipboardNotifications,
+            osc8HyperlinkNotifications = osc8HyperlinkNotifications ?: cur.osc8HyperlinkNotifications,
+            commandMenuShortcutKey = nextKey,
+            commandMenuRequiresCtrl = commandMenuRequiresCtrl ?: cur.commandMenuRequiresCtrl
+        )
+        _configFlow.value = updated
+
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_POPUP, updated.popupEnabled)
+            .putBoolean(KEY_VIBRATE, updated.vibrateEnabled)
+            .putBoolean(KEY_SOUND, updated.soundEnabled)
+            .putBoolean(KEY_SPEAKER_BELL, updated.speakerBellEnabled)
+            .putBoolean(KEY_VIBRATE_BELL, updated.vibrateOnBell)
+            .putInt(KEY_BELL_FREQ, updated.bellFrequencyHz)
+            .putBoolean(KEY_OSC52_NOTIF, updated.osc52ClipboardNotifications)
+            .putBoolean(KEY_OSC8_NOTIF, updated.osc8HyperlinkNotifications)
+            .putString(KEY_CMD_SHORTCUT_KEY, updated.commandMenuShortcutKey)
+            .putBoolean(KEY_CMD_SHORTCUT_CTRL, updated.commandMenuRequiresCtrl)
+            .apply()
+    }
+
+    fun dismissInAppAlert() {
+        _latestInAppAlert.value = null
+    }
+
+    /**
+     * Dispatches a terminal notification with the user's configured mixture of:
+     * 1. Pop-up (In-app heads-up banner + Android system high-importance heads-up notification)
+     * 2. Vibrate (Haptic pulse sequence)
+     * 3. Noise / Sound (Synthesized speaker chime played through Android device speakers)
+     */
+    fun dispatchNotification(context: Context?, event: TerminalOscNotification) {
+        val cfg = _configFlow.value
+
+        // Filter optional OSC 52 or OSC 8 notifications if disabled
+        if (event.oscCode == 52 && !cfg.osc52ClipboardNotifications && event.clipboardText != null) {
+            copyToSystemClipboard(context, event.clipboardText)
+            return
+        }
+        if (event.oscCode == 8 && !cfg.osc8HyperlinkNotifications) {
+            return
+        }
+
+        // If OSC 52 carries clipboard data, always copy it to Android clipboard
+        if (event.clipboardText != null) {
+            copyToSystemClipboard(context, event.clipboardText)
+        }
+
+        // Record in history
+        _notificationHistory.value = (listOf(event) + _notificationHistory.value).take(50)
+
+        // 1. Pop-up (in-app popup overlay + Android heads-up system notification)
+        if (cfg.popupEnabled) {
+            _latestInAppAlert.value = event
+            if (context != null) {
+                postAndroidSystemNotification(context, event, cfg)
+            }
+        }
+
+        // 2. Vibrate
+        if (cfg.vibrateEnabled && context != null) {
+            TerminalSoundPlayer.triggerVibration(context, durationMs = 140L)
+        }
+
+        // 3. Sound / Noise out of Android device speakers
+        if (cfg.soundEnabled) {
+            TerminalSoundPlayer.playNotificationChimeAsync()
+        }
+    }
+
+    private fun copyToSystemClipboard(context: Context?, text: String) {
+        if (context == null) return
+        try {
+            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+            cb.setPrimaryClip(ClipData.newPlainText("KittySSH OSC 52", text))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun ensureNotificationChannels(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val highChannel = NotificationChannel(
+                CHANNEL_POPUP_HIGH,
+                "Terminal Alerts & OSC Notifications",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Pop-up notifications triggered by remote SSH sessions (OSC 9, 99, 777, 52, 8)."
+                enableVibration(true)
+            }
+            val silentChannel = NotificationChannel(
+                CHANNEL_SILENT_BANNER,
+                "Terminal Silent Alerts",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Silent notifications triggered by remote SSH sessions."
+                setSound(null, null)
+                enableVibration(false)
+            }
+            nm.createNotificationChannel(highChannel)
+            nm.createNotificationChannel(silentChannel)
+        }
+    }
+
+    private fun postAndroidSystemNotification(
+        context: Context,
+        event: TerminalOscNotification,
+        cfg: TerminalNotificationConfig
+    ) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) return
+            }
+
+            ensureNotificationChannels(context)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+
+            val targetIntent = if (!event.uri.isNullOrBlank()) {
+                Intent(Intent.ACTION_VIEW, Uri.parse(event.uri)).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+            } else {
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+            }
+
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                notificationIdGenerator.incrementAndGet(),
+                targetIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val channelId = if (cfg.popupEnabled) CHANNEL_POPUP_HIGH else CHANNEL_SILENT_BANNER
+            val builder = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(event.title)
+                .setContentText(event.message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(event.message))
+                .setAutoCancel(true)
+                .setPriority(
+                    if (cfg.popupEnabled) NotificationCompat.PRIORITY_HIGH
+                    else NotificationCompat.PRIORITY_DEFAULT
+                )
+                .setContentIntent(pendingIntent)
+
+            if (!cfg.vibrateEnabled) {
+                builder.setVibrate(LongArray(0))
+            }
+
+            nm.notify(notificationIdGenerator.incrementAndGet(), builder.build())
+        } catch (_: Exception) {
+        }
+    }
+}

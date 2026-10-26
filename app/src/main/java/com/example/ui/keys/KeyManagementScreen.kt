@@ -108,16 +108,20 @@ fun KeyManagementScreen(
     database: AppDatabase,
     sessionManager: SessionManager? = null,
     onHostConnected: (() -> Unit)? = null,
+    onOpenSftpForHost: (() -> Unit)? = null,
     onNavigateBack: (() -> Unit)? = null,
     startWithGenerate: Boolean = false,
     startWithImport: Boolean = false,
+    initialTab: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keys by database.sshKeyDao().getAllKeys().collectAsState(initial = emptyList())
     val hosts by database.sshHostDao().getAllHosts().collectAsState(initial = emptyList())
+    val knownHosts by database.knownHostDao().getAllKnownHosts().collectAsState(initial = emptyList())
 
+    var selectedSectionTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var showGenerateDialog by remember { mutableStateOf(startWithGenerate) }
     var showImportDialog by remember { mutableStateOf(startWithImport) }
     var keyToExport by remember { mutableStateOf<SshKeyEntity?>(null) }
@@ -136,12 +140,14 @@ fun KeyManagementScreen(
 
     Scaffold(
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showGenerateDialog = true },
-                containerColor = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.testTag("generate_ssh_key_fab")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Generate SSH Key")
+            if (selectedSectionTab == 0) {
+                FloatingActionButton(
+                    onClick = { showGenerateDialog = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("generate_ssh_key_fab")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Generate SSH Key")
+                }
             }
         }
     ) { innerPadding ->
@@ -151,7 +157,7 @@ fun KeyManagementScreen(
                 .padding(innerPadding)
                 .padding(16.dp)
         ) {
-            // Screen Header (Clean 2-Tier Portrait Layout)
+            // Unified Screen Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -182,7 +188,7 @@ fun KeyManagementScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "SSH Key Manager",
+                            text = "SSH Keys & Verification",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -190,7 +196,7 @@ fun KeyManagementScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Hardware Keystore AES-256 • Ed25519, RSA & ECDSA",
+                            text = "Client Keystore (AES-256) • Host Fingerprints & TOFU",
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -202,205 +208,250 @@ fun KeyManagementScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Equal-width Portrait Quick Action Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Unified Segmented Tab Bar: Client Keys vs Host Keys & Verification
+            androidx.compose.material3.TabRow(
+                selectedTabIndex = selectedSectionTab,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                OutlinedButton(
-                    onClick = { showImportDialog = true },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .testTag("import_ssh_key_button")
+                androidx.compose.material3.Tab(
+                    selected = selectedSectionTab == 0,
+                    onClick = { selectedSectionTab = 0 },
+                    text = {
+                        Text(
+                            text = "Client Keys (${keys.size})",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    modifier = Modifier.testTag("key_manager_tab_client_keys")
+                )
+                androidx.compose.material3.Tab(
+                    selected = selectedSectionTab == 1,
+                    onClick = { selectedSectionTab = 1 },
+                    text = {
+                        Text(
+                            text = "Host Verification (${knownHosts.size})",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    modifier = Modifier.testTag("key_manager_tab_host_verification")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (selectedSectionTab == 1) {
+                val activeSessionMgr = sessionManager ?: remember { SessionManager(scope, database) }
+                com.example.ui.connections.HostListScreen(
+                    database = database,
+                    sessionManager = activeSessionMgr,
+                    onHostConnected = { onHostConnected?.invoke() },
+                    onOpenSftpForHost = { onOpenSftpForHost?.invoke() },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
+            } else {
+                // Equal-width Portrait Quick Action Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Import", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
-                if (keys.isNotEmpty()) {
                     OutlinedButton(
-                        onClick = { showExportAllDialog = true },
+                        onClick = { showImportDialog = true },
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(38.dp)
-                            .testTag("export_all_ssh_keys_button")
+                            .testTag("import_ssh_key_button")
                     ) {
-                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Export Key", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text("Import", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    if (keys.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { showExportAllDialog = true },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                                .testTag("export_all_ssh_keys_button")
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Export Key", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+                    Button(
+                        onClick = { showGenerateDialog = true },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .testTag("generate_ssh_key_button")
+                    ) {
+                        Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("New Key", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
-                Button(
-                    onClick = { showGenerateDialog = true },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .testTag("generate_ssh_key_button")
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Security & VPS Deployment Banner
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("New Key", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Security & VPS Deployment Banner
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Shield,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Generate Ed25519, RSA-4096, or ECDSA keypairs and push them directly to your VPS ~/.ssh/authorized_hosts & ~/.ssh/authorized_keys over JSch.",
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            if (keys.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 28.dp)
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Generate Ed25519, RSA-4096, or ECDSA keypairs and push them directly to your VPS ~/.ssh/authorized_hosts & ~/.ssh/authorized_keys over JSch.",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                if (keys.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                modifier = Modifier.size(60.dp)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 28.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Key,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(30.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text(
-                                text = "No SSH keys generated yet",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Generate an SSH key pair and add it to your VPS .ssh/authorized_hosts to connect",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.5.sp,
-                                lineHeight = 18.sp,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(18.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { showImportDialog = true },
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(40.dp)
-                                        .testTag("empty_state_import_key_button")
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    modifier = Modifier.size(60.dp)
                                 ) {
-                                    Text(
-                                        "Import Existing Key",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Key,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                    }
                                 }
-                                Button(
-                                    onClick = { showGenerateDialog = true },
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(40.dp)
-                                        .testTag("empty_state_generate_key_button")
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Text(
+                                    text = "No SSH keys generated yet",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Generate an SSH key pair and add it to your VPS .ssh/authorized_hosts to connect",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(18.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        "Generate SSH Key",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    OutlinedButton(
+                                        onClick = { showImportDialog = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(40.dp)
+                                            .testTag("empty_state_import_key_button")
+                                    ) {
+                                        Text(
+                                            "Import Existing Key",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { showGenerateDialog = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(40.dp)
+                                            .testTag("empty_state_generate_key_button")
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            "Generate SSH Key",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    items(keys, key = { it.id }) { key ->
-                        val linkedHosts = hosts.filter { it.keyId == key.id }
-                        KeyCard(
-                            key = key,
-                            linkedHostNames = linkedHosts.map { it.label.ifEmpty { it.host } },
-                            onCopyPublic = { copyToClipboard("Public Key", key.publicKey) },
-                            onCopyAuthorizedHostsCmd = {
-                                val cmd = SshKeyGenerator.buildAuthorizedKeysInstallCommand(
-                                    publicKeyOpenSsh = key.publicKey,
-                                    targetMode = SshKeyGenerator.AuthorizedFileTarget.BOTH
-                                )
-                                copyToClipboard("VPS .ssh/authorized_hosts install command", cmd)
-                            },
-                            onExportKey = { keyToExport = key },
-                            onDeployToVps = { keyToDeployToVps = key },
-                            onRunRemoteExec = { keyForRemoteExec = key },
-                            onDelete = { keyToDelete = key }
-                        )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        items(keys, key = { it.id }) { key ->
+                            val linkedHosts = hosts.filter { it.keyId == key.id }
+                            KeyCard(
+                                key = key,
+                                linkedHostNames = linkedHosts.map { it.label.ifEmpty { it.host } },
+                                onCopyPublic = { copyToClipboard("Public Key", key.publicKey) },
+                                onCopyAuthorizedHostsCmd = {
+                                    val cmd = SshKeyGenerator.buildAuthorizedKeysInstallCommand(
+                                        publicKeyOpenSsh = key.publicKey,
+                                        targetMode = SshKeyGenerator.AuthorizedFileTarget.BOTH
+                                    )
+                                    copyToClipboard("VPS .ssh/authorized_hosts install command", cmd)
+                                },
+                                onExportKey = { keyToExport = key },
+                                onDeployToVps = { keyToDeployToVps = key },
+                                onRunRemoteExec = { keyForRemoteExec = key },
+                                onDelete = { keyToDelete = key }
+                            )
+                        }
                     }
                 }
             }

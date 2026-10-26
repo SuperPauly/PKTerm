@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -91,6 +92,43 @@ import com.example.ui.components.ThemeSelectorSheet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+sealed interface HoldSwipeDestination {
+    data object None : HoldSwipeDestination
+    data class SwitchToTab(val tabId: String) : HoldSwipeDestination
+    data object OpenMainMenu : HoldSwipeDestination
+    data object OpenOptionsSettings : HoldSwipeDestination
+}
+
+/**
+ * Resolves the target destination for a medium-hold + horizontal swipe gesture:
+ * - Left swipe (`dragDeltaX < -thresholdPx`): moves to the open terminal tab on the left if one exists,
+ *   otherwise navigates to the Main Menu.
+ * - Right swipe (`dragDeltaX > thresholdPx`): moves to the open terminal tab on the right if one exists,
+ *   otherwise navigates to the Options / Settings screen.
+ */
+fun resolveMediumHoldSwipeDestination(
+    tabIds: List<String>,
+    activeTabId: String,
+    dragDeltaX: Float,
+    thresholdPx: Float = 36f
+): HoldSwipeDestination {
+    if (kotlin.math.abs(dragDeltaX) < thresholdPx) return HoldSwipeDestination.None
+    val activeIndex = tabIds.indexOf(activeTabId).let { if (it == -1) 0 else it }
+    return if (dragDeltaX < 0f) {
+        if (tabIds.size > 1 && activeIndex > 0) {
+            HoldSwipeDestination.SwitchToTab(tabIds[activeIndex - 1])
+        } else {
+            HoldSwipeDestination.OpenMainMenu
+        }
+    } else {
+        if (tabIds.size > 1 && activeIndex in 0 until tabIds.lastIndex) {
+            HoldSwipeDestination.SwitchToTab(tabIds[activeIndex + 1])
+        } else {
+            HoldSwipeDestination.OpenOptionsSettings
+        }
+    }
+}
+
 @Composable
 fun TerminalScreen(
     database: AppDatabase,
@@ -98,6 +136,7 @@ fun TerminalScreen(
     onOpenMenu: () -> Unit,
     onOpenSftp: () -> Unit,
     onOpenEditor: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onNavigateToSavedSessions: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -119,11 +158,15 @@ fun TerminalScreen(
         }
     }
 
-    // Persistent typography & monospaced font settings
+    // Persistent typography & notification settings
     LaunchedEffect(Unit) {
         TerminalFontManager.init(context)
+        TerminalNotificationManager.init(context)
     }
     val typographyConfig by TerminalFontManager.configFlow.collectAsState()
+    val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
+    val latestInAppAlert by TerminalNotificationManager.latestInAppAlert.collectAsState()
+
     val activeTypeface = remember(typographyConfig.fontId) {
         TerminalFontManager.getTypeface(context, typographyConfig.fontId)
     }
@@ -134,6 +177,12 @@ fun TerminalScreen(
     var renameInputText by remember { mutableStateOf("") }
     var showCustomizeKeybarSheet by remember { mutableStateOf(false) }
     var showTranscriptSheet by remember { mutableStateOf(false) }
+    var showCommandMenuOverlay by remember { mutableStateOf(false) }
+
+    val shortcutLabel = remember(notificationConfig.commandMenuShortcutKey, notificationConfig.commandMenuRequiresCtrl) {
+        val keyChar = notificationConfig.commandMenuShortcutKey.uppercase().ifEmpty { "P" }
+        if (notificationConfig.commandMenuRequiresCtrl) "Ctrl+$keyChar" else keyChar
+    }
 
     // Persistent customisable keybar keys
     var customKeys by remember { mutableStateOf(KeybarDefaults.loadSavedKeyOrder(context)) }
@@ -188,8 +237,12 @@ fun TerminalScreen(
         mutableStateOf(TextFieldValue(TERMINAL_IME_SENTINEL, TextRange(TERMINAL_IME_SENTINEL.length)))
     }
 
-    LaunchedEffect(activeTabId) {
-        focusRequester.requestFocus()
+    // Guard focusRequester so it only runs when BasicTextField is attached in composition
+    LaunchedEffect(activeTabId, activeTab != null) {
+        if (activeTab != null) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { focusRequester.requestFocus() }
+        }
     }
 
     Column(
@@ -205,7 +258,7 @@ fun TerminalScreen(
             onNavigateToSavedSessions = onNavigateToSavedSessions
         )
 
-        // Terminal Action Bar
+        // Terminal Action Bar (Font buttons removed; controlled via pinch-to-zoom and Settings)
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
@@ -249,55 +302,36 @@ fun TerminalScreen(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                // Font sizing and typography controls
-                IconButton(
-                    onClick = {
-                        val newSize = (typographyConfig.fontSizeSp - 0.5f).coerceAtLeast(8.5f)
-                        TerminalFontManager.updateConfig(context, fontSizeSp = newSize)
-                    },
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Text("-", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                }
-
+                // Command Menu Overlay Shortcut Button (Ctrl+P by default)
                 Surface(
-                    onClick = { showFontSelectionSheet = true },
-                    color = Color.Transparent,
-                    shape = RoundedCornerShape(4.dp)
+                    onClick = { showCommandMenuOverlay = true },
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .height(26.dp)
+                        .testTag("open_command_menu_button")
                 ) {
-                    Text(
-                        text = "${String.format("%.1f", typographyConfig.fontSizeSp)}sp",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Terminal,
+                            contentDescription = "Command Menu Overlay",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = shortcutLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
 
-                IconButton(
-                    onClick = {
-                        val newSize = (typographyConfig.fontSizeSp + 0.5f).coerceAtMost(24f)
-                        TerminalFontManager.updateConfig(context, fontSizeSp = newSize)
-                    },
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Text("+", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                }
-
-                // Dedicated Font Selection & Typography button
-                IconButton(
-                    onClick = { showFontSelectionSheet = true },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.FormatSize,
-                        contentDescription = "Terminal Font & Line Spacing",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(2.dp))
+                Spacer(modifier = Modifier.width(4.dp))
 
                 // Clear screen button
                 IconButton(
@@ -342,7 +376,7 @@ fun TerminalScreen(
                 // Toggle Soft Keyboard button
                 IconButton(
                     onClick = {
-                        focusRequester.requestFocus()
+                        runCatching { focusRequester.requestFocus() }
                         keyboardController?.show()
                     },
                     modifier = Modifier.size(32.dp)
@@ -357,19 +391,101 @@ fun TerminalScreen(
             }
         }
 
-        // Terminal Rendering Canvas with Hold & Swipe Left gesture detection
+        // In-App OSC Notification Popup Banner (OSC 9, 99, 777, 52, 8)
+        latestInAppAlert?.let { alert ->
+            Surface(
+                color = Color(0xFF0F172A),
+                border = BorderStroke(1.dp, Color(0xFF38BDF8)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .testTag("in_app_osc_notification_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                color = Color(0xFF0284C7),
+                                shape = RoundedCornerShape(4.dp)
+                            ) {
+                                Text(
+                                    text = "OSC ${alert.oscCode}",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = alert.title,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = Color.White
+                            )
+                        }
+                        if (alert.message.isNotEmpty()) {
+                            Text(
+                                text = alert.message,
+                                fontSize = 11.sp,
+                                color = Color(0xFFBAE6FD)
+                            )
+                        }
+                    }
+                    TextButton(onClick = { TerminalNotificationManager.dismissInAppAlert() }) {
+                        Text("Dismiss", fontSize = 11.sp, color = Color(0xFF38BDF8))
+                    }
+                }
+            }
+        }
+
+        // Terminal Rendering Canvas with Medium-Hold & Swipe Left/Right navigation
+        var holdDragAccumulatedX by remember { mutableFloatStateOf(0f) }
+        var holdSwipeHandled by remember { mutableStateOf(false) }
+
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                // Holding the terminal screen and swiping left navigates to the Menu page
-                .pointerInput(Unit) {
+                .pointerInput(tabs, activeTabId) {
                     detectDragGesturesAfterLongPress(
-                        onDragStart = { /* Touch hold initiated */ },
+                        onDragStart = {
+                            holdDragAccumulatedX = 0f
+                            holdSwipeHandled = false
+                        },
+                        onDragEnd = {
+                            holdDragAccumulatedX = 0f
+                            holdSwipeHandled = false
+                        },
+                        onDragCancel = {
+                            holdDragAccumulatedX = 0f
+                            holdSwipeHandled = false
+                        },
                         onDrag = { change, dragAmount ->
-                            if (dragAmount.x < -18f) {
+                            if (holdSwipeHandled) return@detectDragGesturesAfterLongPress
+                            holdDragAccumulatedX += dragAmount.x
+                            val destination = resolveMediumHoldSwipeDestination(
+                                tabIds = tabs.map { it.id },
+                                activeTabId = activeTabId,
+                                dragDeltaX = holdDragAccumulatedX,
+                                thresholdPx = 36f
+                            )
+                            if (destination != HoldSwipeDestination.None) {
+                                holdSwipeHandled = true
                                 change.consume()
-                                onOpenMenu()
+                                when (destination) {
+                                    is HoldSwipeDestination.SwitchToTab -> sessionManager.selectTab(destination.tabId)
+                                    HoldSwipeDestination.OpenMainMenu -> onOpenMenu()
+                                    HoldSwipeDestination.OpenOptionsSettings -> onOpenSettings()
+                                    HoldSwipeDestination.None -> {}
+                                }
                             }
                         }
                     )
@@ -391,16 +507,32 @@ fun TerminalScreen(
                 BasicTextField(
                     value = imeFieldValue,
                     onValueChange = { newValue ->
-                        processTerminalImeInput(
-                            newText = newValue.text,
-                            isCtrlActive = isCtrlActive,
-                            isAltActive = isAltActive,
-                            onClearModifiers = {
-                                isCtrlActive = false
-                                isAltActive = false
-                            },
-                            sessionManager = sessionManager
-                        )
+                        val shortcutChar = notificationConfig.commandMenuShortcutKey.uppercase().firstOrNull() ?: 'P'
+                        val rawDiff = if (newValue.text.startsWith(TERMINAL_IME_SENTINEL)) {
+                            newValue.text.substring(TERMINAL_IME_SENTINEL.length)
+                        } else {
+                            newValue.text.replace(TERMINAL_IME_SENTINEL, "")
+                        }
+                        val matchesShortcut = rawDiff.length == 1 &&
+                            rawDiff[0].uppercaseChar() == shortcutChar &&
+                            (!notificationConfig.commandMenuRequiresCtrl || isCtrlActive)
+
+                        if (matchesShortcut) {
+                            isCtrlActive = false
+                            isAltActive = false
+                            showCommandMenuOverlay = true
+                        } else {
+                            processTerminalImeInput(
+                                newText = newValue.text,
+                                isCtrlActive = isCtrlActive,
+                                isAltActive = isAltActive,
+                                onClearModifiers = {
+                                    isCtrlActive = false
+                                    isAltActive = false
+                                },
+                                sessionManager = sessionManager
+                            )
+                        }
                         imeFieldValue = TextFieldValue(
                             text = TERMINAL_IME_SENTINEL,
                             selection = TextRange(TERMINAL_IME_SENTINEL.length),
@@ -431,6 +563,23 @@ fun TerminalScreen(
                             val ctrl = isCtrlActive || keyEvent.isCtrlPressed
                             val alt = isAltActive || keyEvent.isAltPressed
                             val shift = keyEvent.isShiftPressed
+
+                            // Check configurable Command Menu Overlay shortcut (default Ctrl+P)
+                            val shortcutChar = notificationConfig.commandMenuShortcutKey.uppercase().firstOrNull() ?: 'P'
+                            val expectedKey = when (shortcutChar) {
+                                'P' -> Key.P
+                                'K' -> Key.K
+                                'O' -> Key.O
+                                'B' -> Key.B
+                                ' ' -> Key.Spacebar
+                                else -> Key.P
+                            }
+                            if (keyEvent.key == expectedKey && (!notificationConfig.commandMenuRequiresCtrl || ctrl)) {
+                                if (isCtrlActive) isCtrlActive = false
+                                if (isAltActive) isAltActive = false
+                                showCommandMenuOverlay = true
+                                return@onPreviewKeyEvent true
+                            }
 
                             val mappedKittyKey: Int? = when (keyEvent.key) {
                                 Key.Enter, Key.NumPadEnter -> KittyProtocol.KEY_ENTER
@@ -478,12 +627,16 @@ fun TerminalScreen(
                     fontSizeSp = typographyConfig.fontSizeSp,
                     typeface = activeTypeface,
                     lineSpacingMultiplier = typographyConfig.lineSpacingMultiplier,
+                    invertScrollDirection = typographyConfig.invertScrollDirection,
                     onFontSizeChanged = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
                     onPtyResize = { cols, rows, widthPx, heightPx ->
                         activeTab.sshClient?.resizePty(cols, rows, widthPx, heightPx)
                     },
+                    onAlternateScreenScroll = { linesDelta, col, row ->
+                        sessionManager.sendAlternateScreenScrollToActiveTab(linesDelta, col, row)
+                    },
                     onTap = {
-                        focusRequester.requestFocus()
+                        runCatching { focusRequester.requestFocus() }
                         keyboardController?.show()
                     },
                     modifier = Modifier.fillMaxSize()
@@ -531,7 +684,6 @@ fun TerminalScreen(
         }
 
         // Customisable Keybar above the touch keyboard with ASCII and function keys
-        // Can be dragged left & right to expose more keys, and reordered via customize button/sheet
         QuickKeysBar(
             keys = customKeys,
             isCtrlActive = isCtrlActive,
@@ -539,6 +691,13 @@ fun TerminalScreen(
             isAltActive = isAltActive,
             onToggleAlt = { isAltActive = !isAltActive },
             onKeySend = { unicodeKey ->
+                val shortcutChar = notificationConfig.commandMenuShortcutKey.uppercase().firstOrNull() ?: 'P'
+                if (isCtrlActive && unicodeKey.toChar().uppercaseChar() == shortcutChar) {
+                    isCtrlActive = false
+                    isAltActive = false
+                    showCommandMenuOverlay = true
+                    return@QuickKeysBar
+                }
                 sessionManager.sendKeyToActiveTab(
                     unicodeKey = unicodeKey,
                     alt = isAltActive,
@@ -556,6 +715,21 @@ fun TerminalScreen(
             onOpenCustomize = {
                 showCustomizeKeybarSheet = true
             }
+        )
+    }
+
+    // Ctrl+P Command Menu Overlay (Paste Mode + Voice Input + Snippets + Tmux Controls)
+    if (showCommandMenuOverlay) {
+        TerminalCommandMenuOverlay(
+            shortcutLabel = shortcutLabel,
+            bracketedPasteActive = activeTab?.buffer?.bracketedPasteMode == true,
+            onSendText = { text ->
+                sessionManager.sendTextToActiveTab(text)
+            },
+            onSendRawBytes = { bytes ->
+                sessionManager.sendBytesToActiveTab(bytes, normalizeNewlinesToCr = false)
+            },
+            onDismiss = { showCommandMenuOverlay = false }
         )
     }
 

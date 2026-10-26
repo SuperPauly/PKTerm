@@ -1,0 +1,470 @@
+type: logcat
+osVersion: google/husky/husky:17/CP3A.261005.005/2026102101:user/release-keys
+flags: dev options enabled
+package: com.aistudio.kittyssh.terminal:11, targetSdk 36
+buffers: main,system,crash,events,kernel
+level: l
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: FATAL EXCEPTION: main
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: Process: com.aistudio.kittyssh.terminal, PID: 19268
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: java.lang.IllegalStateException: 
+10-25 16:09:44.620 19268 19268 E AndroidRuntime:    FocusRequester is not initialized. Here are some possible fixes:
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 
+10-25 16:09:44.620 19268 19268 E AndroidRuntime:    1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+10-25 16:09:44.620 19268 19268 E AndroidRuntime:    2. Did you forget to add a Modifier.focusRequester() ?
+10-25 16:09:44.620 19268 19268 E AndroidRuntime:    3. Are you attempting to request focus during composition? Focus requests should be made in
+10-25 16:09:44.620 19268 19268 E AndroidRuntime:    response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at androidx.compose.ui.focus.FocusRequester.findFocusTargetNode$ui_release(FocusRequester.kt:254)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at androidx.compose.ui.focus.FocusRequester.focus$ui_release(FocusRequester.kt:67)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at androidx.compose.ui.focus.FocusRequester.requestFocus(FocusRequester.kt:63)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at com.example.ui.terminal.TerminalScreenKt$TerminalScreen$5$1.invokeSuspend(TerminalScreen.kt:192)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:33)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at androidx.compose.ui.platform.AndroidUiDispatcher.performTrampolineDispatch(AndroidUiDispatcher.android.kt:81)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at androidx.compose.ui.platform.AndroidUiDispatcher.access$performTrampolineDispatch(AndroidUiDispatcher.android.kt:41)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at androidx.compose.ui.platform.AndroidUiDispatcher$dispatchCallback$1.run(AndroidUiDispatcher.android.kt:57)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at android.os.Handler.handleCallback(Handler.java:1095)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at android.os.Handler.dispatchMessageImpl(Handler.java:135)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:125)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:296)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:397)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:9569)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:575)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:977)
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: 	Suppressed: kotlinx.coroutines.internal.DiagnosticCoroutineContextException: [androidx.compose.ui.platform.MotionDurationScaleImpl@55a0dcb, androidx.compose.runtime.BroadcastFrameClock@d8de9a8, StandaloneCoroutine{Cancelling}@28ddcc1, AndroidUiDispatcher@deffc66]
+--------- beginning of main
+10-25 16:14:23.465 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:23.467 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:23.468 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:23.468 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:23.469 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:23.469 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:23.470 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:24.216 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:14:24.218 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:24.219 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:24.220 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:24.221 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:24.222 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:24.223 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:24.224 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:24.225 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:24.226 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:28.253 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:14:28.254 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:28.256 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:28.257 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:28.258 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:28.258 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:28.261 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:28.263 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:28.265 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:28.266 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.221 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.222 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.224 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.225 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:30.225 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.227 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.229 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.230 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.438 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:14:30.440 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:30.441 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.443 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.443 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.445 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:30.446 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.447 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.448 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.449 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.886 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:14:30.888 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:30.889 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.890 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.891 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.892 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:30.894 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.896 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.897 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:30.901 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:31.338 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:31.340 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.182 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:14:36.184 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:36.185 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.187 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.188 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.189 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:36.190 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.191 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.192 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.369 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:36.372 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.373 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.374 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.375 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:36.375 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.376 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.377 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.377 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.841 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:36.844 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.845 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.848 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.854 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:36.856 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.857 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.859 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:36.860 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.038 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:37.040 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.042 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.046 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.049 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:37.051 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.052 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.053 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.055 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.239 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:37.241 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.243 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.244 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.244 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:37.245 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.245 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.246 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.247 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.412 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.413 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.414 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.415 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:37.417 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.417 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.418 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.419 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.568 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:14:37.569 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:37.570 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.571 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.573 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.574 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:37.575 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.577 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.579 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.581 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.781 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:14:37.782 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:37.784 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.784 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.785 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.786 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:37.787 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.787 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.788 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.788 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.935 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:14:37.936 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:37.937 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.937 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.938 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.938 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:37.939 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.940 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.940 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:37.941 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.100 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:14:38.102 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:38.103 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.104 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.105 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.106 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:38.106 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.107 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.108 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.109 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.251 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:14:38.252 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:38.254 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.255 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.256 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.258 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:38.259 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.260 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.272 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:38.274 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:45.885 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:45.887 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:45.888 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:45.889 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:45.890 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:45.891 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:45.893 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:45.899 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:45.900 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:46.373 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:14:46.375 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:14:46.376 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:46.376 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:46.377 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:46.378 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:14:46.378 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:46.379 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:46.380 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:14:46.380 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:03.489 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:15:03.491 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:15:03.492 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:03.493 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:03.494 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:03.495 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:15:03.497 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:03.497 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:03.498 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:03.498 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:18.093 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:18.095 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:18.096 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:18.097 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:15:18.097 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:18.098 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:18.099 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:18.099 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:26.038 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:26.040 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.326 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:15:43.328 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:15:43.329 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.330 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.331 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.333 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:15:43.334 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.335 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.336 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.338 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.534 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:15:43.545 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:15:43.546 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.547 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.548 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.549 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:15:43.550 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.551 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.552 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:15:43.553 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:09.832 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:09.834 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:09.836 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:09.837 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:09.838 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:09.840 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:09.841 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.662 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:16:10.663 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:16:10.664 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.666 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.668 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.669 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:10.670 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.671 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.674 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.901 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:16:10.905 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:16:10.906 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.907 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.908 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.909 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:10.910 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.911 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.912 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.984 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.986 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.988 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.989 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:10.990 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.992 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.995 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:10.996 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.294 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:16:11.295 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:16:11.296 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.298 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.299 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.300 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:11.301 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.303 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.304 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.305 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.443 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:16:11.444 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.445 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.445 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.446 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:11.446 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.448 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.449 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.450 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.650 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:16:11.652 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:16:11.653 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.654 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.655 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.656 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:11.657 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.661 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.662 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.665 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.667 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.940 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:16:11.944 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:16:11.945 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.945 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.946 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.947 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:11.948 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.949 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:11.950 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.199 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:16:12.201 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.201 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.202 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.202 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:12.203 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.203 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.204 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.322 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:16:12.324 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.324 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.325 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.326 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:12.326 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.327 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.328 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.602 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:16:12.604 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:16:12.607 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.608 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.610 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.612 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:12.613 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.614 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.615 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.616 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.799 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:16:12.800 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.801 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.802 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.803 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:12.804 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.805 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.806 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.806 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.982 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:16:12.984 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.985 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.986 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.987 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:12.988 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.990 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.991 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:12.992 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:13.149 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:16:13.151 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:16:13.151 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:13.152 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:13.152 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:13.153 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:16:13.153 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:13.154 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:13.155 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:16:13.156 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:28.519 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:28.521 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:28.522 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:17:28.523 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:28.599 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:28.621 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:28.626 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:40.639 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:40.641 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:40.641 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:17:40.641 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:40.642 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:40.642 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:40.642 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:41.197 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:17:41.203 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:41.205 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:41.235 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:41.240 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:17:41.243 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:41.245 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:41.247 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:17:41.248 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:20:26.646 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:20:26.648 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:20:26.649 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:20:26.650 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:20:26.651 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:20:26.652 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:20:26.654 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:20:26.655 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:20:26.656 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:20:26.657 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:35.408 30256 30256 W InputEventReceiver: Failed to send outbound event on channel '3b2b226 Pop-up window'.  status=DEAD_OBJECT(-32)
+10-25 16:21:35.408 30256 30256 W InputEventReceiver: channel '3b2b226 Pop-up window' ~ Could not send 0 outbound event(s), status:DEAD_OBJECT
+10-25 16:21:49.469 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.471 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.472 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.473 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:21:49.473 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.474 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.474 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.475 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.653 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.654 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.655 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.656 30256 30256 W RemoteInputConnectionImpl: getTextAfterCursor on inactive InputConnection
+10-25 16:21:49.657 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.658 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.658 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:49.659 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:54.770 30256 30256 W ImeBackCallbackProxy: Ime callback not found. Ignoring unregisterReceivedCallback. callbackId: 28338087 remaining callbacks: 0
+10-25 16:21:54.792 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:54.793 30256 30256 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
+10-25 16:21:54.793 30256 30256 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
+10-25 16:21:54.794 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+10-25 16:21:54.796 30256 30256 W RemoteInputConnectionImpl: getSelectedText on inactive InputConnection
+10-25 16:21:54.799 30256 30256 W RemoteInputConnectionImpl: requestCursorUpdates on inactive InputConnection
+10-25 16:21:54.804 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
+--------- switch to crash
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: FATAL EXCEPTION: main
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: Process: com.aistudio.kittyssh.terminal, PID: 30256
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: java.lang.IllegalStateException: 
+10-25 16:22:32.537 30256 30256 E AndroidRuntime:    FocusRequester is not initialized. Here are some possible fixes:
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 
+10-25 16:22:32.537 30256 30256 E AndroidRuntime:    1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+10-25 16:22:32.537 30256 30256 E AndroidRuntime:    2. Did you forget to add a Modifier.focusRequester() ?
+10-25 16:22:32.537 30256 30256 E AndroidRuntime:    3. Are you attempting to request focus during composition? Focus requests should be made in
+10-25 16:22:32.537 30256 30256 E AndroidRuntime:    response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at androidx.compose.ui.focus.FocusRequester.findFocusTargetNode$ui_release(FocusRequester.kt:254)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at androidx.compose.ui.focus.FocusRequester.focus$ui_release(FocusRequester.kt:67)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at androidx.compose.ui.focus.FocusRequester.requestFocus(FocusRequester.kt:63)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at com.example.ui.terminal.TerminalScreenKt$TerminalScreen$5$1.invokeSuspend(TerminalScreen.kt:192)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:33)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at androidx.compose.ui.platform.AndroidUiDispatcher.performTrampolineDispatch(AndroidUiDispatcher.android.kt:81)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at androidx.compose.ui.platform.AndroidUiDispatcher.access$performTrampolineDispatch(AndroidUiDispatcher.android.kt:41)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at androidx.compose.ui.platform.AndroidUiDispatcher$dispatchCallback$1.run(AndroidUiDispatcher.android.kt:57)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at android.os.Handler.handleCallback(Handler.java:1095)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at android.os.Handler.dispatchMessageImpl(Handler.java:135)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:125)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:296)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:397)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:9569)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:575)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:977)
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: 	Suppressed: kotlinx.coroutines.internal.DiagnosticCoroutineContextException: [androidx.compose.ui.platform.MotionDurationScaleImpl@c76417e, androidx.compose.runtime.BroadcastFrameClock@bc276df, StandaloneCoroutine{Cancelling}@17ebf2c, AndroidUiDispatcher@93efdf5]

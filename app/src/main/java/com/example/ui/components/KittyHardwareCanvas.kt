@@ -31,6 +31,30 @@ import com.example.kitty.TerminalBuffer
 import com.example.theme.RainglowTheme
 import kotlinx.coroutines.delay
 
+/**
+ * Computes the updated terminal font size (in sp) for a pinch gesture where:
+ * - Pinching inwards (`zoomFactor < 1f`) INCREASES the font size.
+ * - Pinching outwards (`zoomFactor > 1f`) DECREASES the font size.
+ */
+fun computePinchZoomFontSize(currentFontSizeSp: Float, zoomFactor: Float): Float {
+    val safeZoom = zoomFactor.coerceIn(0.5f, 2.0f)
+    return (currentFontSizeSp / safeZoom).coerceIn(8.5f, 26f)
+}
+
+/**
+ * Computes the number of terminal rows scrolled for a vertical pan delta,
+ * respecting the user's [invertScrollDirection] setting.
+ */
+fun computeTouchScrollRowDelta(
+    panY: Float,
+    cellHeight: Float,
+    invertScrollDirection: Boolean
+): Int {
+    val safeCellHeight = cellHeight.coerceAtLeast(1f)
+    val multiplier = if (invertScrollDirection) 1f else -1f
+    return ((panY * multiplier) / safeCellHeight).toInt()
+}
+
 @Composable
 fun KittyHardwareCanvas(
     buffer: TerminalBuffer,
@@ -38,13 +62,16 @@ fun KittyHardwareCanvas(
     fontSizeSp: Float = 12.5f,
     typeface: Typeface = Typeface.MONOSPACE,
     lineSpacingMultiplier: Float = 1.0f,
+    invertScrollDirection: Boolean = false,
     onFontSizeChanged: ((Float) -> Unit)? = null,
     onPtyResize: ((cols: Int, rows: Int, widthPx: Int, heightPx: Int) -> Unit)? = null,
+    onAlternateScreenScroll: ((linesDelta: Int, col: Int, row: Int) -> Unit)? = null,
     onTap: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
     var currentFontSize by remember(fontSizeSp) { mutableFloatStateOf(fontSizeSp) }
+    var scrollRemainderPx by remember { mutableFloatStateOf(0f) }
 
     // Subscribe to buffer version changes (read inside DrawScope so only the Canvas draw phase invalidates)
     val bufferVersionState = buffer.versionFlow.collectAsState()
@@ -88,21 +115,32 @@ fun KittyHardwareCanvas(
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    // Pinch-to-zoom font scaling
-                    if (zoom !in 0.98f..1.02f) {
-                        val newSize = (currentFontSize * zoom).coerceIn(8.5f, 24f)
-                        currentFontSize = newSize
-                        onFontSizeChanged?.invoke(newSize)
-                    }
-                    // Vertical drag for scrollback history
-                    if ( kotlin.math.abs(pan.y) > 4f) {
-                        val rowsScrolled = (-pan.y / cellHeight).toInt()
+            .pointerInput(invertScrollDirection, cellHeight, cellWidth) {
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    // Pinch-to-zoom font scaling:
+                    // Inwards pinch (zoom < 1f) increases font size; outwards pinch (zoom > 1f) decreases font size.
+                    if (zoom !in 0.985f..1.015f) {
+                        val newSize = computePinchZoomFontSize(currentFontSize, zoom)
+                        if (kotlin.math.abs(newSize - currentFontSize) >= 0.05f) {
+                            currentFontSize = newSize
+                            onFontSizeChanged?.invoke(newSize)
+                        }
+                    } else if (kotlin.math.abs(pan.y) > 2f) {
+                        // Accumulate sub-row pan pixels for smooth scrolling in both normal & alternate buffers
+                        val multiplier = if (invertScrollDirection) 1f else -1f
+                        scrollRemainderPx += pan.y * multiplier
+                        val rowsScrolled = (scrollRemainderPx / cellHeight).toInt()
                         if (rowsScrolled != 0) {
-                            val maxOffset = buffer.getScrollbackLinesCount()
-                            buffer.scrollOffset = (buffer.scrollOffset + rowsScrolled).coerceIn(0, maxOffset)
-                            buffer.markAllDirty()
+                            scrollRemainderPx -= rowsScrolled * cellHeight
+                            if (buffer.isAlternateBuffer && onAlternateScreenScroll != null) {
+                                val touchCol = ((centroid.x / cellWidth).toInt() + 1).coerceIn(1, buffer.cols.coerceAtLeast(1))
+                                val touchRow = ((centroid.y / cellHeight).toInt() + 1).coerceIn(1, buffer.rows.coerceAtLeast(1))
+                                onAlternateScreenScroll.invoke(rowsScrolled, touchCol, touchRow)
+                            } else {
+                                val maxOffset = buffer.getScrollbackLinesCount()
+                                buffer.scrollOffset = (buffer.scrollOffset + rowsScrolled).coerceIn(0, maxOffset)
+                                buffer.markAllDirty()
+                            }
                         }
                     }
                 }
@@ -293,6 +331,22 @@ fun KittyHardwareCanvas(
                     } else {
                         if ((flags and TerminalBuffer.STYLE_HAS_FG) != 0) rowFg[c] else defaultFgArgb
                     }
+
+                    if (NerdFontGlyphRenderer.isNerdFontGlyph(ch)) {
+                        flushTextRun()
+                        chars[c] = ' '
+                        NerdFontGlyphRenderer.drawGlyph(
+                            canvas = nativeCanvas,
+                            ch = ch,
+                            xLeft = c * cellWidth,
+                            yTop = yTop,
+                            cellWidth = cellWidth,
+                            cellHeight = cellHeight,
+                            fgArgb = cellFg
+                        )
+                        continue
+                    }
+
                     val cellStyle = flags and textStyleMask
 
                     if (runStart == -1) {

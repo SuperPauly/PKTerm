@@ -450,9 +450,7 @@ fun EditSessionDialog(
                 // Test Connection Handshake Action
                 OutlinedButton(
                     onClick = {
-                        if (host.isNotBlank()) {
-                            onTestConnection(host.trim(), port)
-                        }
+                        onTestConnection(host.trim(), port)
                     },
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
@@ -462,7 +460,7 @@ fun EditSessionDialog(
                     if (isTestingConnection) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Testing TCP Handshake...", fontSize = 12.sp)
+                        Text("Testing TCP & SSH Handshake...", fontSize = 12.sp)
                     } else {
                         Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -471,17 +469,31 @@ fun EditSessionDialog(
                 }
 
                 testMessage?.let { msg ->
+                    val isOk = msg.startsWith("✓")
+                    val isPending = msg.startsWith("⏳")
+                    val bgColor = when {
+                        isOk -> Color(0xFF10B981).copy(alpha = 0.15f)
+                        isPending -> MaterialTheme.colorScheme.secondaryContainer
+                        else -> MaterialTheme.colorScheme.errorContainer
+                    }
+                    val fgColor = when {
+                        isOk -> Color(0xFF10B981)
+                        isPending -> MaterialTheme.colorScheme.onSecondaryContainer
+                        else -> MaterialTheme.colorScheme.onErrorContainer
+                    }
                     Surface(
-                        color = if (msg.startsWith("✓")) Color(0xFF10B981).copy(alpha = 0.15f) else MaterialTheme.colorScheme.errorContainer,
+                        color = bgColor,
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("test_session_connection_result")
                     ) {
                         Text(
                             text = msg,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (msg.startsWith("✓")) Color(0xFF10B981) else MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            color = fgColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                         )
                     }
                 }

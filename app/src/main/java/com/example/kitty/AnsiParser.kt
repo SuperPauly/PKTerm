@@ -8,10 +8,11 @@ import java.nio.charset.CodingErrorAction
 
 class AnsiParser(
     private val buffer: TerminalBuffer,
-    var theme: RainglowTheme,
+    var theme: RainglowTheme = com.example.theme.RainglowThemes.Aztec,
     private val onTitleChanged: ((String) -> Unit)? = null,
     private val onCwdChanged: ((String) -> Unit)? = null,
     private val onBell: (() -> Unit)? = null,
+    private val onOscNotification: ((oscCode: Int, title: String, message: String, uri: String?, clipboardText: String?) -> Unit)? = null,
     private val onResponseNeeded: ((ByteArray) -> Unit)? = null
 ) {
     private enum class State {
@@ -20,6 +21,7 @@ class AnsiParser(
         ESC_CHARSET,
         CSI,
         OSC,
+        DCS,
         KITTY_GRAPHICS,
         STRING_TERMINATOR
     }
@@ -27,6 +29,7 @@ class AnsiParser(
     private var state = State.NORMAL
     private val paramBuffer = StringBuilder(64)
     private val oscBuffer = StringBuilder(256)
+    private val dcsBuffer = StringBuilder(256)
     private val kittyBuffer = StringBuilder(1024)
 
     // Pre-allocated integer parameter array for zero-allocation CSI/SGR parsing
@@ -178,6 +181,7 @@ class AnsiParser(
             }
             State.CSI -> handleCsi(c)
             State.OSC -> handleOsc(c)
+            State.DCS -> handleDcs(c)
             State.KITTY_GRAPHICS -> handleKittyGraphics(c)
             State.STRING_TERMINATOR -> {
                 state = State.NORMAL
@@ -214,6 +218,10 @@ class AnsiParser(
                 oscBuffer.setLength(0)
                 state = State.OSC
             }
+            'P' -> {
+                dcsBuffer.setLength(0)
+                state = State.DCS
+            }
             '_' -> {
                 kittyBuffer.setLength(0)
                 state = State.KITTY_GRAPHICS
@@ -244,6 +252,10 @@ class AnsiParser(
             }
             'c' -> {
                 resetSgr()
+                buffer.applicationCursorKeysMode = false
+                buffer.bracketedPasteMode = false
+                buffer.mouseTrackingMode = 0
+                buffer.sgrMouseMode = false
                 buffer.eraseScreen(2)
                 buffer.cursorRow = 0
                 buffer.cursorCol = 0
@@ -450,8 +462,16 @@ class AnsiParser(
                     parseCsiParams(startIdx, effectiveEnd)
                     for (i in 0 until csiParamCount) {
                         when (csiParams[i]) {
+                            1 -> buffer.applicationCursorKeysMode = true
                             25 -> buffer.isCursorVisible = true
-                            47, 1047, 1049 -> buffer.setAlternateBuffer(true)
+                            47, 1047 -> buffer.setAlternateBuffer(true)
+                            1049 -> {
+                                buffer.saveCursor()
+                                buffer.setAlternateBuffer(true)
+                            }
+                            1000, 1002, 1003 -> buffer.mouseTrackingMode = csiParams[i]
+                            1006 -> buffer.sgrMouseMode = true
+                            2004 -> buffer.bracketedPasteMode = true
                         }
                     }
                 }
@@ -461,8 +481,16 @@ class AnsiParser(
                     parseCsiParams(startIdx, effectiveEnd)
                     for (i in 0 until csiParamCount) {
                         when (csiParams[i]) {
+                            1 -> buffer.applicationCursorKeysMode = false
                             25 -> buffer.isCursorVisible = false
-                            47, 1047, 1049 -> buffer.setAlternateBuffer(false)
+                            47, 1047 -> buffer.setAlternateBuffer(false)
+                            1049 -> {
+                                buffer.setAlternateBuffer(false)
+                                buffer.restoreCursor()
+                            }
+                            1000, 1002, 1003 -> buffer.mouseTrackingMode = 0
+                            1006 -> buffer.sgrMouseMode = false
+                            2004 -> buffer.bracketedPasteMode = false
                         }
                     }
                 }
@@ -481,18 +509,30 @@ class AnsiParser(
                 }
             }
             'c' -> {
-                if (firstChar == '>' || firstChar == '\u0000' || !isPrivate) {
-                    onResponseNeeded?.invoke("\u001b[?62;c".toByteArray(Charsets.UTF_8))
+                when {
+                    firstChar == '>' -> {
+                        // Secondary Device Attributes (DA2) queried by tmux on startup (kitty issue #1241)
+                        onResponseNeeded?.invoke("\u001b[>1;4000;29c".toByteArray(Charsets.UTF_8))
+                    }
+                    firstChar == '\u0000' || !isPrivate -> {
+                        // Primary Device Attributes (DA1)
+                        onResponseNeeded?.invoke("\u001b[?62;4c".toByteArray(Charsets.UTF_8))
+                    }
                 }
             }
             'q' -> {
-                parseCsiParams(startIdx, effectiveEnd)
-                val style = if (csiParamCount > 0) csiParams[0] else 2
-                buffer.cursorStyle = when (style) {
-                    0, 1, 2 -> CursorStyle.BLOCK
-                    3, 4 -> CursorStyle.UNDERLINE
-                    5, 6 -> CursorStyle.BAR
-                    else -> CursorStyle.BLOCK
+                if (firstChar == '>') {
+                    // XTVERSION query (`CSI > q` / `CSI > 0 q`) used by tmux & neovim to detect kitty
+                    onResponseNeeded?.invoke("\u001bP>|kitty(0.49.2)\u001b\\".toByteArray(Charsets.UTF_8))
+                } else {
+                    parseCsiParams(startIdx, effectiveEnd)
+                    val style = if (csiParamCount > 0) csiParams[0] else 2
+                    buffer.cursorStyle = when (style) {
+                        0, 1, 2 -> CursorStyle.BLOCK
+                        3, 4 -> CursorStyle.UNDERLINE
+                        5, 6 -> CursorStyle.BAR
+                        else -> CursorStyle.BLOCK
+                    }
                 }
             }
         }
@@ -625,8 +665,33 @@ class AnsiParser(
             executeOsc(oscBuffer.toString())
             oscBuffer.setLength(0)
             state = if (c == '\u001b') State.STRING_TERMINATOR else State.NORMAL
-        } else if (oscBuffer.length < 4096) {
+        } else if (oscBuffer.length < 8192) {
             oscBuffer.append(c)
+        }
+    }
+
+    private fun handleDcs(c: Char) {
+        if (c == '\u0007' || c == '\u001b') {
+            executeDcs(dcsBuffer.toString())
+            dcsBuffer.setLength(0)
+            state = if (c == '\u001b') State.STRING_TERMINATOR else State.NORMAL
+        } else if (dcsBuffer.length < 4096) {
+            dcsBuffer.append(c)
+        }
+    }
+
+    private fun executeDcs(data: String) {
+        // Handle XTGETTCAP (`ESC P + q <hex> ESC \`) queried by tmux (see kitty issue #1241)
+        if (data.startsWith("+q")) {
+            val hexQuery = data.substring(2)
+            val reply = if (hexQuery.equals("544e", ignoreCase = true)) {
+                // 544e = "TN" (Terminal Name) -> "xterm-kitty" (787465726d2d6b69747479)
+                "\u001bP1+r$hexQuery=787465726d2d6b69747479\u001b\\"
+            } else {
+                // Reply with valid negative response `ESC P 0 + r ESC \` so tmux never stalls waiting
+                "\u001bP0+r$hexQuery\u001b\\"
+            }
+            onResponseNeeded?.invoke(reply.toByteArray(Charsets.UTF_8))
         }
     }
 
@@ -645,6 +710,106 @@ class AnsiParser(
                     if (slashIdx != -1) afterScheme.substring(slashIdx) else "/"
                 } else payload
                 onCwdChanged?.invoke(cleanPath)
+            }
+            8 -> {
+                // OSC 8: ESC ] 8 ; params ; uri ST (Hyperlink)
+                val secondSemi = payload.indexOf(';')
+                if (secondSemi != -1) {
+                    val uri = payload.substring(secondSemi + 1).trim()
+                    if (uri.isNotEmpty() && (uri.startsWith("http://") || uri.startsWith("https://"))) {
+                        onOscNotification?.invoke(
+                            8,
+                            "Terminal Hyperlink (OSC 8)",
+                            uri,
+                            uri,
+                            null
+                        )
+                    }
+                }
+            }
+            9 -> {
+                // OSC 9: ESC ] 9 ; <message> ST (iTerm2 / ConEmu notification)
+                val msg = payload.trim()
+                if (msg.isNotEmpty()) {
+                    onOscNotification?.invoke(
+                        9,
+                        "Terminal Alert (OSC 9)",
+                        msg,
+                        null,
+                        null
+                    )
+                }
+            }
+            52 -> {
+                // OSC 52: ESC ] 52 ; c ; <base64> ST (Clipboard copy + notification)
+                val secondSemi = payload.indexOf(';')
+                val b64 = if (secondSemi != -1) payload.substring(secondSemi + 1).trim() else payload.trim()
+                if (b64.isNotEmpty() && b64 != "?") {
+                    val decoded = try {
+                        String(java.util.Base64.getDecoder().decode(b64), Charsets.UTF_8)
+                    } catch (_: Exception) {
+                        b64
+                    }
+                    if (decoded.isNotEmpty()) {
+                        onOscNotification?.invoke(
+                            52,
+                            "Clipboard Updated (OSC 52)",
+                            decoded.take(240),
+                            null,
+                            decoded
+                        )
+                    }
+                }
+            }
+            99 -> {
+                // OSC 99: ESC ] 99 ; <metadata> ; <payload> ST (Kitty Notification Protocol)
+                val secondSemi = payload.indexOf(';')
+                val metaPart = if (secondSemi != -1) payload.substring(0, secondSemi) else ""
+                val rawBody = if (secondSemi != -1) payload.substring(secondSemi + 1) else payload
+                val isBase64 = metaPart.split(':').any { it == "e=1" }
+                val decodedBody = if (isBase64) {
+                    try {
+                        String(java.util.Base64.getDecoder().decode(rawBody), Charsets.UTF_8)
+                    } catch (_: Exception) {
+                        rawBody
+                    }
+                } else {
+                    rawBody
+                }
+                if (decodedBody.isNotBlank()) {
+                    onOscNotification?.invoke(
+                        99,
+                        "Kitty Notification (OSC 99)",
+                        decodedBody.trim(),
+                        null,
+                        null
+                    )
+                }
+            }
+            777 -> {
+                // OSC 777: ESC ] 777 ; notify ; <title> ; <body> ST (rxvt / urxvt / foot / VTE notification)
+                val parts = payload.split(';', limit = 3)
+                if (parts.isNotEmpty() && parts[0].equals("notify", ignoreCase = true)) {
+                    val title = parts.getOrNull(1)?.trim()?.ifEmpty { "Terminal Alert (OSC 777)" } ?: "Terminal Alert (OSC 777)"
+                    val body = parts.getOrNull(2)?.trim() ?: parts.getOrNull(1)?.trim() ?: ""
+                    if (body.isNotEmpty()) {
+                        onOscNotification?.invoke(
+                            777,
+                            title,
+                            body,
+                            null,
+                            null
+                        )
+                    }
+                } else if (payload.isNotBlank()) {
+                    onOscNotification?.invoke(
+                        777,
+                        "Terminal Alert (OSC 777)",
+                        payload.trim(),
+                        null,
+                        null
+                    )
+                }
             }
         }
     }

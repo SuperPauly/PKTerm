@@ -1,9 +1,15 @@
 package com.example.ui.settings
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,15 +23,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,17 +46,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import com.example.ui.terminal.TerminalFontManager
-import com.example.ui.terminal.TerminalFontSelectionSheet
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,9 +61,14 @@ import androidx.compose.ui.unit.sp
 import com.example.kitty.CursorStyle
 import com.example.kitty.KittyProtocol
 import com.example.theme.RainglowTheme
-import com.example.theme.RainglowThemes
 import com.example.ui.components.ThemeSelectorSheet
+import com.example.ui.terminal.TerminalFontManager
+import com.example.ui.terminal.TerminalFontSelectionSheet
+import com.example.ui.terminal.TerminalNotificationManager
+import com.example.ui.terminal.TerminalOscNotification
+import com.example.ui.terminal.TerminalSoundPlayer
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     currentTheme: RainglowTheme,
@@ -67,16 +78,20 @@ fun SettingsScreen(
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         TerminalFontManager.init(context)
+        TerminalNotificationManager.init(context)
     }
     val typographyConfig by TerminalFontManager.configFlow.collectAsState()
     val availableFonts by TerminalFontManager.availableFontsFlow.collectAsState()
+    val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
     val activeFont = availableFonts.find { it.id == typographyConfig.fontId }
 
     var showThemeSheet by remember { mutableStateOf(false) }
     var showFontSheet by remember { mutableStateOf(false) }
     var selectedCursorStyle by remember { mutableStateOf(CursorStyle.BLOCK) }
-    var terminalType by remember { mutableStateOf("xterm-kitty") }
-    var vibrateOnBell by remember { mutableStateOf(true) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Permission result handled by OS */ }
 
     Column(
         modifier = modifier
@@ -86,12 +101,435 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = "Terminal Settings",
+            text = "Terminal Settings & Options",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
 
-        // Rainglow Theme Card
+        // 1. Touch Gestures & Scroll Direction Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Screen Scrolling Gesture Direction",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = if (typographyConfig.invertScrollDirection) {
+                                "Active: Inverse (Natural scrolling)"
+                            } else {
+                                "Active: Non-Inverse (Standard terminal scrolling)"
+                            },
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Switch(
+                        checked = typographyConfig.invertScrollDirection,
+                        onCheckedChange = { invert ->
+                            TerminalFontManager.updateConfig(context, invertScrollDirection = invert)
+                        },
+                        modifier = Modifier.testTag("toggle_invert_scroll_switch")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !typographyConfig.invertScrollDirection,
+                        onClick = { TerminalFontManager.updateConfig(context, invertScrollDirection = false) },
+                        label = { Text("Non-Inverse (Standard)") },
+                        modifier = Modifier.testTag("scroll_non_inverse_chip")
+                    )
+                    FilterChip(
+                        selected = typographyConfig.invertScrollDirection,
+                        onClick = { TerminalFontManager.updateConfig(context, invertScrollDirection = true) },
+                        label = { Text("Inverse (Natural)") },
+                        modifier = Modifier.testTag("scroll_inverse_chip")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "• Pinching inwards increases terminal font size; pinching outwards decreases font size.\n• Medium hold + swipe left switches to the left terminal tab (or Main Menu if none).\n• Medium hold + swipe right switches to the right terminal tab (or Settings if none).",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 16.sp
+                )
+            }
+        }
+
+        // 2. Font Size, Pinch-to-Zoom & Nerd Font Typography Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Nerd Font & Terminal Typography",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = "Active: ${activeFont?.name ?: "JetBrains Mono Nerd Font"}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    OutlinedButton(onClick = { showFontSheet = true }) {
+                        Icon(Icons.Default.FormatSize, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Fonts & Spacing")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Font Size (or Pinch In/Out in Terminal)",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "${String.format("%.1f", typographyConfig.fontSizeSp)} sp",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Slider(
+                    value = typographyConfig.fontSizeSp,
+                    onValueChange = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
+                    valueRange = 8.5f..26f,
+                    steps = 34,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_font_size_slider")
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Line Spacing / Height",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "${String.format("%.2f", typographyConfig.lineSpacingMultiplier)}x",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val presets = listOf(
+                        "1.0x" to 1.0f,
+                        "1.15x" to 1.15f,
+                        "1.30x" to 1.30f,
+                        "1.45x" to 1.45f
+                    )
+                    for ((label, mult) in presets) {
+                        val isSelected = kotlin.math.abs(typographyConfig.lineSpacingMultiplier - mult) < 0.04f
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { TerminalFontManager.updateConfig(context, lineSpacingMultiplier = mult) },
+                            label = { Text(label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Terminal Notifications Card (OSC 9, 99, 8, 777, 52: Pop-up, Vibrate, Sound)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Terminal Notifications (OSC 9, 99, 8, 777, 52)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = "Enable Pop-up, Vibrate, Sound, or any mixture of all three",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Pop-up Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Pop-up Notification (Heads-Up & In-App Banner)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                        Text("Displays message banner when remote session emits an alert", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = notificationConfig.popupEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                            }
+                            TerminalNotificationManager.updateConfig(context, popupEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("notif_popup_switch")
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                // Vibrate Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Vibrate on Notification", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                        Text("Triggers dual-pulse haptic vibration pattern", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = notificationConfig.vibrateEnabled,
+                        onCheckedChange = { enabled ->
+                            TerminalNotificationManager.updateConfig(context, vibrateEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("notif_vibrate_switch")
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                // Sound Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Play Notification Sound (Noise)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                        Text("Plays two-tone alert chime through Android device speakers", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = notificationConfig.soundEnabled,
+                        onCheckedChange = { enabled ->
+                            TerminalNotificationManager.updateConfig(context, soundEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("notif_sound_switch")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                        }
+                        TerminalNotificationManager.dispatchNotification(
+                            context = context,
+                            event = TerminalOscNotification(
+                                oscCode = 9,
+                                title = "KittySSH Test Alert",
+                                message = "Pop-up=${notificationConfig.popupEnabled}, Vibrate=${notificationConfig.vibrateEnabled}, Sound=${notificationConfig.soundEnabled}"
+                            )
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("test_osc_notification_button")
+                ) {
+                    Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Trigger Test Notification Now")
+                }
+            }
+        }
+
+        // 4. Device Speaker Audio & Terminal Bell Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Device Speaker Audio & Terminal Bell (\\a)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = "Play terminal Bell and session audio out of Android speakers",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = notificationConfig.speakerBellEnabled,
+                        onCheckedChange = { enabled ->
+                            TerminalNotificationManager.updateConfig(context, speakerBellEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("speaker_bell_switch")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Also Vibrate on Terminal Bell",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Switch(
+                        checked = notificationConfig.vibrateOnBell,
+                        onCheckedChange = { enabled ->
+                            TerminalNotificationManager.updateConfig(context, vibrateOnBell = enabled)
+                        }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        TerminalSoundPlayer.playBellToneAsync(frequencyHz = notificationConfig.bellFrequencyHz)
+                        if (notificationConfig.vibrateOnBell) {
+                            TerminalSoundPlayer.triggerVibration(context, durationMs = 55L)
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("test_speaker_bell_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Play Test Terminal Bell Out of Speakers")
+                }
+            }
+        }
+
+        // 5. Command Menu Overlay Shortcut Card (Default Ctrl+P)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Command Menu Overlay Shortcut",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+                Text(
+                    text = "Opens Paste Mode, Voice Input, Snippets & Tmux Session Controls (Default: Ctrl+P)",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Require Ctrl Modifier", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Switch(
+                        checked = notificationConfig.commandMenuRequiresCtrl,
+                        onCheckedChange = { reqCtrl ->
+                            TerminalNotificationManager.updateConfig(context, commandMenuRequiresCtrl = reqCtrl)
+                        }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf("P", "K", "O", "B").forEach { keyOption ->
+                        val prefix = if (notificationConfig.commandMenuRequiresCtrl) "Ctrl+" else ""
+                        FilterChip(
+                            selected = notificationConfig.commandMenuShortcutKey.equals(keyOption, ignoreCase = true),
+                            onClick = {
+                                TerminalNotificationManager.updateConfig(context, commandMenuShortcutKey = keyOption)
+                            },
+                            label = { Text("$prefix$keyOption") }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 6. Rainglow Theme Card
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             shape = RoundedCornerShape(12.dp),
@@ -133,7 +571,7 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = "kitty@android:~$ neofetch",
+                            text = "kitty@android:~$ tmux new -A -s main",
                             color = currentTheme.foreground,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp
@@ -162,112 +600,7 @@ fun SettingsScreen(
             }
         }
 
-        // Font Size & Typography Card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Terminal Typography",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                        Text(
-                            text = "Font: ${activeFont?.name ?: "JetBrains Mono"}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-
-                    OutlinedButton(onClick = { showFontSheet = true }) {
-                        Icon(Icons.Default.FormatSize, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Fonts & Spacing")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Font Size",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "${String.format("%.1f", typographyConfig.fontSizeSp)} sp",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                Slider(
-                    value = typographyConfig.fontSizeSp,
-                    onValueChange = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
-                    valueRange = 9f..24f,
-                    steps = 30,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Line Spacing / Height",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "${String.format("%.2f", typographyConfig.lineSpacingMultiplier)}x",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val presets = listOf(
-                        "1.0x" to 1.0f,
-                        "1.15x" to 1.15f,
-                        "1.30x" to 1.30f,
-                        "1.45x" to 1.45f
-                    )
-                    for ((label, mult) in presets) {
-                        val isSelected = Math.abs(typographyConfig.lineSpacingMultiplier - mult) < 0.04f
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { TerminalFontManager.updateConfig(context, lineSpacingMultiplier = mult) },
-                            label = { Text(label, fontSize = 11.sp) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Cursor Style Card
+        // 7. Cursor Style Card
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             shape = RoundedCornerShape(12.dp),
@@ -300,7 +633,7 @@ fun SettingsScreen(
             }
         }
 
-        // Kitty Terminal Protocol Card
+        // 8. Kitty Terminal Protocol Card
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             shape = RoundedCornerShape(12.dp),
@@ -314,12 +647,12 @@ fun SettingsScreen(
                 ) {
                     Column {
                         Text(
-                            text = "Kitty Terminal Protocol",
+                            text = "Kitty Terminal Protocol & Terminfo",
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
                         Text(
-                            text = "Version ${KittyProtocol.PROTOCOL_VERSION} Active",
+                            text = "Version ${KittyProtocol.PROTOCOL_VERSION} • Auto-Terminfo Enabled",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -335,61 +668,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Features progressive keyboard enhancement (CSI u), direct frame buffer acceleration, TrueColor 24-bit, and undercurls.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 16.sp
-                )
-            }
-        }
-
-        // Bell Notification Card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Vibrate on Terminal Bell",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                    Text(
-                        text = "Haptic feedback on bell character (\u0007)",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = vibrateOnBell,
-                    onCheckedChange = { vibrateOnBell = it }
-                )
-            }
-        }
-
-        // About Card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "About KittySSH",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "KittySSH is a native Android SSH & SFTP client featuring the Kitty Terminal Protocol v0.49.2, hardware-accelerated GPU rendering, Rainglow themes (rainglow.io), multitab sessions, hardware TEE key encryption, and the Fed / Xed remote code editor.",
+                    text = "Features progressive keyboard enhancement (CSI u), XTGETTCAP DCS terminfo responder for tmux, automatic ~/.terminfo provisioning on connect, Nerd Font PUA vector rendering, and background WakeLock/WifiLock session persistence.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp

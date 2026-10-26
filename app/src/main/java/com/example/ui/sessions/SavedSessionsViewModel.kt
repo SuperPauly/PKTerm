@@ -60,13 +60,27 @@ class SavedSessionsViewModel(
         Triple(query, groupFilter, favOnly)
     }
 
-    val uiState: StateFlow<SavedSessionsUiState> = combine(
-        dbDataFlow,
-        filterFlow,
+    private val dialogStateFlow = combine(
         _showEditDialog,
         _editingSession,
         _sessionToDelete
-    ) { (sessions, keys, groups), (query, groupFilter, favOnly), showEdit, editing, toDelete ->
+    ) { showEdit, editing, toDelete ->
+        Triple(showEdit, editing, toDelete)
+    }
+
+    private val testConnectionStateFlow = combine(
+        _isTestingConnection,
+        _testConnectionMessage
+    ) { isTesting, message ->
+        Pair(isTesting, message)
+    }
+
+    val uiState: StateFlow<SavedSessionsUiState> = combine(
+        dbDataFlow,
+        filterFlow,
+        dialogStateFlow,
+        testConnectionStateFlow
+    ) { (sessions, keys, groups), (query, groupFilter, favOnly), (showEdit, editing, toDelete), (isTesting, testMsg) ->
         val filtered = sessions.filter { session ->
             val matchesQuery = query.isBlank() ||
                 session.name.contains(query, ignoreCase = true) ||
@@ -91,8 +105,8 @@ class SavedSessionsViewModel(
             showEditDialog = showEdit,
             editingSession = editing,
             sessionToDelete = toDelete,
-            isTestingConnection = _isTestingConnection.value,
-            testConnectionMessage = _testConnectionMessage.value
+            isTestingConnection = isTesting,
+            testConnectionMessage = testMsg
         )
     }.stateIn(
         scope = viewModelScope,
@@ -178,18 +192,21 @@ class SavedSessionsViewModel(
     }
 
     fun testConnection(host: String, port: Int) {
+        val cleanHost = host.trim()
+        if (cleanHost.isEmpty()) {
+            _testConnectionMessage.value = "✗ Please enter a valid hostname or IP address first."
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             _isTestingConnection.value = true
-            _testConnectionMessage.value = "Testing TCP handshake to $host:$port..."
+            _testConnectionMessage.value = "⏳ Testing TCP & SSH handshake to $cleanHost:$port..."
             try {
-                val start = System.currentTimeMillis()
-                Socket().use { socket ->
-                    socket.connect(InetSocketAddress(host, port), 2500)
+                val result = com.example.data.ssh.SshService.testServerReachability(cleanHost, port)
+                _testConnectionMessage.value = result.getOrElse { err ->
+                    err.message ?: "✗ Could not reach $cleanHost:$port"
                 }
-                val latency = System.currentTimeMillis() - start
-                _testConnectionMessage.value = "✓ Reachable! SSH port $port open (${latency}ms)"
             } catch (e: Exception) {
-                _testConnectionMessage.value = "✗ Could not reach $host:$port (${e.message ?: "Timeout/Unreachable"})"
+                _testConnectionMessage.value = "✗ Could not reach $cleanHost:$port (${e.message ?: "Timeout/Unreachable"})"
             } finally {
                 _isTestingConnection.value = false
             }

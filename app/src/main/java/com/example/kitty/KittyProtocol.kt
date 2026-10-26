@@ -248,6 +248,7 @@ object KittyProtocol {
         private val flagStack = Stack<Int>()
         var currentFlags: Int = 0
             private set
+        var applicationCursorKeys: Boolean = false
 
         init {
             flagStack.push(0)
@@ -287,6 +288,7 @@ object KittyProtocol {
             flagStack.clear()
             flagStack.push(0)
             currentFlags = 0
+            applicationCursorKeys = false
         }
     }
 
@@ -315,19 +317,20 @@ object KittyProtocol {
         if (ctrl) modifiers = modifiers or 4
         if (superKey) modifiers = modifiers or 8
 
-        // If no progressive enhancement active and no modifiers, use standard VT encoding
+        // If no progressive enhancement active and no modifiers, use standard VT / DECCKM encoding
         if (keyboardState.currentFlags == 0 && modifiers == 0) {
+            val appCursor = keyboardState.applicationCursorKeys
             return when (unicodeKey) {
                 KEY_ENTER -> byteArrayOf(13)
                 KEY_TAB -> byteArrayOf(9)
                 KEY_BACKSPACE -> byteArrayOf(127)
                 KEY_ESCAPE -> byteArrayOf(27)
-                KEY_LEFT -> "\u001b[D".toByteArray()
-                KEY_RIGHT -> "\u001b[C".toByteArray()
-                KEY_UP -> "\u001b[A".toByteArray()
-                KEY_DOWN -> "\u001b[B".toByteArray()
-                KEY_HOME -> "\u001b[H".toByteArray()
-                KEY_END -> "\u001b[F".toByteArray()
+                KEY_LEFT -> (if (appCursor) "\u001bOD" else "\u001b[D").toByteArray()
+                KEY_RIGHT -> (if (appCursor) "\u001bOC" else "\u001b[C").toByteArray()
+                KEY_UP -> (if (appCursor) "\u001bOA" else "\u001b[A").toByteArray()
+                KEY_DOWN -> (if (appCursor) "\u001bOB" else "\u001b[B").toByteArray()
+                KEY_HOME -> (if (appCursor) "\u001bOH" else "\u001b[H").toByteArray()
+                KEY_END -> (if (appCursor) "\u001bOF" else "\u001b[F").toByteArray()
                 KEY_PAGE_UP -> "\u001b[5~".toByteArray()
                 KEY_PAGE_DOWN -> "\u001b[6~".toByteArray()
                 KEY_INSERT -> "\u001b[2~".toByteArray()

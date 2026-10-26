@@ -185,7 +185,7 @@ fun SavedSessionsScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Secondary Quick-Access Toolbar: SSH Keys & Known Host Fingerprints
+            // Unified Quick-Access Toolbar: SSH Keys & Verification
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -195,7 +195,7 @@ fun SavedSessionsScreen(
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .height(38.dp)
                         .testTag("saved_sessions_keys_button")
                 ) {
@@ -207,32 +207,7 @@ fun SavedSessionsScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "SSH Keys (${uiState.availableKeys.size})",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onOpenKnownHosts,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .testTag("view_known_hosts_button")
-                ) {
-                    Icon(
-                        Icons.Default.Security,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Known Hosts",
+                        text = "SSH Keys & Verification (${uiState.availableKeys.size})",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,

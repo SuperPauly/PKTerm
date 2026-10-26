@@ -29,16 +29,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import com.example.data.db.AppDatabase
 import com.example.data.ssh.SessionManager
 import com.example.theme.RainglowThemes
-import com.example.ui.connections.HostListScreen
 import com.example.ui.editor.FedCodeEditorScreen
 import com.example.ui.keys.KeyManagementScreen
 import com.example.ui.menu.AppMenuScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.sftp.SftpExplorerScreen
 import com.example.ui.terminal.TerminalFontManager
+import com.example.ui.terminal.TerminalNotificationManager
 import com.example.ui.terminal.TerminalScreen
 import com.example.ui.theme.MyApplicationTheme
 
@@ -50,7 +51,7 @@ enum class NavDestination(val label: String, val icon: ImageVector) {
     SFTP("SFTP Files", Icons.Default.Folder),
     SAVED_SESSIONS("Saved Sessions", Icons.Default.Lan),
     SERVERS("Host Keys", Icons.Default.Lock),
-    KEYS("Keys", Icons.Default.Key),
+    KEYS("SSH Keys & Verification", Icons.Default.Key),
     SETTINGS("Settings", Icons.Default.Settings),
     MACROS("Macros", Icons.Default.PlayArrow)
 }
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
         val database = AppDatabase.getDatabase(applicationContext)
         TerminalFontManager.init(applicationContext)
+        TerminalNotificationManager.init(applicationContext)
 
         setContent {
             MyApplicationTheme {
@@ -75,14 +77,16 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun KittySshApp(database: AppDatabase) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sessionManager = remember { SessionManager(scope, database) }
+    val sessionManager = remember { SessionManager(scope, database, context.applicationContext) }
 
     var currentDestination by remember { mutableStateOf(NavDestination.SAVED_SESSIONS) }
     var keysPreviousDestination by remember { mutableStateOf(NavDestination.SAVED_SESSIONS) }
     var editingFilePath by remember { mutableStateOf<String?>(null) }
     var keyManagerStartWithGenerate by remember { mutableStateOf(false) }
     var keyManagerStartWithImport by remember { mutableStateOf(false) }
+    var keyManagerInitialTab by remember { mutableStateOf(0) }
 
     val tabs by sessionManager.tabs.collectAsState()
     val activeTabId by sessionManager.activeTabId.collectAsState()
@@ -97,12 +101,12 @@ fun KittySshApp(database: AppDatabase) {
             currentDestination = NavDestination.SAVED_SESSIONS
         } else if (currentDestination == NavDestination.APP_MENU) {
             currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS
-        } else if (currentDestination == NavDestination.KEYS) {
+        } else if (currentDestination == NavDestination.KEYS || currentDestination == NavDestination.SERVERS) {
             keyManagerStartWithGenerate = false
             keyManagerStartWithImport = false
             currentDestination = keysPreviousDestination
-        } else if (currentDestination in listOf(NavDestination.SFTP, NavDestination.SERVERS, NavDestination.SETTINGS, NavDestination.MACROS)) {
-            currentDestination = NavDestination.SAVED_SESSIONS
+        } else if (currentDestination in listOf(NavDestination.SFTP, NavDestination.SETTINGS, NavDestination.MACROS)) {
+            currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS
         }
     }
 
@@ -129,6 +133,7 @@ fun KittySshApp(database: AppDatabase) {
                             database = database,
                             sessionManager = sessionManager,
                             onOpenMenu = { currentDestination = NavDestination.APP_MENU },
+                            onOpenSettings = { currentDestination = NavDestination.SETTINGS },
                             onOpenSftp = { currentDestination = NavDestination.SFTP },
                             onOpenEditor = {
                                 editingFilePath = "/root/server.py"
@@ -147,23 +152,32 @@ fun KittySshApp(database: AppDatabase) {
                             },
                             onNavigateToSftp = { currentDestination = NavDestination.SFTP },
                             onNavigateToSavedSessions = { currentDestination = NavDestination.SAVED_SESSIONS },
-                            onNavigateToServers = { currentDestination = NavDestination.SERVERS },
+                            onNavigateToServers = {
+                                keysPreviousDestination = NavDestination.APP_MENU
+                                keyManagerStartWithGenerate = false
+                                keyManagerStartWithImport = false
+                                keyManagerInitialTab = 1
+                                currentDestination = NavDestination.KEYS
+                            },
                             onNavigateToKeys = {
                                 keysPreviousDestination = NavDestination.APP_MENU
                                 keyManagerStartWithGenerate = false
                                 keyManagerStartWithImport = false
+                                keyManagerInitialTab = 0
                                 currentDestination = NavDestination.KEYS
                             },
                             onCreateClientKey = {
                                 keysPreviousDestination = NavDestination.APP_MENU
                                 keyManagerStartWithGenerate = true
                                 keyManagerStartWithImport = false
+                                keyManagerInitialTab = 0
                                 currentDestination = NavDestination.KEYS
                             },
                             onImportClientKey = {
                                 keysPreviousDestination = NavDestination.APP_MENU
                                 keyManagerStartWithGenerate = false
                                 keyManagerStartWithImport = true
+                                keyManagerInitialTab = 0
                                 currentDestination = NavDestination.KEYS
                             },
                             onNavigateToMacros = { currentDestination = NavDestination.MACROS },
@@ -190,27 +204,25 @@ fun KittySshApp(database: AppDatabase) {
                             sessionManager = sessionManager,
                             onSessionConnected = { currentDestination = NavDestination.TERMINAL },
                             onOpenSftp = { currentDestination = NavDestination.SFTP },
-                            onOpenKnownHosts = { currentDestination = NavDestination.SERVERS },
+                            onOpenKnownHosts = {
+                                keysPreviousDestination = NavDestination.SAVED_SESSIONS
+                                keyManagerStartWithGenerate = false
+                                keyManagerStartWithImport = false
+                                keyManagerInitialTab = 1
+                                currentDestination = NavDestination.KEYS
+                            },
                             onOpenMenu = { currentDestination = NavDestination.APP_MENU },
                             onOpenKeys = {
                                 keysPreviousDestination = NavDestination.SAVED_SESSIONS
                                 keyManagerStartWithGenerate = false
                                 keyManagerStartWithImport = false
+                                keyManagerInitialTab = 0
                                 currentDestination = NavDestination.KEYS
                             }
                         )
                     }
 
-                    NavDestination.SERVERS -> {
-                        HostListScreen(
-                            database = database,
-                            sessionManager = sessionManager,
-                            onHostConnected = { currentDestination = NavDestination.TERMINAL },
-                            onOpenSftpForHost = { currentDestination = NavDestination.SFTP }
-                        )
-                    }
-
-                    NavDestination.KEYS -> {
+                    NavDestination.SERVERS, NavDestination.KEYS -> {
                         KeyManagementScreen(
                             database = database,
                             sessionManager = sessionManager,
@@ -221,7 +233,8 @@ fun KittySshApp(database: AppDatabase) {
                                 currentDestination = keysPreviousDestination
                             },
                             startWithGenerate = keyManagerStartWithGenerate,
-                            startWithImport = keyManagerStartWithImport
+                            startWithImport = keyManagerStartWithImport,
+                            initialTab = if (currentDestination == NavDestination.SERVERS) 1 else keyManagerInitialTab
                         )
                     }
 

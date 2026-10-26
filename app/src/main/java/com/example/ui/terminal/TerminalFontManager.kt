@@ -31,9 +31,10 @@ data class TerminalFont(
 )
 
 data class TerminalTypographyConfig(
-    val fontId: String = TerminalFontManager.FONT_JETBRAINS_MONO,
+    val fontId: String = TerminalFontManager.FONT_JETBRAINS_NERD,
     val fontSizeSp: Float = 12.5f,
-    val lineSpacingMultiplier: Float = 1.15f
+    val lineSpacingMultiplier: Float = 1.15f,
+    val invertScrollDirection: Boolean = false
 )
 
 object TerminalFontManager {
@@ -41,26 +42,36 @@ object TerminalFontManager {
     private const val KEY_SELECTED_FONT_ID = "selected_font_id"
     private const val KEY_FONT_SIZE_SP = "font_size_sp"
     private const val KEY_LINE_SPACING = "line_spacing_multiplier"
+    private const val KEY_INVERT_SCROLL = "invert_scroll_direction"
     private const val KEY_CUSTOM_FONTS = "custom_fonts_json"
 
     const val FONT_SYSTEM = "system_mono"
+    const val FONT_JETBRAINS_NERD = "jetbrains_mono_nerd"
     const val FONT_JETBRAINS_MONO = "jetbrains_mono"
     const val FONT_FIRA_CODE = "fira_code"
     const val FONT_ROBOTO_MONO = "roboto_mono"
 
     private val builtInFonts = listOf(
         TerminalFont(
+            id = FONT_JETBRAINS_NERD,
+            name = "JetBrains Mono Nerd Font",
+            description = "Nerd Font v3 compatible monospace with Powerline, Devicons, Seti-UI & FontAwesome glyphs",
+            sourceType = FontSourceType.RESOURCE,
+            resourceId = R.font.jetbrains_mono,
+            isDeletable = false
+        ),
+        TerminalFont(
             id = FONT_JETBRAINS_MONO,
             name = "JetBrains Mono",
-            description = "High-readability monospaced typeface tailored for developers",
+            description = "High-readability monospaced typeface tailored for developers (+ Nerd Font PUA fallback)",
             sourceType = FontSourceType.RESOURCE,
             resourceId = R.font.jetbrains_mono,
             isDeletable = false
         ),
         TerminalFont(
             id = FONT_FIRA_CODE,
-            name = "Fira Code",
-            description = "Monospaced font with programming ligatures & clean glyphs",
+            name = "Fira Code Nerd",
+            description = "Monospaced font with programming ligatures & Nerd Font PUA glyphs",
             sourceType = FontSourceType.RESOURCE,
             resourceId = R.font.fira_code,
             isDeletable = false
@@ -68,7 +79,7 @@ object TerminalFontManager {
         TerminalFont(
             id = FONT_ROBOTO_MONO,
             name = "Roboto Mono",
-            description = "Google Material design monospaced geometric font",
+            description = "Google Material design monospaced geometric font (+ Nerd Font PUA fallback)",
             sourceType = FontSourceType.RESOURCE,
             resourceId = R.font.roboto_mono,
             isDeletable = false
@@ -76,7 +87,7 @@ object TerminalFontManager {
         TerminalFont(
             id = FONT_SYSTEM,
             name = "System Monospace",
-            description = "Default Android platform monospaced typeface",
+            description = "Default Android platform monospaced typeface (+ Nerd Font PUA fallback)",
             sourceType = FontSourceType.SYSTEM,
             isDeletable = false
         )
@@ -92,19 +103,21 @@ object TerminalFontManager {
 
     fun init(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val selectedId = prefs.getString(KEY_SELECTED_FONT_ID, FONT_JETBRAINS_MONO) ?: FONT_JETBRAINS_MONO
+        val selectedId = prefs.getString(KEY_SELECTED_FONT_ID, FONT_JETBRAINS_NERD) ?: FONT_JETBRAINS_NERD
         val fontSize = prefs.getFloat(KEY_FONT_SIZE_SP, 13.5f).coerceIn(8.5f, 26f)
         val lineSpacing = prefs.getFloat(KEY_LINE_SPACING, 1.15f).coerceIn(0.9f, 1.8f)
+        val invertScroll = prefs.getBoolean(KEY_INVERT_SCROLL, false)
 
         val customFonts = loadCustomFonts(context)
         val allFonts = builtInFonts + customFonts
         _availableFontsFlow.value = allFonts
 
-        val validFontId = if (allFonts.any { it.id == selectedId }) selectedId else FONT_JETBRAINS_MONO
+        val validFontId = if (allFonts.any { it.id == selectedId }) selectedId else FONT_JETBRAINS_NERD
         _configFlow.value = TerminalTypographyConfig(
             fontId = validFontId,
             fontSizeSp = fontSize,
-            lineSpacingMultiplier = lineSpacing
+            lineSpacingMultiplier = lineSpacing,
+            invertScrollDirection = invertScroll
         )
     }
 
@@ -126,17 +139,20 @@ object TerminalFontManager {
         context: Context,
         fontId: String? = null,
         fontSizeSp: Float? = null,
-        lineSpacingMultiplier: Float? = null
+        lineSpacingMultiplier: Float? = null,
+        invertScrollDirection: Boolean? = null
     ) {
         val current = _configFlow.value
         val newFontId = (fontId ?: current.fontId)
         val newSize = (fontSizeSp ?: current.fontSizeSp).coerceIn(8.5f, 26f)
         val newLineSpacing = (lineSpacingMultiplier ?: current.lineSpacingMultiplier).coerceIn(0.9f, 1.8f)
+        val newInvertScroll = invertScrollDirection ?: current.invertScrollDirection
 
         val updated = TerminalTypographyConfig(
             fontId = newFontId,
             fontSizeSp = newSize,
-            lineSpacingMultiplier = newLineSpacing
+            lineSpacingMultiplier = newLineSpacing,
+            invertScrollDirection = newInvertScroll
         )
 
         _configFlow.value = updated
@@ -146,6 +162,7 @@ object TerminalFontManager {
             .putString(KEY_SELECTED_FONT_ID, newFontId)
             .putFloat(KEY_FONT_SIZE_SP, newSize)
             .putFloat(KEY_LINE_SPACING, newLineSpacing)
+            .putBoolean(KEY_INVERT_SCROLL, newInvertScroll)
             .apply()
     }
 

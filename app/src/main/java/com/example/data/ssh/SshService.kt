@@ -188,9 +188,13 @@ object SshService {
             onHostKeyVerificationPrompt = onHostKeyVerificationPrompt
         )
 
-        if (hostConfig.keepAliveIntervalSeconds > 0) {
-            session.setServerAliveInterval(hostConfig.keepAliveIntervalSeconds * 1000)
+        val keepAliveSec = if (hostConfig.keepAliveIntervalSeconds > 0) {
+            hostConfig.keepAliveIntervalSeconds
+        } else {
+            15
         }
+        session.setServerAliveInterval(keepAliveSec * 1000)
+        session.setServerAliveCountMax(20)
 
         session.connect(connectTimeoutMs)
 
@@ -229,6 +233,133 @@ object SshService {
     }
 
     /**
+     * Tests TCP reachability and reads the SSH-2.0 protocol identification banner from [host]:[port].
+     */
+    suspend fun testServerReachability(
+        host: String,
+        port: Int,
+        timeoutMs: Int = 4000
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cleanHost = host.trim()
+        if (cleanHost.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Hostname or IP is required"))
+        }
+        val start = System.currentTimeMillis()
+        try {
+            Socket().use { socket ->
+                socket.tcpNoDelay = true
+                socket.soTimeout = 1800
+                socket.connect(InetSocketAddress(cleanHost, port), timeoutMs)
+                val tcpLatency = (System.currentTimeMillis() - start).coerceAtLeast(1L)
+                val banner = runCatching {
+                    val reader = socket.getInputStream().bufferedReader(Charsets.UTF_8)
+                    reader.readLine()?.trim().orEmpty()
+                }.getOrDefault("")
+                val summary = if (banner.startsWith("SSH-", ignoreCase = true)) {
+                    "✓ Reachable! Port $port open (${tcpLatency}ms) • $banner"
+                } else if (banner.isNotEmpty()) {
+                    "✓ Reachable! Port $port open (${tcpLatency}ms) • Response: ${banner.take(48)}"
+                } else {
+                    "✓ Reachable! SSH TCP port $port open (${tcpLatency}ms)"
+                }
+                Result.success(summary)
+            }
+        } catch (e: Exception) {
+            val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            Result.failure(IllegalStateException("✗ Could not reach $cleanHost:$port ($reason)", e))
+        }
+    }
+
+    /**
+     * Builds the POSIX shell script that ensures `xterm-kitty` terminfo is installed in `~/.terminfo`
+     * on the remote server so `tmux`, `journalctl`, `batcat`, `less`, `htop`, and `nvim` work seamlessly
+     * with `TERM=xterm-kitty` even if the `kitty-terminfo` package is not installed system-wide.
+     */
+    fun buildXtermKittyTerminfoBootstrapCommand(): String {
+        return """
+            if ! infocmp xterm-kitty >/dev/null 2>&1; then
+              mkdir -p "${'$'}HOME/.terminfo" 2>/dev/null
+              if command -v tic >/dev/null 2>&1; then
+                cat << 'EOF_KITTY_TI' | tic -x -o "${'$'}HOME/.terminfo" - >/dev/null 2>&1
+            xterm-kitty|KovIdTTY|Kitty terminal emulator,
+            	am, bce, ccc, hs, km, mc5i, mir, msgr, npc, xenl,
+            	colors#0x100, cols#80, it#8, lines#24, pairs#0x7fff,
+            	acsc=++\,\,--..00``aaffgghhiijjkkllmmnnooppqqrrssttuuvvwwxxyyzz{{||}}~~,
+            	bel=^G, bold=\E[1m, cbt=\E[Z, civis=\E[?25l,
+            	clear=\E[H\E[2J, cnorm=\E[?12l\E[?25h, cr=^M,
+            	csr=\E[%i%p1%d;%p2%dr, cub=\E[%p1%dD, cub1=^H,
+            	cud=\E[%p1%dB, cud1=^J, cuf=\E[%p1%dC, cuf1=\E[C,
+            	cup=\E[%i%p1%d;%p2%dH, cuu=\E[%p1%dA, cuu1=\E[A,
+            	cvvis=\E[?12;25h, dch=\E[%p1%dP, dch1=\E[P, dim=\E[2m,
+            	dl=\E[%p1%dM, dl1=\E[M, dsl=\E]2;\007, ech=\E[%p1%dX,
+            	ed=\E[J, el=\E[K, el1=\E[1K, flash=\E[?5h$<100/>\E[?5l,
+            	fsl=^G, home=\E[H, hpa=\E[%i%p1%dG, ht=^I, hts=\EH,
+            	ich=\E[%p1%d@, il=\E[%p1%dL, il1=\E[L, ind=^J,
+            	initc=\E]4;%p1%d;rgb\:%p2%{255}%*%{1000}%/%2.2X/%p3%{255}%*%{1000}%/%2.2X/%p4%{255}%*%{1000}%/%2.2X\E\\,
+            	invis=\E[8m, kDC=\E[3;2~, kEND=\E[1;2F, kHOM=\E[1;2H,
+            	kIC=\E[2;2~, kLFT=\E[1;2D, kNXT=\E[6;2~, kPRV=\E[5;2~,
+            	kRIT=\E[1;2C, kbs=\177, kcbt=\E[Z, kcub1=\EOD,
+            	kcud1=\EOB, kcuf1=\EOC, kcuu1=\EOA, kdch1=\E[3~,
+            	kend=\EOF, kent=\EOM, kf1=\EOP, kf10=\E[21~,
+            	kf11=\E[23~, kf12=\E[24~, kf2=\EOQ, kf3=\EOR, kf4=\EOS,
+            	kf5=\E[15~, kf6=\E[17~, kf7=\E[18~, kf8=\E[19~,
+            	kf9=\E[20~, khome=\EOH, kich1=\E[2~, kind=\E[1;2B,
+            	kmous=\E[<, knp=\E[6~, kpp=\E[5~, kri=\E[1;2A,
+            	oc=\E]104\007, op=\E[39;49m, rc=\E8, rep=%p1%c\E[%p2%{1}%-%db,
+            	rev=\E[7m, ri=\EM, rin=\E[%p1%dT, ritm=\E[23m,
+            	rmacs=\E(B, rmam=\E[?7l, rmcup=\E[?1049l, rmir=\E[4l,
+            	rmkx=\E[?1l\E>, rmso=\E[27m, rmul=\E[24m,
+            	rs1=\E]\E\\\Ec, sc=\E7,
+            	setab=\E[%?%p1%{8}%<%t4%p1%d%e%p1%{16}%<%t10%p1%{8}%-%d%e48;5;%p1%d%;m,
+            	setaf=\E[%?%p1%{8}%<%t3%p1%d%e%p1%{16}%<%t9%p1%{8}%-%d%e38;5;%p1%d%;m,
+            	sgr=%?%p9%t\E(0%e\E(B%;\E[0%?%p6%t;1%;%?%p5%t;2%;%?%p2%t;4%;%?%p1%p3%|%t;7%;%?%p4%t;5%;%?%p7%t;8%;m,
+            	sgr0=\E(B\E[m, sitm=\E[3m, smacs=\E(0, smam=\E[?7h,
+            	smcup=\E[?1049h, smir=\E[4h, smkx=\E[?1h\E=,
+            	smso=\E[7m, smul=\E[4m, tbc=\E[3g, tsl=\E]2;,
+            	u6=\E[%i%d;%dR, u7=\E[6n, u8=\E[?%[;0123456789]c,
+            	u9=\E[c, vpa=\E[%i%p1%dd, Cr=\E]112\007,
+            	Cs=\E]12;%p1%s\007, Ms=\E]52;%p1%s;%p2%s\007,
+            	Se=\E[2 q, Smulx=\E[4:%p1%dm, Ss=\E[%p1%d q,
+            	Sync=\E[?2026%?%p1%{1}%-%tl%eh%;, Tc,
+            	setrgbb=\E[48;2;%p1%d;%p2%d;%p3%dm,
+            	setrgbf=\E[38;2;%p1%d;%p2%d;%p3%dm,
+            EOF_KITTY_TI
+              fi
+              if ! infocmp xterm-kitty >/dev/null 2>&1; then
+                for d in /usr/share/terminfo /lib/terminfo /etc/terminfo; do
+                  if [ -f "${'$'}d/x/xterm-256color" ]; then
+                    mkdir -p "${'$'}HOME/.terminfo/x" "${'$'}HOME/.terminfo/78" 2>/dev/null
+                    cp "${'$'}d/x/xterm-256color" "${'$'}HOME/.terminfo/x/xterm-kitty" 2>/dev/null
+                    cp "${'$'}d/x/xterm-256color" "${'$'}HOME/.terminfo/78/xterm-kitty" 2>/dev/null
+                    break
+                  elif [ -f "${'$'}d/78/xterm-256color" ]; then
+                    mkdir -p "${'$'}HOME/.terminfo/78" "${'$'}HOME/.terminfo/x" 2>/dev/null
+                    cp "${'$'}d/78/xterm-256color" "${'$'}HOME/.terminfo/78/xterm-kitty" 2>/dev/null
+                    cp "${'$'}d/78/xterm-256color" "${'$'}HOME/.terminfo/x/xterm-kitty" 2>/dev/null
+                    break
+                  fi
+                done
+              fi
+            fi
+        """.trimIndent()
+    }
+
+    /**
+     * Silently provisions the `xterm-kitty` terminfo entry into `~/.terminfo` on the remote host
+     * via an invisible `ChannelExec` before or alongside the interactive shell.
+     */
+    suspend fun ensureRemoteXtermKittyTerminfo(session: Session) = withContext(Dispatchers.IO) {
+        runCatching {
+            executeCommandOnSession(
+                session = session,
+                command = buildXtermKittyTerminfoBootstrapCommand(),
+                allocatePty = false,
+                timeoutMs = 5_000L
+            )
+        }
+    }
+
+    /**
      * Opens an interactive `ChannelShell` on a connected [Session].
      */
     suspend fun openShellChannel(
@@ -238,14 +369,22 @@ object SshService {
         initialRows: Int = 24,
         connectTimeoutMs: Int = DEFAULT_CHANNEL_TIMEOUT_MS
     ): ChannelShell = withContext(Dispatchers.IO) {
+        val term = terminalType.ifEmpty { "xterm-kitty" }
+        if (term.equals("xterm-kitty", ignoreCase = true)) {
+            ensureRemoteXtermKittyTerminfo(session)
+        }
         val channel = session.openChannel("shell") as ChannelShell
         channel.setPtyType(
-            terminalType.ifEmpty { "xterm-kitty" },
+            term,
             initialCols,
             initialRows,
             initialCols * 8,
             initialRows * 16
         )
+        runCatching {
+            channel.setEnv("COLORTERM", "truecolor")
+            channel.setEnv("TERM", term)
+        }
         channel.connect(connectTimeoutMs)
         channel
     }
