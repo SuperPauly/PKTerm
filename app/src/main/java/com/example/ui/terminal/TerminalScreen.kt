@@ -76,12 +76,17 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import com.example.data.db.AppDatabase
 import com.example.data.model.MacroStepType
 import com.example.data.model.MacroEntity
 import com.example.data.ssh.SessionManager
 import com.example.kitty.KittyProtocol
+import com.example.kitty.Osc7501State
+import com.example.kitty.Osc9ProgressMode
+import com.example.kitty.OscSessionSnapshot
 import com.example.ui.components.CustomizeKeybarSheet
 import com.example.ui.components.KeyType
 import com.example.ui.components.KeybarDefaults
@@ -90,6 +95,7 @@ import com.example.ui.components.KittyHardwareCanvas
 import com.example.ui.components.QuickKeysBar
 import com.example.ui.components.ThemeSelectorSheet
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 sealed interface HoldSwipeDestination {
@@ -178,6 +184,10 @@ fun TerminalScreen(
     var showCustomizeKeybarSheet by remember { mutableStateOf(false) }
     var showTranscriptSheet by remember { mutableStateOf(false) }
     var showCommandMenuOverlay by remember { mutableStateOf(false) }
+    var commandMenuInitialTab by remember { mutableIntStateOf(0) }
+
+    val fallbackOscFlow = remember { MutableStateFlow(OscSessionSnapshot()) }
+    val oscSnapshot by (activeTab?.buffer?.oscState?.snapshot ?: fallbackOscFlow).collectAsState()
 
     val shortcutLabel = remember(notificationConfig.commandMenuShortcutKey, notificationConfig.commandMenuRequiresCtrl) {
         val keyChar = notificationConfig.commandMenuShortcutKey.uppercase().ifEmpty { "P" }
@@ -300,11 +310,94 @@ fun TerminalScreen(
                     }
                 }
 
+                // Compact Live OSC Program Status / Context / Prompt Exit Pill
+                val primaryTask = oscSnapshot.primaryTask7501
+                val status21337 = oscSnapshot.status21337
+                val currentCtx = oscSnapshot.currentContext3008
+                val lastExit = oscSnapshot.prompt133.lastExitCode
+                val badge1337 = oscSnapshot.resolvedBadge1337
+
+                val hasCompactOscPill = primaryTask != null ||
+                    status21337.isActive ||
+                    currentCtx != null ||
+                    lastExit != null ||
+                    !badge1337.isNullOrBlank()
+
+                if (hasCompactOscPill) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    val pillColor = when {
+                        primaryTask?.state == Osc7501State.BLOCKED -> Color(0xFFF59E0B)
+                        primaryTask?.state == Osc7501State.ERROR || (lastExit != null && lastExit != 0) -> Color(0xFFEF4444)
+                        primaryTask?.state == Osc7501State.WORKING -> Color(0xFF38BDF8)
+                        primaryTask?.state == Osc7501State.DONE -> Color(0xFF10B981)
+                        status21337.indicatorColorHex != null -> parseHexColorOrDefault(status21337.indicatorColorHex, Color(0xFFA855F7))
+                        else -> Color(0xFF38BDF8)
+                    }
+                    val pillText = buildString {
+                        when {
+                            primaryTask != null -> {
+                                append(primaryTask.app ?: primaryTask.id)
+                                append(": ")
+                                append(primaryTask.title ?: primaryTask.state.wireName)
+                                primaryTask.progress?.let { append(" ($it%)") }
+                            }
+                            status21337.isActive -> {
+                                append(status21337.status ?: status21337.detail ?: "Status")
+                            }
+                            currentCtx != null -> {
+                                append("[${currentCtx.type}] ")
+                                append(listOfNotNull(currentCtx.user, currentCtx.hostname).joinToString("@").ifEmpty { currentCtx.cwd ?: currentCtx.id })
+                            }
+                            !badge1337.isNullOrBlank() -> {
+                                append(badge1337)
+                            }
+                        }
+                        if (lastExit != null) {
+                            if (isNotEmpty()) append(" • ")
+                            append(if (lastExit == 0) "✓0" else "✗$lastExit")
+                        }
+                    }
+
+                    Surface(
+                        onClick = {
+                            commandMenuInitialTab = 3
+                            showCommandMenuOverlay = true
+                        },
+                        color = pillColor.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, pillColor.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .height(26.dp)
+                            .testTag("osc_header_status_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(pillColor, CircleShape)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = pillText.take(38),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.weight(1f))
 
                 // Command Menu Overlay Shortcut Button (Ctrl+P by default)
                 Surface(
-                    onClick = { showCommandMenuOverlay = true },
+                    onClick = {
+                        commandMenuInitialTab = 0
+                        showCommandMenuOverlay = true
+                    },
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
@@ -391,7 +484,135 @@ fun TerminalScreen(
             }
         }
 
-        // In-App OSC Notification Popup Banner (OSC 9, 99, 777, 52, 8)
+        // OSC 9;4 Progress Indicator Bar
+        if (oscSnapshot.progress9.mode != Osc9ProgressMode.HIDDEN) {
+            val progressColor = when (oscSnapshot.progress9.mode) {
+                Osc9ProgressMode.ERROR -> Color(0xFFEF4444)
+                Osc9ProgressMode.PAUSED -> Color(0xFFF59E0B)
+                else -> Color(0xFF38BDF8)
+            }
+            if (oscSnapshot.progress9.mode == Osc9ProgressMode.INDETERMINATE) {
+                LinearProgressIndicator(
+                    color = progressColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .testTag("osc9_progress_bar")
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { (oscSnapshot.progress9.progress / 100f).coerceIn(0f, 1f) },
+                    color = progressColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .testTag("osc9_progress_bar")
+                )
+            }
+        }
+
+        // Security Confirmation Prompt for Remote Clipboard Read (OSC 52 ; c ; ?)
+        oscSnapshot.pendingOsc52Read?.let { readReq ->
+            if (notificationConfig.osc52ReadPromptEnabled) {
+                Surface(
+                    color = Color(0xFF1E1B4B),
+                    border = BorderStroke(1.dp, Color(0xFFA855F7)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .testTag("osc52_read_prompt_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Clipboard Read Request (OSC 52)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Remote program requested to read your Android clipboard (${readReq.selectionTarget}).",
+                                fontSize = 11.sp,
+                                color = Color(0xFFDDD6FE)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = { sessionManager.denyOsc52ClipboardRead() },
+                                modifier = Modifier.testTag("osc52_deny_button")
+                            ) {
+                                Text("Deny", fontSize = 11.sp, color = Color(0xFFF87171))
+                            }
+                            Button(
+                                onClick = { sessionManager.approveOsc52ClipboardRead() },
+                                modifier = Modifier.testTag("osc52_allow_button")
+                            ) {
+                                Text("Allow", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Terminal Resume Protocol (OSC 88) Confirmation Banner
+        val resumeSpec = oscSnapshot.resumeSpec88
+        if (resumeSpec != null && !resumeSpec.userDismissedPrompt && !resumeSpec.isExpired() && notificationConfig.osc88ResumePromptEnabled) {
+            Surface(
+                color = Color(0xFF064E3B),
+                border = BorderStroke(1.dp, Color(0xFF10B981)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .testTag("osc88_resume_prompt_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Session Resume Armed (OSC 88): ${resumeSpec.label ?: resumeSpec.id}",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = resumeSpec.command,
+                            fontSize = 11.sp,
+                            color = Color(0xFFA7F3D0)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = { sessionManager.dismissOsc88ResumePrompt() },
+                            modifier = Modifier.testTag("osc88_dismiss_button")
+                        ) {
+                            Text("Later", fontSize = 11.sp, color = Color(0xFFA7F3D0))
+                        }
+                        Button(
+                            onClick = { sessionManager.executeOsc88Resume() },
+                            modifier = Modifier.testTag("osc88_run_button")
+                        ) {
+                            Text("Resume", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // In-App OSC Notification Popup Banner (OSC 9, 99, 777, 52, 8, 7501, 133)
         latestInAppAlert?.let { alert ->
             Surface(
                 color = Color(0xFF0F172A),
@@ -718,11 +939,25 @@ fun TerminalScreen(
         )
     }
 
-    // Ctrl+P Command Menu Overlay (Paste Mode + Voice Input + Snippets + Tmux Controls)
+    // Ctrl+P Command Menu Overlay (Paste Mode + Voice Input + Snippets + Tmux Controls + Status & OSC Inspector)
     if (showCommandMenuOverlay) {
         TerminalCommandMenuOverlay(
             shortcutLabel = shortcutLabel,
             bracketedPasteActive = activeTab?.buffer?.bracketedPasteMode == true,
+            initialTab = commandMenuInitialTab,
+            oscSnapshot = oscSnapshot,
+            onJumpToMark = { absRow ->
+                activeTab?.buffer?.scrollToAbsoluteRow(absRow)
+            },
+            onExecuteOsc88Resume = {
+                sessionManager.executeOsc88Resume()
+            },
+            onClearOsc88Resume = {
+                sessionManager.clearOsc88Resume()
+            },
+            onSimulateOscSequence = { seq ->
+                activeTab?.parser?.processString(seq)
+            },
             onSendText = { text ->
                 sessionManager.sendTextToActiveTab(text)
             },
@@ -856,6 +1091,15 @@ internal fun processTerminalImeInput(
     )
     if (isCtrlActive || isAltActive) {
         onClearModifiers()
+    }
+}
+
+private fun parseHexColorOrDefault(hex: String?, defaultColor: Color): Color {
+    if (hex.isNullOrBlank()) return defaultColor
+    return try {
+        Color(android.graphics.Color.parseColor(hex))
+    } catch (_: Exception) {
+        defaultColor
     }
 }
 

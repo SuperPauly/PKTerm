@@ -198,6 +198,9 @@ class AnsiParser(
                 onBell?.invoke()
             }
             else -> {
+                if (buffer.oscState.isCapturingClipboard1337) {
+                    buffer.oscState.appendClipboardCapture1337(c.toString())
+                }
                 buffer.writeCharPrimitive(
                     c = c,
                     fgArgbColor = cachedFgArgb,
@@ -698,7 +701,7 @@ class AnsiParser(
     private fun executeOsc(data: String) {
         val semiIdx = data.indexOf(';')
         if (semiIdx <= 0) return
-        val command = data.substring(0, semiIdx).toIntOrNull() ?: return
+        val command = data.substring(0, semiIdx).trim().toIntOrNull() ?: return
         val payload = data.substring(semiIdx + 1)
 
         when (command) {
@@ -709,6 +712,7 @@ class AnsiParser(
                     val slashIdx = afterScheme.indexOf('/')
                     if (slashIdx != -1) afterScheme.substring(slashIdx) else "/"
                 } else payload
+                buffer.oscState.setCurrentDir1337(cleanPath)
                 onCwdChanged?.invoke(cleanPath)
             }
             8 -> {
@@ -727,91 +731,488 @@ class AnsiParser(
                     }
                 }
             }
-            9 -> {
-                // OSC 9: ESC ] 9 ; <message> ST (iTerm2 / ConEmu notification)
-                val msg = payload.trim()
-                if (msg.isNotEmpty()) {
+            9 -> handleOsc9(payload)
+            52 -> handleOsc52(payload)
+            88 -> handleOsc88(payload)
+            99 -> handleOsc99(payload)
+            133 -> handleOsc133(payload)
+            777 -> handleOsc777(payload)
+            1337 -> handleOsc1337(payload)
+            3008 -> handleOsc3008(payload)
+            7501 -> handleOsc7501(payload)
+            21337 -> handleOsc21337(payload)
+        }
+    }
+
+    private fun handleOsc9(payload: String) {
+        val trimmed = payload.trim()
+        if (trimmed.startsWith("4;")) {
+            // OSC 9;4;<state>;<progress> (ConEmu / iTerm2 progress reporting)
+            val parts = trimmed.split(';')
+            val stateCode = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+            val progressVal = parts.getOrNull(2)?.trim()?.toIntOrNull() ?: 0
+            val mode = Osc9ProgressMode.fromCode(stateCode)
+            buffer.oscState.updateProgress9(mode, progressVal)
+            return
+        }
+        if (trimmed.isNotEmpty()) {
+            onOscNotification?.invoke(
+                9,
+                "Terminal Alert (OSC 9)",
+                trimmed,
+                null,
+                null
+            )
+        }
+    }
+
+    private fun handleOsc52(payload: String) {
+        // OSC 52 ; <selection-targets> ; <base64-payload | ? | !> ST
+        val secondSemi = payload.indexOf(';')
+        val target = if (secondSemi != -1) payload.substring(0, secondSemi).trim().ifEmpty { "c" } else "c"
+        val rawData = if (secondSemi != -1) payload.substring(secondSemi + 1).trim() else payload.trim()
+
+        when {
+            rawData == "?" -> {
+                // Remote clipboard read request -> queue user confirmation prompt
+                buffer.oscState.requestOsc52ClipboardRead(target)
+            }
+            rawData == "!" || (secondSemi != -1 && rawData.isEmpty()) -> {
+                // Explicit clipboard clear
+                onOscNotification?.invoke(
+                    52,
+                    "Clipboard Cleared (OSC 52)",
+                    "Remote session cleared clipboard ($target)",
+                    null,
+                    ""
+                )
+            }
+            rawData.isNotEmpty() -> {
+                val decoded = TerminalOscState.decodeBase64OrPlain(rawData)
+                if (decoded.isNotEmpty()) {
                     onOscNotification?.invoke(
-                        9,
-                        "Terminal Alert (OSC 9)",
-                        msg,
+                        52,
+                        "Clipboard Updated (OSC 52)",
+                        decoded.take(240),
                         null,
-                        null
+                        decoded
                     )
                 }
             }
-            52 -> {
-                // OSC 52: ESC ] 52 ; c ; <base64> ST (Clipboard copy + notification)
-                val secondSemi = payload.indexOf(';')
-                val b64 = if (secondSemi != -1) payload.substring(secondSemi + 1).trim() else payload.trim()
-                if (b64.isNotEmpty() && b64 != "?") {
-                    val decoded = try {
-                        String(java.util.Base64.getDecoder().decode(b64), Charsets.UTF_8)
-                    } catch (_: Exception) {
-                        b64
-                    }
-                    if (decoded.isNotEmpty()) {
-                        onOscNotification?.invoke(
-                            52,
-                            "Clipboard Updated (OSC 52)",
-                            decoded.take(240),
-                            null,
-                            decoded
-                        )
-                    }
-                }
+        }
+    }
+
+    private fun handleOsc88(payload: String) {
+        // OSC 88: https://github.com/Otty-sh/osc-88/blob/main/SPEC.md
+        // Wire formats:
+        //   OSC 88 ; query ST -> reply: ESC ] 88 ; supported ; v=1 ESC \
+        //   OSC 88 ; arm ; cmd=<b64> ; cwd=<b64> ; id=<id> ; label=<b64> ; ttl=<sec> ST
+        //   OSC 88 ; clear [; id=<id>] ST
+        val parts = payload.split(';').map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return
+        val action = parts[0].lowercase()
+        val kv = mutableMapOf<String, String>()
+        for (i in 1 until parts.size) {
+            val eqIdx = parts[i].indexOf('=')
+            if (eqIdx > 0) {
+                val k = parts[i].substring(0, eqIdx).trim().lowercase()
+                val v = parts[i].substring(eqIdx + 1).trim()
+                kv[k] = v
             }
-            99 -> {
-                // OSC 99: ESC ] 99 ; <metadata> ; <payload> ST (Kitty Notification Protocol)
-                val secondSemi = payload.indexOf(';')
-                val metaPart = if (secondSemi != -1) payload.substring(0, secondSemi) else ""
-                val rawBody = if (secondSemi != -1) payload.substring(secondSemi + 1) else payload
-                val isBase64 = metaPart.split(':').any { it == "e=1" }
-                val decodedBody = if (isBase64) {
-                    try {
-                        String(java.util.Base64.getDecoder().decode(rawBody), Charsets.UTF_8)
-                    } catch (_: Exception) {
-                        rawBody
-                    }
-                } else {
-                    rawBody
-                }
-                if (decodedBody.isNotBlank()) {
-                    onOscNotification?.invoke(
-                        99,
-                        "Kitty Notification (OSC 99)",
-                        decodedBody.trim(),
-                        null,
-                        null
+        }
+
+        when (action) {
+            "query", "?" -> {
+                onResponseNeeded?.invoke("\u001b]88;supported;v=1\u001b\\".toByteArray(Charsets.UTF_8))
+            }
+            "clear", "disarm" -> {
+                buffer.oscState.clearResume88(kv["id"])
+            }
+            "arm", "set" -> {
+                val rawCmd = kv["cmd"] ?: kv["command"] ?: return
+                val decodedCmd = TerminalOscState.decodeBase64OrPlain(rawCmd)
+                if (decodedCmd.isBlank()) return
+                val decodedCwd = kv["cwd"]?.let { TerminalOscState.decodeBase64OrPlain(it) }
+                val decodedLabel = kv["label"]?.let { TerminalOscState.decodeBase64OrPlain(it) }
+                val ttl = kv["ttl"]?.toLongOrNull()
+                val id = kv["id"] ?: "default"
+                buffer.oscState.armResume88(
+                    Osc88ResumeSpec(
+                        id = id,
+                        command = decodedCmd,
+                        cwd = decodedCwd?.takeIf { it.isNotBlank() },
+                        label = decodedLabel?.takeIf { it.isNotBlank() },
+                        ttlSeconds = ttl
                     )
+                )
+            }
+        }
+    }
+
+    private fun handleOsc99(payload: String) {
+        // OSC 99 ; <metadata> ; <payload> ST (Kitty Notification Protocol)
+        // Spec: https://sw.kovidgoyal.net/kitty/kittens/notify/
+        val secondSemi = payload.indexOf(';')
+        val metaPart = if (secondSemi != -1) payload.substring(0, secondSemi) else payload
+        val rawBody = if (secondSemi != -1) payload.substring(secondSemi + 1) else ""
+
+        var id = "default"
+        var done = true
+        var payloadType = "title"
+        var isBase64 = false
+        var urgency: Int? = null
+        var occasion: String? = null
+        var hasExplicitActions = false
+        val actions = mutableSetOf("focus")
+
+        if (metaPart.isNotBlank()) {
+            val tokens = metaPart.split(':')
+            for (token in tokens) {
+                val eqIdx = token.indexOf('=')
+                if (eqIdx <= 0) continue
+                val k = token.substring(0, eqIdx).trim()
+                val v = token.substring(eqIdx + 1).trim()
+                when (k) {
+                    "i" -> id = v.ifBlank { "default" }
+                    "d" -> done = (v != "0")
+                    "p" -> payloadType = v.lowercase()
+                    "e" -> isBase64 = (v == "1")
+                    "u" -> urgency = v.toIntOrNull()?.coerceIn(0, 2)
+                    "o" -> occasion = v.lowercase()
+                    "a" -> {
+                        hasExplicitActions = true
+                        for (act in v.split(',')) {
+                            val trimmedAct = act.trim().lowercase()
+                            when {
+                                trimmedAct.startsWith("-") -> actions.remove(trimmedAct.removePrefix("-"))
+                                trimmedAct.isNotEmpty() -> actions.add(trimmedAct)
+                            }
+                        }
+                    }
                 }
             }
-            777 -> {
-                // OSC 777: ESC ] 777 ; notify ; <title> ; <body> ST (rxvt / urxvt / foot / VTE notification)
-                val parts = payload.split(';', limit = 3)
-                if (parts.isNotEmpty() && parts[0].equals("notify", ignoreCase = true)) {
-                    val title = parts.getOrNull(1)?.trim()?.ifEmpty { "Terminal Alert (OSC 777)" } ?: "Terminal Alert (OSC 777)"
-                    val body = parts.getOrNull(2)?.trim() ?: parts.getOrNull(1)?.trim() ?: ""
-                    if (body.isNotEmpty()) {
-                        onOscNotification?.invoke(
-                            777,
-                            title,
-                            body,
-                            null,
-                            null
-                        )
-                    }
-                } else if (payload.isNotBlank()) {
+        }
+
+        when (payloadType) {
+            "?" -> {
+                val reply = "\u001b]99;i=$id:p=?;p=title,body,close,alive:a=focus,report:o=always,unfocused,invisible:u=0,1,2\u001b\\"
+                onResponseNeeded?.invoke(reply.toByteArray(Charsets.UTF_8))
+                return
+            }
+            "alive" -> {
+                val aliveIds = buffer.oscState.snapshot.value.activeOsc99Notifications.keys.joinToString(",")
+                val reply = "\u001b]99;i=$id:p=alive;$aliveIds\u001b\\"
+                onResponseNeeded?.invoke(reply.toByteArray(Charsets.UTF_8))
+                return
+            }
+            "close" -> {
+                val shouldReport = buffer.oscState.closeOsc99Notification(id)
+                if (shouldReport) {
+                    onResponseNeeded?.invoke("\u001b]99;i=$id;closed\u001b\\".toByteArray(Charsets.UTF_8))
+                }
+                return
+            }
+        }
+
+        val completedDraft = buffer.oscState.processOsc99Chunk(
+            id = id,
+            done = done,
+            payloadType = payloadType,
+            encodedBase64 = isBase64,
+            urgency = urgency,
+            actions = if (hasExplicitActions) actions else null,
+            occasion = occasion,
+            rawPayload = rawBody
+        )
+
+        if (completedDraft != null) {
+            val titleStr = completedDraft.titleBuilder.toString().trim()
+            val bodyStr = completedDraft.bodyBuilder.toString().trim()
+            val effectiveTitle = titleStr.ifEmpty { "Kitty Notification (OSC 99)" }
+            val effectiveBody = bodyStr.ifEmpty { titleStr }
+            if (effectiveBody.isNotEmpty()) {
+                onOscNotification?.invoke(
+                    99,
+                    effectiveTitle,
+                    effectiveBody,
+                    null,
+                    null
+                )
+            }
+            if (completedDraft.actions.contains("report")) {
+                // Acknowledge delivery / activation capability to the remote kitten
+                onResponseNeeded?.invoke("\u001b]99;i=${completedDraft.id};\u001b\\".toByteArray(Charsets.UTF_8))
+            }
+        }
+    }
+
+    private fun handleOsc133(payload: String) {
+        // OSC 133 ; A | B | C | D [;exit_code] ST (FinalTerm / iTerm2 Shell Integration)
+        val parts = payload.split(';')
+        val marker = parts.firstOrNull()?.trim()?.uppercase() ?: return
+        when (marker) {
+            "A" -> buffer.oscState.onOsc133PromptStart(buffer.currentAbsoluteRow())
+            "B" -> buffer.oscState.onOsc133CommandStart()
+            "C" -> buffer.oscState.onOsc133CommandExecuting()
+            "D" -> {
+                val exitCode = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+                val durationMs = buffer.oscState.onOsc133CommandFinished(exitCode)
+                if ((durationMs != null && durationMs >= 5000L) || (exitCode != 0 && (durationMs ?: 0L) >= 1500L)) {
+                    val sec = ((durationMs ?: 0L) / 1000L).coerceAtLeast(1L)
+                    val statusLabel = if (exitCode == 0) "Completed (${sec}s)" else "Failed (exit $exitCode, ${sec}s)"
                     onOscNotification?.invoke(
-                        777,
-                        "Terminal Alert (OSC 777)",
-                        payload.trim(),
+                        133,
+                        "Command $statusLabel",
+                        "Shell command finished with exit code $exitCode after ${sec}s.",
                         null,
                         null
                     )
                 }
             }
         }
+    }
+
+    private fun handleOsc777(payload: String) {
+        // OSC 777: ESC ] 777 ; notify ; <title> ; <body> ST
+        val parts = payload.split(';', limit = 3)
+        if (parts.isNotEmpty() && parts[0].equals("notify", ignoreCase = true)) {
+            val title = parts.getOrNull(1)?.trim()?.ifEmpty { "Terminal Alert (OSC 777)" } ?: "Terminal Alert (OSC 777)"
+            val body = parts.getOrNull(2)?.trim() ?: parts.getOrNull(1)?.trim() ?: ""
+            if (body.isNotEmpty()) {
+                onOscNotification?.invoke(
+                    777,
+                    title,
+                    body,
+                    null,
+                    null
+                )
+            }
+        } else if (payload.isNotBlank()) {
+            onOscNotification?.invoke(
+                777,
+                "Terminal Alert (OSC 777)",
+                payload.trim(),
+                null,
+                null
+            )
+        }
+    }
+
+    private fun handleOsc1337(payload: String) {
+        // iTerm2 proprietary escape codes: https://iterm2.com/documentation-escape-codes.html
+        val trimmed = payload.trim()
+        val firstPart = trimmed.substringBefore(';')
+        val eqIdx = firstPart.indexOf('=')
+        val key = if (eqIdx != -1) firstPart.substring(0, eqIdx).trim() else firstPart.trim()
+        val value = if (eqIdx != -1) firstPart.substring(eqIdx + 1).trim() else ""
+
+        when {
+            key.equals("SetUserVar", ignoreCase = true) -> {
+                val varEq = value.indexOf('=')
+                if (varEq > 0) {
+                    val varName = value.substring(0, varEq).trim()
+                    val varB64 = value.substring(varEq + 1).trim()
+                    val decoded = TerminalOscState.decodeBase64OrPlain(varB64)
+                    buffer.oscState.setUserVar1337(varName, decoded)
+                }
+            }
+            key.equals("CurrentDir", ignoreCase = true) -> {
+                if (value.isNotEmpty()) {
+                    buffer.oscState.setCurrentDir1337(value)
+                    onCwdChanged?.invoke(value)
+                }
+            }
+            key.equals("RemoteHost", ignoreCase = true) -> {
+                if (value.isNotEmpty()) {
+                    val atIdx = value.indexOf('@')
+                    if (atIdx > 0) {
+                        val user = value.substring(0, atIdx)
+                        val host = value.substring(atIdx + 1)
+                        buffer.oscState.setRemoteHost1337(user, host)
+                    } else {
+                        buffer.oscState.setRemoteHost1337(null, value)
+                    }
+                }
+            }
+            key.equals("SetBadgeFormat", ignoreCase = true) -> {
+                val decoded = TerminalOscState.decodeBase64OrPlain(value)
+                buffer.oscState.setBadgeFormat1337(decoded)
+            }
+            key.equals("SetMark", ignoreCase = true) -> {
+                val markCount = buffer.oscState.snapshot.value.marks.size + 1
+                buffer.oscState.addMark1337(buffer.currentAbsoluteRow(), "Mark #$markCount")
+            }
+            key.equals("ClearScrollback", ignoreCase = true) -> {
+                buffer.clearScrollback()
+            }
+            key.equals("CopyToClipboard", ignoreCase = true) -> {
+                buffer.oscState.startClipboardCapture1337(value)
+            }
+            key.equals("EndCopy", ignoreCase = true) -> {
+                val captured = buffer.oscState.finishClipboardCapture1337()
+                if (captured != null && captured.second.isNotEmpty()) {
+                    onOscNotification?.invoke(
+                        52,
+                        "Clipboard Updated (OSC 1337)",
+                        captured.second.take(240),
+                        null,
+                        captured.second
+                    )
+                }
+            }
+            key.equals("ReportCellSize", ignoreCase = true) -> {
+                onResponseNeeded?.invoke("\u001b]1337;ReportCellSize=20.0;10.0\u001b\\".toByteArray(Charsets.UTF_8))
+            }
+            key.equals("RequestAttention", ignoreCase = true) || key.equals("StealFocus", ignoreCase = true) -> {
+                val enabled = value.isEmpty() ||
+                    value.equals("yes", ignoreCase = true) ||
+                    value.equals("true", ignoreCase = true) ||
+                    value.equals("fireworks", ignoreCase = true) ||
+                    value == "1"
+                buffer.oscState.setAttentionRequested1337(enabled)
+                if (enabled) {
+                    onOscNotification?.invoke(
+                        1337,
+                        "Session Requests Attention",
+                        "Remote session requested attention (${key.ifEmpty { "OSC 1337" }})",
+                        null,
+                        null
+                    )
+                }
+            }
+        }
+    }
+
+    private fun handleOsc3008(payload: String) {
+        // UAPI Group Hierarchical Context Signalling (OSC 3008 / systemd)
+        // Spec: https://uapi-group.org/specifications/specs/osc_context/
+        // Format: OSC 3008 ; start=<id>|end=<id> [;key=value]... ST
+        val kv = mutableMapOf<String, String>()
+        for (segment in payload.split(';')) {
+            val eqIdx = segment.indexOf('=')
+            if (eqIdx > 0) {
+                val k = segment.substring(0, eqIdx).trim().lowercase()
+                val v = segment.substring(eqIdx + 1).trim()
+                kv[k] = v
+            }
+        }
+        val startId = kv["start"]
+        val endId = kv["end"]
+        when {
+            !startId.isNullOrBlank() -> {
+                val entry = Osc3008ContextEntry(
+                    id = startId,
+                    type = kv["type"] ?: "subcontext",
+                    user = kv["user"],
+                    hostname = kv["hostname"],
+                    cwd = kv["cwd"],
+                    pid = kv["pid"],
+                    machineId = kv["machineid"],
+                    comm = kv["comm"] ?: kv["command"]
+                )
+                buffer.oscState.startContext3008(entry)
+                if (!entry.cwd.isNullOrBlank()) {
+                    onCwdChanged?.invoke(entry.cwd)
+                }
+            }
+            !endId.isNullOrBlank() -> {
+                buffer.oscState.endContext3008(
+                    id = endId,
+                    exitCode = kv["exit"] ?: kv["status"],
+                    status = kv["status"]
+                )
+            }
+        }
+    }
+
+    private fun handleOsc7501(payload: String) {
+        // Program Status Protocol (OSC 7501)
+        // Spec: https://control-codes.page/proposals/osc-7501/ & https://www.superlogical.com/rex/docs/build/program-status
+        // Format: OSC 7501 ; state=<idle|working|blocked|done|error|clear>[:id=...:kind=...:progress=0..100:app=...:msg=<b64>:title=<b64>] ST
+        val trimmed = payload.trim()
+        if (trimmed.isEmpty()) return
+
+        val kv = mutableMapOf<String, String>()
+        // Support both ':' and ';' delimiter between key=value pairs, or bare state string
+        val tokens = trimmed.split(':', ';').map { it.trim() }.filter { it.isNotEmpty() }
+        for (token in tokens) {
+            val eqIdx = token.indexOf('=')
+            if (eqIdx > 0) {
+                val k = token.substring(0, eqIdx).trim().lowercase()
+                val v = token.substring(eqIdx + 1).trim()
+                kv[k] = v
+            } else if (!kv.containsKey("state")) {
+                kv["state"] = token.lowercase()
+            }
+        }
+
+        val stateStr = kv["state"] ?: return
+        val id = kv["id"] ?: ""
+        val kind = kv["kind"]
+        val progress = kv["progress"]?.toIntOrNull()
+        val app = kv["app"]?.let { TerminalOscState.decodeBase64OrPlain(it) }
+        val title = kv["title"]?.let { TerminalOscState.decodeBase64OrPlain(it) }
+        val message = (kv["msg"] ?: kv["message"])?.let { TerminalOscState.decodeBase64OrPlain(it) }
+
+        val updated = buffer.oscState.update7501Task(
+            id = id,
+            stateStr = stateStr,
+            kind = kind,
+            progress = progress,
+            app = app,
+            title = title,
+            message = message
+        ) ?: return
+
+        if (updated.state == Osc7501State.BLOCKED || updated.state == Osc7501State.ERROR || updated.state == Osc7501State.DONE) {
+            val appPrefix = updated.app?.let { "[$it] " } ?: ""
+            val stateLabel = when (updated.state) {
+                Osc7501State.BLOCKED -> "Input Needed${updated.kind?.let { " ($it)" } ?: ""}"
+                Osc7501State.ERROR -> "Task Error"
+                Osc7501State.DONE -> "Task Completed"
+                else -> updated.state.wireName
+            }
+            val notifTitle = updated.title ?: "$appPrefix$stateLabel"
+            val notifBody = updated.message ?: "$appPrefix$stateLabel (task: ${updated.id})"
+            onOscNotification?.invoke(
+                7501,
+                notifTitle,
+                notifBody,
+                null,
+                null
+            )
+        }
+    }
+
+    private fun handleOsc21337(payload: String) {
+        // iTerm2 Status Bar protocol (OSC 21337)
+        // Spec: https://control-codes.page/osc/iterm2-status/
+        // Format: OSC 21337 ; status=<text> ; indicator=<color> ; status-color=<color> ; detail=<text> ST
+        var status: String? = null
+        var indicator: String? = null
+        var statusColor: String? = null
+        var detail: String? = null
+
+        val parts = payload.split(';')
+        for (part in parts) {
+            val eqIdx = part.indexOf('=')
+            if (eqIdx > 0) {
+                val k = part.substring(0, eqIdx).trim().lowercase()
+                val v = part.substring(eqIdx + 1).trim()
+                when (k) {
+                    "status" -> status = v
+                    "indicator" -> indicator = v
+                    "status-color", "status_color" -> statusColor = v
+                    "detail" -> detail = v
+                }
+            }
+        }
+        buffer.oscState.updateStatus21337(
+            status = status,
+            indicator = indicator,
+            statusColor = statusColor,
+            detail = detail
+        )
     }
 
     private fun handleKittyGraphics(c: Char) {

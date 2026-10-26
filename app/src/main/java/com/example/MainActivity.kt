@@ -1,10 +1,14 @@
 package com.example
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +25,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +78,16 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        TerminalNotificationManager.setAppInForeground(true)
+    }
+
+    override fun onStop() {
+        TerminalNotificationManager.setAppInForeground(false)
+        super.onStop()
+    }
 }
 
 @Composable
@@ -91,7 +106,27 @@ fun KittySshApp(database: AppDatabase) {
     val tabs by sessionManager.tabs.collectAsState()
     val activeTabId by sessionManager.activeTabId.collectAsState()
     val pendingHostKeyPrompt by sessionManager.pendingHostKeyPrompt.collectAsState()
+    val notifPermPromptTrigger by sessionManager.notificationPermissionPromptTrigger.collectAsState()
     val activeTab = sessionManager.getActiveTab()
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        TerminalNotificationManager.ensureNotificationChannels(context)
+    }
+
+    // Request POST_NOTIFICATIONS runtime permission on Android 13+ when the user first initiates a session
+    LaunchedEffect(notifPermPromptTrigger) {
+        if (notifPermPromptTrigger > 0L &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            TerminalNotificationManager.shouldRequestNotificationPermissionOnSessionInit(context)
+        ) {
+            TerminalNotificationManager.markNotificationPermissionRequestedOnSessionInit(context)
+            runCatching {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     // Handle Android system back gesture: returns towards connection screen
     BackHandler(enabled = editingFilePath != null || currentDestination != NavDestination.SAVED_SESSIONS) {

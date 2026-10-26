@@ -1,70 +1,94 @@
-# Implementation Plan: Terminal Stability, Gestures, Tmux/Pager Support, AI Agent Workflows, Audio/Notifications & CI Updates
+# Terminal OSC Protocols Implementation Plan
 
-## 1. Crash Fix & Persistent Background SSH Keep-Alive Service
-- **Fix `IllegalStateException: FocusRequester is not initialized`**:
-  - In `TerminalScreen.kt`, guard `focusRequester.requestFocus()` so it only runs when `activeTab != null` after composition (`withFrameNanos { ... }`) wrapped in `runCatching { focusRequester.requestFocus() }`.
-- **Foreground SSH Keep-Alive Service (`SshKeepAliveService.kt`)**:
-  - Create an Android `Service` (`SshKeepAliveService`) declared in `AndroidManifest.xml` with `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, and `POST_NOTIFICATIONS` permissions.
-  - Acquire a `PowerManager.PARTIAL_WAKE_LOCK` and `WifiManager.WifiLock` (`WIFI_MODE_FULL_HIGH_PERF`) while any SSH tab is connected so sessions stay alive when the Android screen sleeps or the app is in the background.
-  - Configure JSch sessions in `SshService.kt` with `session.setServerAliveInterval(15_000)` and `session.setServerAliveCountMax(20)` plus TCP keep-alive (`Socket.keepAlive = true`).
+## Overview
+We will extend the KittySSH terminal emulator (`AnsiParser`, `TerminalBuffer`, `SessionManager`, `TerminalNotificationManager`, and `TerminalScreen`) to support all requested modern Operating System Command (OSC) specifications, integrating their status telemetry, interactive prompts, and notifications into the mobile interface.
 
-## 2. "Test Connection" Live Diagnostic Reporting
-- **Fix State Emission in `SavedSessionsViewModel.kt` & `HostListScreen.kt`**:
-  - Include `_isTestingConnection` and `_testConnectionMessage` directly inside the `combine(...)` flow of `SavedSessionsViewModel` so test status updates immediately recompose the dialog UI.
-  - Enhance `testConnection(host, port)` to perform a real TCP + SSH protocol banner handshake (`SSH-2.0-...`), reporting connection latency in ms and remote SSH server banner (or actionable error details) in `EditSessionDialog` and `HostListScreen`.
+---
 
-## 3. Touch Gestures, Pinch-to-Zoom & Top Bar Cleanup
-- **Remove Top-Left Font Buttons in `TerminalScreen.kt`**:
-  - Remove the `-`, `<size>sp`, `+`, and `FormatSize` buttons from the top action bar in `TerminalScreen.kt` (retaining full font and size configuration in `SettingsScreen.kt` and via pinch-to-zoom).
-- **Inverted Pinch-to-Zoom Gesture (`KittyHardwareCanvas.kt`)**:
-  - Update the two-finger pinch gesture in `KittyHardwareCanvas.kt` so **pinching inwards** (`zoom < 1f`) **increases** the terminal font size (`fontSizeSp / zoom`) and **pinching outwards** (`zoom > 1f`) **decreases** the font size.
-- **Scroll Direction Toggle (Inverse vs. Non-Inverse)**:
-  - Add `invertScrollDirection: Boolean` to `TerminalTypographyConfig` / `TerminalFontManager` and expose an **Inverse / Natural vs. Standard Scrolling** toggle in `SettingsScreen.kt`.
-  - Apply the direction multiplier to vertical touch scrolling in `KittyHardwareCanvas.kt` (both normal scrollback and alternate-screen wheel/arrow paging).
-- **Medium-Hold & Swipe Left/Right Navigation (`TerminalScreen.kt` & `MainActivity.kt`)**:
-  - Detect medium hold + horizontal drag:
-    - **Swipe Left**: If there is an open terminal tab to the left (`activeIndex > 0`), switch to `tabs[activeIndex - 1]`; otherwise navigate to **Main Menu (`APP_MENU`)**.
-    - **Swipe Right**: If there is an open terminal tab to the right (`activeIndex < tabs.lastIndex`), switch to `tabs[activeIndex + 1]`; otherwise navigate to **Options / Settings (`SETTINGS`)**.
+## 1. Supported OSC Specifications & Wire Protocols
 
-## 4. Merge "SSH Key Manager" and "SSH Keys & Verification"
-- **Unified Security & Keys Hub**:
-  - Merge `SSH Key Manager` and `SSH Host Keys & Verification` in `AppMenuScreen.kt` and `SavedSessionsScreen.kt` into a single **SSH Keys & Host Verification** menu item.
-  - Add a segmented tab header inside `KeyManagementScreen.kt` switching seamlessly between **Client Keys (Ed25519 / RSA / Import / Export)** and **Trusted Host Keys (TOFU Fingerprints & Verification)**.
+### 1.1 iTerm2 Status Bar & Proprietary Escape Codes (`OSC 21337`, `OSC 1337`, `OSC 9`)
+- **Session Status (`OSC 21337`)**:
+  - Parse `ESC ] 21337 ; status=<text> ; indicator=<color> ; status-color=<color> ; detail=<text> ST`.
+  - Store live status subtitle, indicator dot color (`#RRGGBB` or `rgb:RR/GG/BB`), and detail text on the active terminal session state.
+- **iTerm2 Proprietary (`OSC 1337`)**:
+  - `SetUserVar=<name>=<base64_value>`: Decode and store session-scoped user variables (powering status bar chips and badges).
+  - `CurrentDir=<path>` and `RemoteHost=<user>@<host>`: Update session working directory and remote host context.
+  - `SetBadgeFormat=<base64_format>`: Decode badge template and interpolate `\(session.*)` and `\(user.*)` variables.
+  - `SetMark`: Record a scrollback mark at the current cursor line so users can jump between marks.
+  - `ClearScrollback`: Clear the terminal scrollback history buffer.
+  - `CopyToClipboard=<clipboard>` / `EndCopy`: Capture streamed text into the clipboard buffer until `EndCopy` is received.
+  - `ReportCellSize`: Reply with `ESC ] 1337 ; ReportCellSize=<height>;<width> ST`.
+  - `StealFocus` / `RequestAttention=<value>`: Trigger visual/haptic attention indicator or bring tab into focus.
+- **Progress Bar (`OSC 9;4`)**:
+  - Parse `ESC ] 9 ; 4 ; <state> ; <progress> ST` (`0` = remove, `1` = normal progress 0–100%, `2` = error progress, `3` = indeterminate, `4` = paused) alongside standard `OSC 9 ; <message> ST` notifications.
 
-## 5. `xterm-kitty` Auto-Terminfo Injection & `tmux` / `journalctl` / `batcat` Paging
-- **Auto-Inject `xterm-kitty` Terminfo on Connect (`SshService.kt`)**:
-  - Keep `TERM=xterm-kitty` and `COLORTERM=truecolor` on the PTY shell channel.
-  - On shell startup, automatically inject a silent, zero-output POSIX one-liner that checks `infocmp xterm-kitty >/dev/null 2>&1` and, if missing on the remote server, compiles and installs the `xterm-kitty` terminfo entry into `~/.terminfo` (and falls back gracefully if `tic` is unavailable) before running any user startup command.
-- **Alternate Screen, Application Cursor Keys & Pager Support (`AnsiParser.kt`, `KittyHardwareCanvas.kt`, `SessionManager.kt`)**:
-  - Support DECSET `?1h` / `?1l` (Application Cursor Keys mode `DECCKM`) so `less`, `journalctl`, `batcat`, and `tmux` receive `\u001bOA`/`\u001bOB` vs `\u001b[A`/`\u001b[B` as expected.
-  - When in the Alternate Screen buffer (`?1049h` / `?47h` / `?1047h` used by `journalctl`, `batcat`, `less`, `vim`, `tmux`), translate vertical touch scrolling on `KittyHardwareCanvas` into SGR mouse wheel events (when mouse tracking `?1000h`/`?1006h` is active in `tmux`) or Up/Down cursor line keys (when inside `less`/`journalctl`/`batcat`) so paging works naturally with touch.
+### 1.2 Remote Clipboard with `OSC 52` (`Moshi / xterm OSC 52`)
+- **Clipboard Write**:
+  - Parse `ESC ] 52 ; <targets> ; <base64_payload> ST` (`c`, `p`, `q`, `s`, `0–7`) and decode UTF-8 text into the Android system clipboard.
+- **Clipboard Clear**:
+  - Clear clipboard when payload is empty or `!`.
+- **Interactive Clipboard Read (`OSC 52 ; <target> ; ?`)**:
+  - When a remote program queries the clipboard (`?`), display a confirmation prompt in the terminal UI before reading the Android clipboard and replying with `ESC ] 52 ; <target> ; <base64_data> ST` (or cancelling safely if declined).
 
-## 6. Nerd Font Compatibility
-- **Nerd Font Bundling & Vector Glyph Fallback (`TerminalFontManager.kt` & `NerdFontGlyphRenderer.kt`)**:
-  - Bundle a Nerd Font-patched monospace typeface and add a dedicated `NerdFontGlyphRenderer` in `KittyHardwareCanvas.kt` covering Private Use Area (PUA) ranges: Powerline (`E0A0..E0D4`), Seti-UI (`E5FA..E6B5`), Devicons (`E700..E7C5`), FontAwesome (`F000..F2E0`), Material Design Icons (`F0001..F1AF0`), Octicons (`F400..F532`), and Codicons (`EA60..EC1E`) so prompts and tools (`batcat`, `tmux` status bars, Starship, LazyVim) render crisp icons without tofu boxes.
+### 1.3 Terminal Resume Protocol (`OSC 88`)
+- **Operations (`ESC ] 88 ; <op> [; <key>=<value>]... ST`)**:
+  - `arm`: Parse Base64-encoded `cmd`, optional `cwd`, `id`, `label`, and `ttl` parameters and persist the armed resume specification for the session tab.
+  - `clear`: Clear the stored resume specification upon clean program exit.
+  - `query`: Reply immediately with `ESC ] 88 ; supported ; v=1 ST`.
+- **Interactive Resume Prompt**:
+  - When reconnecting a disconnected SSH session or reopening a tab that has an armed `OSC 88` command, prompt the user with the decoded command and working directory before automatically executing the resume command.
 
-## 7. `Ctrl+P` Command Menu Overlay & Termius Mobile AI Agent Workflows (Points 1–5 & 8)
-- **Configurable Command Menu Shortcut (Default `Ctrl+P`)**:
-  - Add a configurable shortcut in `SettingsScreen.kt` (default `Ctrl+P`, also accessible from the keybar and action bar) that opens `TerminalCommandMenuOverlay.kt`.
-- **Integrated Mobile AI Agent & Power-User Tools inside the Overlay**:
-  1. **Paste Mode Multi-Line Composer & Voice Input**: Draft, edit, or dictate multi-line prompts/commands using Android Speech-to-Text / keyboard without premature newline execution, then send as a bracketed paste or immediate execution.
-  2. **Quick Snippets, Macros & Autocomplete**: Search and run saved shell snippets, AI agent launch commands, macros, and per-host startup commands with one tap.
-  3. **Tmux Session Manager & Window Controls**: Quick actions to attach/create `tmux new -A -s main`, split panes (`Ctrl+B %`, `Ctrl+B "`), switch windows (`Ctrl+B n/p`), detach (`Ctrl+B d`), and toggle copy-mode.
+### 1.4 FinalTerm Semantic Prompts (`OSC 133`) & Program Status Protocol (`OSC 7501` / Rex)
+- **Semantic Prompts (`OSC 133`)**:
+  - `133;A`: Mark prompt start and record prompt line bookmark.
+  - `133;B`: Mark command input start.
+  - `133;C`: Mark command execution start and record start timestamp.
+  - `133;D;<exit_code>`: Mark command completion, compute execution duration, store exit code, and optionally trigger a background notification if a long-running command finishes (`duration >= 10s`).
+- **Program Status (`OSC 7501` / Rex)**:
+  - Parse `ESC ] 7501 ; state=<idle|working|blocked|done|error|clear> [:key=value]... ST` (`id`, `kind=permission|question|auth`, `progress=0..100`, `app`, Base64 `msg`, Base64 `title`).
+  - Maintain a per-session task status registry keyed by `id` (defaulting to root task).
+  - Trigger Android notifications (respecting Pop-up, Vibrate, and Sound settings) when an agent or CLI tool transitions to `blocked`, `done`, or `error`.
 
-## 8. Terminal Notifications (OSC 9, 99, 8, 777, 52) & Device Speaker Audio (Bell & Terminal Sounds)
-- **OSC Escape Sequence Parser (`AnsiParser.kt`)**:
-  - Parse:
-    - **OSC 9** (`ESC ] 9 ; <message> BEL/ST`) — iTerm2/ConEmu notification.
-    - **OSC 99** (`ESC ] 99 ; <metadata> ; <payload> BEL/ST`) — Kitty desktop notification protocol.
-    - **OSC 777** (`ESC ] 777 ; notify ; <title> ; <body> BEL/ST`) — rxvt/urxvt notification.
-    - **OSC 52** (`ESC ] 52 ; c ; <base64> BEL/ST`) — Clipboard copy with optional notification feedback.
-    - **OSC 8** (`ESC ] 8 ; params ; <uri> BEL/ST`) — Hyperlink detection & interactive notification/open action.
-- **Configurable Notification Delivery (`TerminalNotificationManager.kt` & `SettingsScreen.kt`)**:
-  - Support independent toggles for **Pop-up (Heads-up High Priority Notification)**, **Vibrate**, and **Sound** (allowing any single option or mixture of all three).
-- **Device Speaker Audio Engine (`TerminalSoundPlayer.kt`)**:
-  - Synthesize and play rich terminal Bell (`\u0007`) and terminal sound cues directly through the Android device speakers using `AudioTrack` with `AudioAttributes.USAGE_MEDIA` and `CONTENT_TYPE_SONIFICATION` so sounds play audibly while connected to SSH sessions.
+### 1.5 UAPI Group Hierarchical Context Tracking (`OSC 3008` / systemd)
+- **Context Stack (`ESC ] 3008 ; start=<id>|<end=<id>> [;key=value]... ST`)**:
+  - Maintain a hierarchical stack of active contexts per terminal session (`boot`, `container`, `vm`, `elevate`, `chpriv`, `subcontext`, `remote`, `shell`, `command`, `app`, `service`, `session`).
+  - Track metadata fields (`user`, `hostname`, `cwd`, `pid`, `machineid`, `exit`, `status`) and automatically close nested subcontexts when a parent `end=<id>` arrives.
+  - Visually highlight elevated (`elevate` / `root`) or container/remote contexts in the compact header bar.
 
-## 9. GitHub Actions Workflow Modernization (`/.github/workflows/build-apk.yml`)
-- Set workflow-level `env: FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true` to resolve the Node.js 20 deprecation warning across actions.
-- Upgrade `actions/setup-java@v4` to `actions/setup-java@v5`.
-- Pin `runs-on: ubuntu-24.04` instead of `ubuntu-latest` to eliminate the Ubuntu 26 migration notice.
+### 1.6 Kitty Desktop Notification Protocol (`OSC 99`)
+- **Full Metadata & Chunked Payload Support (`ESC ] 99 ; <key=val:... > ; <payload> ST`)**:
+  - Support chunked transfers (`d=0` accumulate by notification ID `i=<id>`, `d=1` finalize and dispatch).
+  - Support payload types `p=title`, `p=body`, `p=?` (capabilities query), `p=close` (close active notification by ID), and `p=alive`.
+  - Reply to capability queries (`p=?`) with the standard Kitty notification capability response (`ESC ] 99 ; i=<id>:p=? ; ... ST`).
+  - Handle urgency levels (`u=0` low, `u=1` normal, `u=2` critical), display conditions (`o=always|unfocused|invisible`), Base64 decoding (`e=1`), and report/focus actions (`a=report`, `a=focus`) sending `ESC ] 99 ; i=<id> ; <action> ST` back to the PTY when the notification is tapped or dismissed.
+
+---
+
+## 2. UI & UX Architecture
+
+### 2.1 Compact Header Bar Indicators
+- Display a non-intrusive status pill in the terminal top header bar showing:
+  - Live `OSC 7501` / `OSC 21337` state indicator dot, app name, and progress bar (`OSC 9;4` or `OSC 7501 progress`).
+  - Active `OSC 3008` context badge (e.g., `elevate/root`, `container`, or `remote` host/user) and latest `OSC 133` exit code badge.
+  - Tapping the header status pill opens the `Ctrl+P` Command Menu Overlay directly to the **Live Status & Context** inspector tab.
+
+### 2.2 `Ctrl+P` Command Menu Overlay Inspector & Controls
+- Add a **Status & Context** section inside the `Ctrl+P` overlay showing:
+  - Active `OSC 7501` program tasks (`working`, `blocked`, `done`, `error`) with decoded messages and one-tap clear.
+  - Active `OSC 3008` hierarchical context breadcrumb tree (`shell -> elevate -> command`).
+  - `OSC 21337` status details, `OSC 1337` user variables (`SetUserVar`), badge text, and scrollback marks (`SetMark` / `OSC 133;A`) with jump-to-line actions.
+  - Armed `OSC 88` resume command status with manual Run / Clear buttons.
+- Add Security & Notification toggles in Settings for `OSC 52` clipboard read prompts, `OSC 88` resume prompts, `OSC 7501` state notifications, and `OSC 133` long-command notifications.
+
+---
+
+## 3. Verification & Testing Plan
+- Add unit tests covering `AnsiParser` and `OscProtocolState` for:
+  - `OSC 21337` status & color parsing and `OSC 1337` (`SetUserVar`, `SetMark`, `ReportCellSize`, `CurrentDir`, `SetBadgeFormat`).
+  - `OSC 52` write, clear, and `?` read query prompt handling.
+  - `OSC 88` `arm`, `clear`, and `query` response generation.
+  - `OSC 133` (`A/B/C/D`) semantic prompt lifecycle and `OSC 7501` state transitions (`working`, `blocked`, `done`, `error`, `clear`).
+  - `OSC 3008` hierarchical context push/update/pop with nested context cleanup.
+  - `OSC 99` multi-chunk assembly (`d=0`/`d=1`), capability query (`p=?`), and close/report callbacks.
+- Run `compile_applet` and unit tests to verify zero build or runtime regressions.

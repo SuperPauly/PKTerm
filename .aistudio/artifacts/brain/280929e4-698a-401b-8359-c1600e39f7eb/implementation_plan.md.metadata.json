@@ -1,6 +1,6 @@
 {
-  "summary":  "Implementation plan for SSH Connection Testing, Background Keep-Alive Foreground Service & FocusRequester crash fix, xterm-kitty auto-terminfo injection & tmux/journalctl/batcat paging, Nerd Font compatibility, inverted pinch-to-zoom & scroll direction toggle, medium-hold left/right swipe navigation, unified SSH Key & Host Key Manager, Ctrl+P Command Menu Overlay with AI Agent workflow tools (Paste Mode, Snippets/Macros, Tmux Manager), OSC 9/99/8/777/52 notifications & speaker audio bell, and GitHub Actions workflow modernization.",
-  "updatedAt":  "2026-10-25T20:24:52.725980815Z",
+  "summary":  "Implementation plan for full support of modern OSC escape sequences (OSC 52, OSC 88, OSC 99, OSC 133, OSC 1337, OSC 21337, OSC 3008, OSC 7501, and OSC 9;4) in KittySSH Terminal, including compact header indicators, Ctrl+P status inspector, interactive prompts for clipboard reads and session resume, and background notifications.",
+  "updatedAt":  "2026-10-26T01:05:38.463222625Z",
   "requestFeedback":  true,
   "userFacing":  true
 }

@@ -38,6 +38,11 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".ui.terminal.OscNotificationMonitorService"
+            android:enabled="true"
+            android:exported="false" />
     </application>
 
 </manifest>

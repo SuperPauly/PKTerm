@@ -222,6 +222,9 @@ class TerminalBuffer(
     var mouseTrackingMode: Int = 0
     var sgrMouseMode: Boolean = false
 
+    // Rich OSC protocol state (OSC 7501, 3008, 21337, 1337, 133, 99, 88, 52, 9;4)
+    val oscState = TerminalOscState()
+
     private fun createPrimitiveScreen(cols: Int, rows: Int): Array<PrimitiveTerminalRow> {
         return Array(rows) { PrimitiveTerminalRow(cols) }
     }
@@ -718,6 +721,28 @@ class TerminalBuffer(
 
     @Synchronized
     fun getScrollbackLinesCount(): Int = scrollbackSize
+
+    @Synchronized
+    fun currentAbsoluteRow(): Int = scrollbackSize + cursorRow
+
+    @Synchronized
+    fun clearScrollback() {
+        scrollbackHead = 0
+        scrollbackSize = 0
+        scrollOffset = 0
+        oscState.clearMarks()
+        markAllDirty()
+    }
+
+    @Synchronized
+    fun scrollToAbsoluteRow(absRow: Int) {
+        if (isAlternateBuffer) return
+        val totalRows = scrollbackSize + rows
+        val clamped = absRow.coerceIn(0, (totalRows - 1).coerceAtLeast(0))
+        val desiredOffset = (scrollbackSize - clamped).coerceIn(0, scrollbackSize)
+        scrollOffset = desiredOffset
+        markAllDirty()
+    }
 
     @Synchronized
     fun getSelectedText(startCol: Int, startRow: Int, endCol: Int, endRow: Int): String {

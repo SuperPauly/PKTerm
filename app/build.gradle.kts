@@ -154,6 +154,46 @@ dependencies {
   androidTestImplementation(libs.androidx.runner)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
-  "ksp"(libs.androidx.room.compiler)
+  "kspDebug"(libs.androidx.room.compiler)
+  "kspRelease"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
 }
+
+abstract class KspSerialBuildService : org.gradle.api.services.BuildService<org.gradle.api.services.BuildServiceParameters.None> {
+  init {
+    installGuard()
+  }
+
+  companion object {
+    fun installGuard() {
+      val previous = Thread.getDefaultUncaughtExceptionHandler()
+      if (previous?.javaClass?.name?.contains("KspSerialBuildService") == true) return
+      val guard = Thread.UncaughtExceptionHandler { t, e ->
+        val isKspAwtPostDisposalNpe =
+          t.name.startsWith("AWT-EventQueue") &&
+            e is NullPointerException &&
+            (e.message?.contains("ksp.com.intellij.openapi.application.ApplicationManager.getApplication()") == true ||
+              e.stackTrace.any { it.className.startsWith("ksp.com.intellij.") })
+        if (!isKspAwtPostDisposalNpe) {
+          previous?.uncaughtException(t, e)
+        }
+      }
+      Thread.setDefaultUncaughtExceptionHandler(guard)
+    }
+  }
+}
+
+KspSerialBuildService.installGuard()
+
+val kspSerialService = gradle.sharedServices.registerIfAbsent("kspSerialService", KspSerialBuildService::class.java) {
+  maxParallelUsages.set(1)
+}
+
+tasks.matching { it.name.startsWith("ksp") && it.name.endsWith("Kotlin") }.configureEach {
+  usesService(kspSerialService)
+  if (name.contains("UnitTest") || name.contains("AndroidTest")) {
+    enabled = false
+  }
+}
+
+

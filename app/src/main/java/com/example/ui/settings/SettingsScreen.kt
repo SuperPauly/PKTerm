@@ -375,6 +375,90 @@ fun SettingsScreen(
                     )
                 }
 
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                // OSC 7501 Program Status Notifications Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("OSC 7501 Program Status Alerts", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                        Text("Notify when CLI agents report blocked, error, or done states", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = notificationConfig.osc7501Notifications,
+                        onCheckedChange = { enabled ->
+                            TerminalNotificationManager.updateConfig(context, osc7501Notifications = enabled)
+                        },
+                        modifier = Modifier.testTag("notif_osc7501_switch")
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                // OSC 133 Command Completion Notifications Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("OSC 133 Command Completion Alerts", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                        Text("Notify when long-running shell commands finish (OSC 133;D)", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = notificationConfig.osc133Notifications,
+                        onCheckedChange = { enabled ->
+                            TerminalNotificationManager.updateConfig(context, osc133Notifications = enabled)
+                        },
+                        modifier = Modifier.testTag("notif_osc133_switch")
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                // OSC 52 Clipboard Read Prompt Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Prompt on OSC 52 Clipboard Read (?)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                        Text("Ask confirmation before a remote session reads device clipboard", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = notificationConfig.osc52ReadPromptEnabled,
+                        onCheckedChange = { enabled ->
+                            TerminalNotificationManager.updateConfig(context, osc52ReadPromptEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("notif_osc52_read_switch")
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                // OSC 88 Session Resume Prompt Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Prompt on OSC 88 Armed Session Resume", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                        Text("Show 1-tap Resume banner when OSC 88 auto-resume is armed", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = notificationConfig.osc88ResumePromptEnabled,
+                        onCheckedChange = { enabled ->
+                            TerminalNotificationManager.updateConfig(context, osc88ResumePromptEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("notif_osc88_prompt_switch")
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(10.dp))
 
                 OutlinedButton(

@@ -68,6 +68,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import com.example.data.db.AppDatabase
 import com.example.data.model.SavedSessionEntity
 import com.example.data.model.SshAuthType
@@ -75,6 +80,7 @@ import com.example.data.repository.SavedSessionRepository
 import com.example.data.security.KeystoreManager
 import com.example.data.ssh.SessionManager
 import com.example.theme.RainglowThemes
+import com.example.ui.terminal.TerminalNotificationManager
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,7 +98,13 @@ fun SavedSessionsScreen(
     onOpenKeys: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        TerminalNotificationManager.ensureNotificationChannels(context)
+    }
     val repository = remember {
         SavedSessionRepository(
             sessionDao = database.savedSessionDao(),
@@ -477,6 +489,14 @@ fun SavedSessionsScreen(
                             associatedKeyName = associatedKey?.name ?: session.privateKeyAlias,
                             associatedKeyType = associatedKey?.keyType,
                             onConnect = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    TerminalNotificationManager.shouldRequestNotificationPermissionOnSessionInit(context)
+                                ) {
+                                    TerminalNotificationManager.markNotificationPermissionRequestedOnSessionInit(context)
+                                    runCatching {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                }
                                 viewModel.updateLastConnected(session.id)
                                 scope.launch {
                                     val privKey = if (associatedKey != null) {

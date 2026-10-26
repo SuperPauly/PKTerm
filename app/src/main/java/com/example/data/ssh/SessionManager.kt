@@ -151,6 +151,16 @@ class SessionManager(
     private val _pendingHostKeyPrompt = MutableStateFlow<HostKeyPromptDetails?>(null)
     val pendingHostKeyPrompt = _pendingHostKeyPrompt.asStateFlow()
 
+    private val _notificationPermissionPromptTrigger = MutableStateFlow(0L)
+    val notificationPermissionPromptTrigger = _notificationPermissionPromptTrigger.asStateFlow()
+
+    private fun triggerNotificationPermissionCheckOnSessionInit() {
+        _notificationPermissionPromptTrigger.value = System.currentTimeMillis()
+        appContext?.let { ctx ->
+            com.example.ui.terminal.OscNotificationMonitorService.startServiceIfNeeded(ctx)
+        }
+    }
+
     fun dismissHostKeyPrompt() {
         _pendingHostKeyPrompt.value = null
     }
@@ -250,6 +260,8 @@ class SessionManager(
     }
 
     fun createTestingSession(title: String, theme: RainglowTheme = RainglowThemes.Aztec): SessionTab {
+        triggerNotificationPermissionCheckOnSessionInit()
+
         val tab = SessionTab(
             title = title,
             theme = theme,
@@ -271,23 +283,29 @@ class SessionManager(
                 }
             },
             onOscNotification = { oscCode, notifTitle, notifMsg, uri, clip ->
-                appContext?.let { ctx ->
-                    com.example.ui.terminal.TerminalNotificationManager.dispatchNotification(
-                        ctx,
-                        com.example.ui.terminal.TerminalOscNotification(
-                            oscCode = oscCode,
-                            title = notifTitle,
-                            message = notifMsg,
-                            uri = uri,
-                            clipboardText = clip
-                        )
+                val isError = oscCode == 7501 && (notifTitle.contains("Error", ignoreCase = true) || notifTitle.contains("Input Needed", ignoreCase = true)) ||
+                    (oscCode == 133 && notifTitle.contains("Failed", ignoreCase = true))
+                val isCompletion = (oscCode == 133 && notifTitle.contains("Completed", ignoreCase = true)) ||
+                    (oscCode == 7501 && notifTitle.contains("Completed", ignoreCase = true))
+                com.example.ui.terminal.OscNotificationMonitorService.emitSessionOscEvent(
+                    appContext,
+                    com.example.ui.terminal.TerminalOscNotification(
+                        oscCode = oscCode,
+                        title = notifTitle,
+                        message = notifMsg,
+                        uri = uri,
+                        clipboardText = clip,
+                        sessionTitle = tab.title,
+                        isErrorState = isError,
+                        isTaskCompletion = isCompletion
                     )
-                }
+                )
             }
         )
 
         _tabs.value = _tabs.value + tab
         _activeTabId.value = tab.id
+        syncKeepAliveService()
         return tab
     }
 
@@ -297,6 +315,8 @@ class SessionManager(
         publicKeyOpenSsh: String? = null,
         theme: RainglowTheme = RainglowThemes.getThemeById(host.defaultThemeId)
     ): SessionTab {
+        triggerNotificationPermissionCheckOnSessionInit()
+
         val tab = SessionTab(
             title = host.label.ifEmpty { host.host },
             host = host,
@@ -319,18 +339,23 @@ class SessionManager(
                 }
             },
             onOscNotification = { oscCode, notifTitle, notifMsg, uri, clip ->
-                appContext?.let { ctx ->
-                    com.example.ui.terminal.TerminalNotificationManager.dispatchNotification(
-                        ctx,
-                        com.example.ui.terminal.TerminalOscNotification(
-                            oscCode = oscCode,
-                            title = notifTitle,
-                            message = notifMsg,
-                            uri = uri,
-                            clipboardText = clip
-                        )
+                val isError = oscCode == 7501 && (notifTitle.contains("Error", ignoreCase = true) || notifTitle.contains("Input Needed", ignoreCase = true)) ||
+                    (oscCode == 133 && notifTitle.contains("Failed", ignoreCase = true))
+                val isCompletion = (oscCode == 133 && notifTitle.contains("Completed", ignoreCase = true)) ||
+                    (oscCode == 7501 && notifTitle.contains("Completed", ignoreCase = true))
+                com.example.ui.terminal.OscNotificationMonitorService.emitSessionOscEvent(
+                    appContext,
+                    com.example.ui.terminal.TerminalOscNotification(
+                        oscCode = oscCode,
+                        title = notifTitle,
+                        message = notifMsg,
+                        uri = uri,
+                        clipboardText = clip,
+                        sessionTitle = tab.title,
+                        isErrorState = isError,
+                        isTaskCompletion = isCompletion
                     )
-                }
+                )
             },
             onResponseNeeded = { responseBytes ->
                 tab.sshClient?.sendBytes(responseBytes)
@@ -384,6 +409,18 @@ class SessionManager(
                     if (errorMsg != null) {
                         tab.parser.processString("\r\n\u001b[1;31m[Error: $errorMsg]\u001b[0m\r\n")
                         tab.appendTranscript("[Error: $errorMsg]")
+                        if (!com.example.ui.terminal.TerminalNotificationManager.isAppInForeground.value) {
+                            com.example.ui.terminal.OscNotificationMonitorService.emitSessionOscEvent(
+                                appContext,
+                                com.example.ui.terminal.TerminalOscNotification(
+                                    oscCode = 9,
+                                    title = "SSH Session Error",
+                                    message = errorMsg,
+                                    sessionTitle = tab.title,
+                                    isErrorState = true
+                                )
+                            )
+                        }
                     }
                     refreshTabs()
                     syncKeepAliveService()
@@ -578,12 +615,64 @@ class SessionManager(
         }
     }
 
+    fun approveOsc52ClipboardRead(tabId: String = _activeTabId.value) {
+        val tab = _tabs.value.find { it.id == tabId } ?: getActiveTab() ?: return
+        val req = tab.buffer.oscState.consumeOsc52ClipboardRead() ?: return
+        val clipText = com.example.ui.terminal.TerminalNotificationManager.readSystemClipboard(appContext)
+        val encoded = com.example.kitty.TerminalOscState.encodeBase64(clipText)
+        val response = "\u001b]52;${req.selectionTarget};$encoded\u001b\\"
+        val bytes = response.toByteArray(Charsets.UTF_8)
+        if (tab.sshClient != null) {
+            tab.sshClient?.sendBytes(bytes)
+        } else {
+            tab.stdinFlow.emitBytes(bytes, normalizeNewlinesToCr = false)
+        }
+    }
+
+    fun denyOsc52ClipboardRead(tabId: String = _activeTabId.value) {
+        val tab = _tabs.value.find { it.id == tabId } ?: getActiveTab() ?: return
+        tab.buffer.oscState.consumeOsc52ClipboardRead()
+    }
+
+    fun executeOsc88Resume(tabId: String = _activeTabId.value) {
+        val tab = _tabs.value.find { it.id == tabId } ?: getActiveTab() ?: return
+        val spec = tab.buffer.oscState.snapshot.value.resumeSpec88 ?: return
+        if (spec.isExpired()) {
+            tab.buffer.oscState.clearResume88(spec.id)
+            return
+        }
+        val fullCmd = if (!spec.cwd.isNullOrBlank()) {
+            val escapedCwd = spec.cwd.replace("'", "'\\''")
+            "cd '$escapedCwd' && ${spec.command}\r"
+        } else {
+            "${spec.command}\r"
+        }
+        tab.buffer.recordUserInput()
+        tab.stdinFlow.emitText(fullCmd)
+        tab.buffer.oscState.dismissResume88Banner()
+    }
+
+    fun dismissOsc88ResumePrompt(tabId: String = _activeTabId.value) {
+        val tab = _tabs.value.find { it.id == tabId } ?: getActiveTab() ?: return
+        tab.buffer.oscState.dismissResume88Banner()
+    }
+
+    fun clearOsc88Resume(tabId: String = _activeTabId.value) {
+        val tab = _tabs.value.find { it.id == tabId } ?: getActiveTab() ?: return
+        tab.buffer.oscState.clearResume88()
+    }
+
     private fun syncKeepAliveService() {
         val ctx = appContext ?: return
         val activeSessions = _tabs.value.filter {
             it.host != null && (it.status == SshConnectionStatus.CONNECTED || it.status == SshConnectionStatus.CONNECTING)
         }
         SshKeepAliveService.updateKeepAliveState(ctx, activeSessions)
+        if (_tabs.value.isNotEmpty()) {
+            com.example.ui.terminal.OscNotificationMonitorService.startServiceIfNeeded(ctx)
+        } else {
+            com.example.ui.terminal.OscNotificationMonitorService.stopServiceIfIdle(ctx)
+        }
     }
 
     private fun refreshTabs() {

@@ -71,6 +71,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.db.AppDatabase
 import com.example.data.model.MacroEntity
+import com.example.kitty.Osc7501State
+import com.example.kitty.Osc9ProgressMode
+import com.example.kitty.OscSessionSnapshot
+import com.example.kitty.TerminalOscState
 
 data class BuiltInCommandSnippet(
     val id: String,
@@ -150,6 +154,12 @@ val DEFAULT_COMMAND_PALETTE_SNIPPETS = listOf(
 fun TerminalCommandMenuOverlay(
     shortcutLabel: String = "Ctrl+P",
     bracketedPasteActive: Boolean = false,
+    initialTab: Int = 0,
+    oscSnapshot: OscSessionSnapshot = OscSessionSnapshot(),
+    onJumpToMark: (Int) -> Unit = {},
+    onExecuteOsc88Resume: () -> Unit = {},
+    onClearOsc88Resume: () -> Unit = {},
+    onSimulateOscSequence: (String) -> Unit = {},
     onSendText: (String) -> Unit,
     onSendRawBytes: (ByteArray) -> Unit,
     onDismiss: () -> Unit
@@ -159,7 +169,7 @@ fun TerminalCommandMenuOverlay(
     val db = remember { AppDatabase.getDatabase(context) }
     val savedMacros by db.macroDao().getAllMacros().collectAsState(initial = emptyList())
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var searchQuery by remember { mutableStateOf("") }
     var multiLineDraft by remember { mutableStateOf("") }
     var useBracketedPaste by remember(bracketedPasteActive) { mutableStateOf(bracketedPasteActive) }
@@ -246,20 +256,26 @@ fun TerminalCommandMenuOverlay(
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        text = { Text("Paste & Voice", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                        text = { Text("Paste & Voice", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
                         modifier = Modifier.testTag("cmd_menu_tab_paste")
                     )
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text("Snippets (${DEFAULT_COMMAND_PALETTE_SNIPPETS.size + savedMacros.size})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                        text = { Text("Snippets (${DEFAULT_COMMAND_PALETTE_SNIPPETS.size + savedMacros.size})", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
                         modifier = Modifier.testTag("cmd_menu_tab_snippets")
                     )
                     Tab(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
-                        text = { Text("Tmux Controls", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                        text = { Text("Tmux", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
                         modifier = Modifier.testTag("cmd_menu_tab_tmux")
+                    )
+                    Tab(
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
+                        text = { Text("Status & OSC", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                        modifier = Modifier.testTag("cmd_menu_tab_osc")
                     )
                 }
 
@@ -563,6 +579,391 @@ fun TerminalCommandMenuOverlay(
                                 }
                             }
                         }
+                    }
+
+                    3 -> {
+                        OscStatusInspectorSection(
+                            oscSnapshot = oscSnapshot,
+                            onJumpToMark = { row ->
+                                onJumpToMark(row)
+                                onDismiss()
+                            },
+                            onExecuteOsc88Resume = {
+                                onExecuteOsc88Resume()
+                                onDismiss()
+                            },
+                            onClearOsc88Resume = onClearOsc88Resume,
+                            onSimulateOscSequence = onSimulateOscSequence
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OscStatusInspectorSection(
+    oscSnapshot: OscSessionSnapshot,
+    onJumpToMark: (Int) -> Unit,
+    onExecuteOsc88Resume: () -> Unit,
+    onClearOsc88Resume: () -> Unit,
+    onSimulateOscSequence: (String) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 420.dp)
+            .testTag("osc_status_inspector_list"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // 1. Program Status (OSC 7501)
+        item {
+            Surface(
+                color = Color(0xFF1E293B),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Program Status (OSC 7501)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = Color(0xFF38BDF8)
+                        )
+                        if (oscSnapshot.tasks7501.isNotEmpty()) {
+                            Text(
+                                text = "Clear",
+                                fontSize = 11.sp,
+                                color = Color(0xFFF87171),
+                                modifier = Modifier
+                                    .clickable { onSimulateOscSequence("\u001b]7501;state=clear\u0007") }
+                                    .testTag("osc7501_clear_button")
+                            )
+                        }
+                    }
+                    if (oscSnapshot.tasks7501.isEmpty()) {
+                        Text(
+                            text = "No active OSC 7501 tasks reported by CLI agents or build tools.",
+                            fontSize = 11.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                    } else {
+                        oscSnapshot.tasks7501.values.forEach { task ->
+                            val stateColor = when (task.state) {
+                                Osc7501State.BLOCKED -> Color(0xFFF59E0B)
+                                Osc7501State.ERROR -> Color(0xFFEF4444)
+                                Osc7501State.WORKING -> Color(0xFF38BDF8)
+                                Osc7501State.DONE -> Color(0xFF10B981)
+                                Osc7501State.IDLE -> Color(0xFF94A3B8)
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${task.app ?: task.id} • ${task.state.wireName.uppercase()}${task.kind?.let { " ($it)" } ?: ""}",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.5.sp,
+                                    color = stateColor
+                                )
+                                if (task.progress != null) {
+                                    Text(
+                                        text = "${task.progress}%",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                            if (!task.title.isNullOrBlank() || !task.message.isNullOrBlank()) {
+                                Text(
+                                    text = listOfNotNull(task.title, task.message).joinToString(" — "),
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFCBD5E1)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. iTerm2 Status Bar (OSC 21337) & Progress (OSC 9;4)
+        item {
+            Surface(
+                color = Color(0xFF1E293B),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(
+                        text = "iTerm2 Status (OSC 21337) & Progress (OSC 9;4)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = Color(0xFFA855F7)
+                    )
+                    val st = oscSnapshot.status21337
+                    val prog = oscSnapshot.progress9
+                    if (!st.isActive && prog.mode == Osc9ProgressMode.HIDDEN) {
+                        Text(
+                            text = "No active OSC 21337 status bar or OSC 9;4 progress bar.",
+                            fontSize = 11.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                    } else {
+                        if (st.isActive) {
+                            Text(
+                                text = "Status: ${st.status ?: "—"} ${st.detail?.let { "• $it" } ?: ""}",
+                                fontSize = 11.5.sp,
+                                color = Color.White
+                            )
+                        }
+                        if (prog.mode != Osc9ProgressMode.HIDDEN) {
+                            Text(
+                                text = "Progress Mode: ${prog.mode.name} (${prog.progress}%)",
+                                fontSize = 11.sp,
+                                color = Color(0xFF38BDF8)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. UAPI Hierarchical Context Stack (OSC 3008 / systemd)
+        item {
+            Surface(
+                color = Color(0xFF1E293B),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(
+                        text = "Hierarchical Context Stack (OSC 3008 / systemd)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = Color(0xFF10B981)
+                    )
+                    if (oscSnapshot.contextStack3008.isEmpty()) {
+                        Text(
+                            text = "No active OSC 3008 contexts on stack.",
+                            fontSize = 11.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                    } else {
+                        oscSnapshot.contextStack3008.forEachIndexed { idx, ctx ->
+                            val who = listOfNotNull(ctx.user, ctx.hostname).joinToString("@")
+                            Text(
+                                text = "${"  ".repeat(idx)}↳ [${ctx.type}] ${who.ifEmpty { ctx.id }} ${ctx.cwd ?: ""} ${ctx.comm?.let { "($it)" } ?: ""}".trim(),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = Color.White
+                            )
+                        }
+                    }
+                    oscSnapshot.lastClosedContext3008?.let { closed ->
+                        Text(
+                            text = "Last closed: [${closed.type}] ${closed.id}${closed.exitCode?.let { " (exit $it)" } ?: ""}",
+                            fontSize = 10.5.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Terminal Resume Protocol (OSC 88)
+        item {
+            Surface(
+                color = Color(0xFF1E293B),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(
+                        text = "Terminal Resume Protocol (OSC 88)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = Color(0xFFF59E0B)
+                    )
+                    val spec = oscSnapshot.resumeSpec88
+                    if (spec == null || spec.isExpired()) {
+                        Text(
+                            text = "No OSC 88 resume command currently armed.",
+                            fontSize = 11.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                    } else {
+                        Text(
+                            text = "${spec.label ?: "Armed Resume"}: ${spec.command}",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.5.sp,
+                            color = Color.White
+                        )
+                        if (!spec.cwd.isNullOrBlank()) {
+                            Text(
+                                text = "cwd: ${spec.cwd}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onExecuteOsc88Resume,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                                modifier = Modifier.testTag("osc88_inspector_run_button")
+                            ) {
+                                Text("Run Armed Command", fontSize = 11.sp)
+                            }
+                            OutlinedButton(
+                                onClick = onClearOsc88Resume,
+                                modifier = Modifier.testTag("osc88_inspector_clear_button")
+                            ) {
+                                Text("Disarm", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Semantic Prompts (OSC 133) & iTerm2 UserVars / Marks (OSC 1337)
+        item {
+            Surface(
+                color = Color(0xFF1E293B),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(
+                        text = "Semantic Prompts (OSC 133) & iTerm2 (OSC 1337)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = Color(0xFF38BDF8)
+                    )
+                    val p133 = oscSnapshot.prompt133
+                    Text(
+                        text = "Prompt Phase: ${p133.phase.name} • Last Exit: ${p133.lastExitCode?.toString() ?: "—"}${p133.lastDurationMs?.let { " (${it}ms)" } ?: ""}",
+                        fontSize = 11.sp,
+                        color = Color.White
+                    )
+                    if (!oscSnapshot.resolvedBadge1337.isNullOrBlank()) {
+                        Text(
+                            text = "Badge (OSC 1337): ${oscSnapshot.resolvedBadge1337}",
+                            fontSize = 11.sp,
+                            color = Color(0xFFA855F7)
+                        )
+                    }
+                    if (oscSnapshot.userVars1337.isNotEmpty()) {
+                        Text(
+                            text = "UserVars: " + oscSnapshot.userVars1337.entries.joinToString(", ") { "${it.key}=${it.value}" },
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.5.sp,
+                            color = Color(0xFFCBD5E1)
+                        )
+                    }
+                    if (oscSnapshot.marks.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Scrollback Marks (Tap to Jump):",
+                            fontSize = 11.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            oscSnapshot.marks.takeLast(8).forEach { mark ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { onJumpToMark(mark.absRow) },
+                                    label = {
+                                        Text(
+                                            text = "${mark.label} (row ${mark.absRow}${mark.exitCode?.let { ", exit $it" } ?: ""})",
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. 1-Tap Live OSC Protocol Simulators for testing
+        item {
+            Surface(
+                color = Color(0xFF1E293B),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(
+                        text = "Test / Emit OSC Sequences Locally",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                val msgB64 = TerminalOscState.encodeBase64("Allow file edit in src/main.rs?")
+                                onSimulateOscSequence("\u001b]7501;state=blocked:id=agent:kind=permission:app=Claude:msg=$msgB64\u0007")
+                            },
+                            label = { Text("OSC 7501 Blocked", fontSize = 10.sp) },
+                            modifier = Modifier.testTag("sim_osc7501_blocked_chip")
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                onSimulateOscSequence("\u001b]21337;status=Building release APK;indicator=#22C55E;detail=step 4/5\u0007")
+                            },
+                            label = { Text("OSC 21337 Status", fontSize = 10.sp) },
+                            modifier = Modifier.testTag("sim_osc21337_chip")
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                onSimulateOscSequence("\u001b]3008;start=ctx1;type=container;user=root;hostname=prod-db;cwd=/var/lib/pgsql\u0007")
+                            },
+                            label = { Text("OSC 3008 Context", fontSize = 10.sp) },
+                            modifier = Modifier.testTag("sim_osc3008_chip")
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                val cmdB64 = TerminalOscState.encodeBase64("tmux attach -t main")
+                                val lblB64 = TerminalOscState.encodeBase64("Reattach Tmux")
+                                onSimulateOscSequence("\u001b]88;arm;id=tmux;cmd=$cmdB64;label=$lblB64;ttl=3600\u0007")
+                            },
+                            label = { Text("OSC 88 Arm", fontSize = 10.sp) },
+                            modifier = Modifier.testTag("sim_osc88_arm_chip")
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                onSimulateOscSequence("\u001b]9;4;1;68\u0007")
+                            },
+                            label = { Text("OSC 9;4 Progress 68%", fontSize = 10.sp) },
+                            modifier = Modifier.testTag("sim_osc9_progress_chip")
+                        )
                     }
                 }
             }
