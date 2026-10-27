@@ -22,26 +22,40 @@ data class TerminalCell(
     var char: Char = ' ',
     var fgColor: Color? = null,
     var bgColor: Color? = null,
+    var underlineColor: Color? = null,
     var isBold: Boolean = false,
+    var isDim: Boolean = false,
     var isItalic: Boolean = false,
     var isUnderline: Boolean = false,
+    var isDoubleUnderline: Boolean = false,
     var isUndercurl: Boolean = false,
+    var isDottedUnderline: Boolean = false,
+    var isDashedUnderline: Boolean = false,
+    var isOverline: Boolean = false,
     var isStrikethrough: Boolean = false,
     var isInverse: Boolean = false,
     var isBlink: Boolean = false,
+    var isConcealed: Boolean = false,
     var kittyImageId: Int? = null
 ) {
     fun reset() {
         char = ' '
         fgColor = null
         bgColor = null
+        underlineColor = null
         isBold = false
+        isDim = false
         isItalic = false
         isUnderline = false
+        isDoubleUnderline = false
         isUndercurl = false
+        isDottedUnderline = false
+        isDashedUnderline = false
+        isOverline = false
         isStrikethrough = false
         isInverse = false
         isBlink = false
+        isConcealed = false
         kittyImageId = null
     }
 }
@@ -60,6 +74,8 @@ class PrimitiveTerminalRow(cols: Int) {
         private set
     var bgArgb: IntArray = IntArray(capacity)
         private set
+    var underlineArgb: IntArray = IntArray(capacity)
+        private set
     var styleFlags: IntArray = IntArray(capacity)
         private set
 
@@ -67,6 +83,7 @@ class PrimitiveTerminalRow(cols: Int) {
         chars.fill(' ')
         fgArgb.fill(0)
         bgArgb.fill(0)
+        underlineArgb.fill(0)
         styleFlags.fill(0)
     }
 
@@ -77,6 +94,7 @@ class PrimitiveTerminalRow(cols: Int) {
             chars.fill(' ', s, e)
             fgArgb.fill(0, s, e)
             bgArgb.fill(0, s, e)
+            underlineArgb.fill(0, s, e)
             styleFlags.fill(0, s, e)
         }
     }
@@ -86,17 +104,20 @@ class PrimitiveTerminalRow(cols: Int) {
         val newChars = CharArray(newCols) { ' ' }
         val newFg = IntArray(newCols)
         val newBg = IntArray(newCols)
+        val newUl = IntArray(newCols)
         val newFlags = IntArray(newCols)
 
         val copyLen = minOf(capacity, newCols)
         System.arraycopy(chars, 0, newChars, 0, copyLen)
         System.arraycopy(fgArgb, 0, newFg, 0, copyLen)
         System.arraycopy(bgArgb, 0, newBg, 0, copyLen)
+        System.arraycopy(underlineArgb, 0, newUl, 0, copyLen)
         System.arraycopy(styleFlags, 0, newFlags, 0, copyLen)
 
         chars = newChars
         fgArgb = newFg
         bgArgb = newBg
+        underlineArgb = newUl
         styleFlags = newFlags
         capacity = newCols
     }
@@ -105,6 +126,7 @@ class PrimitiveTerminalRow(cols: Int) {
         chars[toCol] = chars[fromCol]
         fgArgb[toCol] = fgArgb[fromCol]
         bgArgb[toCol] = bgArgb[fromCol]
+        underlineArgb[toCol] = underlineArgb[fromCol]
         styleFlags[toCol] = styleFlags[fromCol]
     }
 }
@@ -128,8 +150,15 @@ class TerminalBuffer(
         const val STYLE_STRIKETHROUGH = 1 shl 4
         const val STYLE_INVERSE = 1 shl 5
         const val STYLE_BLINK = 1 shl 6
+        const val STYLE_DIM = 1 shl 7
         const val STYLE_HAS_FG = 1 shl 8
         const val STYLE_HAS_BG = 1 shl 9
+        const val STYLE_DOUBLE_UNDERLINE = 1 shl 10
+        const val STYLE_OVERLINE = 1 shl 11
+        const val STYLE_CONCEAL = 1 shl 12
+        const val STYLE_HAS_UNDERLINE_COLOR = 1 shl 13
+        const val STYLE_DOTTED_UNDERLINE = 1 shl 14
+        const val STYLE_DASHED_UNDERLINE = 1 shl 15
 
         // 60fps frame budget (~16ms per frame)
         const val FRAME_INTERVAL_60FPS_MS = 16L
@@ -143,7 +172,14 @@ class TerminalBuffer(
             inverse: Boolean,
             blink: Boolean,
             hasFg: Boolean,
-            hasBg: Boolean
+            hasBg: Boolean,
+            dim: Boolean = false,
+            doubleUnderline: Boolean = false,
+            dottedUnderline: Boolean = false,
+            dashedUnderline: Boolean = false,
+            overline: Boolean = false,
+            conceal: Boolean = false,
+            hasUnderlineColor: Boolean = false
         ): Int {
             var flags = 0
             if (bold) flags = flags or STYLE_BOLD
@@ -153,9 +189,57 @@ class TerminalBuffer(
             if (strikethrough) flags = flags or STYLE_STRIKETHROUGH
             if (inverse) flags = flags or STYLE_INVERSE
             if (blink) flags = flags or STYLE_BLINK
+            if (dim) flags = flags or STYLE_DIM
             if (hasFg) flags = flags or STYLE_HAS_FG
             if (hasBg) flags = flags or STYLE_HAS_BG
+            if (doubleUnderline) flags = flags or STYLE_DOUBLE_UNDERLINE
+            if (dottedUnderline) flags = flags or STYLE_DOTTED_UNDERLINE
+            if (dashedUnderline) flags = flags or STYLE_DASHED_UNDERLINE
+            if (overline) flags = flags or STYLE_OVERLINE
+            if (conceal) flags = flags or STYLE_CONCEAL
+            if (hasUnderlineColor) flags = flags or STYLE_HAS_UNDERLINE_COLOR
             return flags
+        }
+
+        /**
+         * Translates ASCII `0x60..0x7E` in VT100 DEC Special Graphics (`ESC ( 0`) mode
+         * into Unicode box-drawing and symbol glyphs.
+         */
+        fun translateDecSpecialGraphic(c: Char): Char {
+            return when (c) {
+                '`' -> '\u25C6' // ◆ Diamond
+                'a' -> '\u2592' // ▒ Checkerboard
+                'b' -> '\u2409' // ␉ HT
+                'c' -> '\u240C' // ␌ FF
+                'd' -> '\u240D' // ␍ CR
+                'e' -> '\u240A' // ␊ LF
+                'f' -> '\u00B0' // ° Degree
+                'g' -> '\u00B1' // ± Plus/minus
+                'h' -> '\u2424' // ␤ NL
+                'i' -> '\u240B' // ␋ VT
+                'j' -> '\u2518' // ┘ Lower-right corner
+                'k' -> '\u2510' // ┐ Upper-right corner
+                'l' -> '\u250C' // ┌ Upper-left corner
+                'm' -> '\u2514' // └ Lower-left corner
+                'n' -> '\u253C' // ┼ Crossing lines
+                'o' -> '\u23BA' // ⎺ Scan line 1
+                'p' -> '\u23BB' // ⎻ Scan line 3
+                'q' -> '\u2500' // ─ Horizontal line
+                'r' -> '\u23BC' // ⎼ Scan line 7
+                's' -> '\u23BD' // ⎽ Scan line 9
+                't' -> '\u251C' // ├ Left tee
+                'u' -> '\u2524' // ┤ Right tee
+                'v' -> '\u2534' // ┴ Bottom tee
+                'w' -> '\u252C' // ┬ Top tee
+                'x' -> '\u2502' // │ Vertical line
+                'y' -> '\u2264' // ≤ Less than or equal
+                'z' -> '\u2265' // ≥ Greater than or equal
+                '{' -> '\u03C0' // π Pi
+                '|' -> '\u2260' // ≠ Not equal
+                '}' -> '\u00A3' // £ UK pound
+                '~' -> '\u00B7' // · Centered dot
+                else -> c
+            }
         }
     }
 
@@ -182,9 +266,17 @@ class TerminalBuffer(
     private var scrollTop: Int = 0
     private var scrollBottom: Int = rows - 1
 
-    // Saved cursor for ESC 7 / 8 and CSI s / u
+    // G0/G1 Character Set state ('B' = US-ASCII, '0' = DEC Special Graphics) and Shift-Out/Shift-In state
+    var g0Charset: Char = 'B'
+    var g1Charset: Char = 'B'
+    var useG1Charset: Boolean = false
+
+    // Saved cursor & charset state for ESC 7 / 8 and CSI s / u
     private var savedCursorCol: Int = 0
     private var savedCursorRow: Int = 0
+    private var savedG0Charset: Char = 'B'
+    private var savedG1Charset: Char = 'B'
+    private var savedUseG1Charset: Boolean = false
 
     // View scroll offset in scrollback buffer (0 = bottom / live view)
     var scrollOffset: Int = 0
@@ -285,6 +377,12 @@ class TerminalBuffer(
         cursorRow = 0
         savedCursorCol = 0
         savedCursorRow = 0
+        g0Charset = 'B'
+        g1Charset = 'B'
+        useG1Charset = false
+        savedG0Charset = 'B'
+        savedG1Charset = 'B'
+        savedUseG1Charset = false
         markAllDirty()
     }
 
@@ -480,7 +578,8 @@ class TerminalBuffer(
         c: Char,
         fgArgbColor: Int,
         bgArgbColor: Int,
-        packedStyleFlags: Int
+        packedStyleFlags: Int,
+        underlineArgbColor: Int = 0
     ) {
         when (c) {
             '\r' -> {
@@ -500,6 +599,16 @@ class TerminalBuffer(
                 cursorCol = nextTab.coerceAtMost(cols - 1)
                 return
             }
+            '\u000e' -> {
+                // SO (Shift Out): activate G1 character set
+                useG1Charset = true
+                return
+            }
+            '\u000f' -> {
+                // SI (Shift In): activate G0 character set
+                useG1Charset = false
+                return
+            }
             '\u0007' -> {
                 return
             }
@@ -512,13 +621,21 @@ class TerminalBuffer(
             index()
         }
 
+        val activeCharset = if (useG1Charset) g1Charset else g0Charset
+        val mappedChar = if (activeCharset == '0' && c in '\u0060'..'\u007e') {
+            translateDecSpecialGraphic(c)
+        } else {
+            c
+        }
+
         val screen = activeScreen()
         if (cursorRow in 0 until rows && cursorCol in 0 until cols) {
             val row = screen[cursorRow]
             if (cursorCol < row.capacity) {
-                row.chars[cursorCol] = c
+                row.chars[cursorCol] = mappedChar
                 row.fgArgb[cursorCol] = fgArgbColor
                 row.bgArgb[cursorCol] = bgArgbColor
+                row.underlineArgb[cursorCol] = underlineArgbColor
                 row.styleFlags[cursorCol] = packedStyleFlags
             }
 
@@ -807,12 +924,18 @@ class TerminalBuffer(
     fun saveCursor() {
         savedCursorCol = cursorCol
         savedCursorRow = cursorRow
+        savedG0Charset = g0Charset
+        savedG1Charset = g1Charset
+        savedUseG1Charset = useG1Charset
     }
 
     @Synchronized
     fun restoreCursor() {
         cursorCol = savedCursorCol.coerceIn(0, (cols - 1).coerceAtLeast(0))
         cursorRow = savedCursorRow.coerceIn(0, (rows - 1).coerceAtLeast(0))
+        g0Charset = savedG0Charset
+        g1Charset = savedG1Charset
+        useG1Charset = savedUseG1Charset
         markDirty(cursorRow)
     }
 
@@ -842,6 +965,36 @@ class TerminalBuffer(
         }
     }
 
+    private fun buildCellFromPrimitive(prim: PrimitiveTerminalRow, col: Int): TerminalCell {
+        val flags = prim.styleFlags[col]
+        return TerminalCell(
+            char = prim.chars[col],
+            fgColor = if ((flags and STYLE_HAS_FG) != 0) Color(prim.fgArgb[col]) else null,
+            bgColor = if ((flags and STYLE_HAS_BG) != 0) Color(prim.bgArgb[col]) else null,
+            underlineColor = if ((flags and STYLE_HAS_UNDERLINE_COLOR) != 0) Color(prim.underlineArgb[col]) else null,
+            isBold = (flags and STYLE_BOLD) != 0,
+            isDim = (flags and STYLE_DIM) != 0,
+            isItalic = (flags and STYLE_ITALIC) != 0,
+            isUnderline = (flags and STYLE_UNDERLINE) != 0,
+            isDoubleUnderline = (flags and STYLE_DOUBLE_UNDERLINE) != 0,
+            isUndercurl = (flags and STYLE_UNDERCURL) != 0,
+            isDottedUnderline = (flags and STYLE_DOTTED_UNDERLINE) != 0,
+            isDashedUnderline = (flags and STYLE_DASHED_UNDERLINE) != 0,
+            isOverline = (flags and STYLE_OVERLINE) != 0,
+            isStrikethrough = (flags and STYLE_STRIKETHROUGH) != 0,
+            isInverse = (flags and STYLE_INVERSE) != 0,
+            isBlink = (flags and STYLE_BLINK) != 0,
+            isConcealed = (flags and STYLE_CONCEAL) != 0
+        )
+    }
+
+    @Synchronized
+    fun getCell(row: Int, col: Int): TerminalCell {
+        val prim = getVisiblePrimitiveRow(row)
+        val safeCol = col.coerceIn(0, (prim.capacity - 1).coerceAtLeast(0))
+        return buildCellFromPrimitive(prim, safeCol)
+    }
+
     /**
      * Returns a [TerminalCell] array representation of [screenRow] for compatibility with external callers and tests.
      */
@@ -849,21 +1002,7 @@ class TerminalBuffer(
     fun getVisibleRow(screenRow: Int): Array<TerminalCell> {
         val prim = getVisiblePrimitiveRow(screenRow)
         val count = minOf(cols, prim.capacity)
-        return Array(count) { c ->
-            val flags = prim.styleFlags[c]
-            TerminalCell(
-                char = prim.chars[c],
-                fgColor = if ((flags and STYLE_HAS_FG) != 0) Color(prim.fgArgb[c]) else null,
-                bgColor = if ((flags and STYLE_HAS_BG) != 0) Color(prim.bgArgb[c]) else null,
-                isBold = (flags and STYLE_BOLD) != 0,
-                isItalic = (flags and STYLE_ITALIC) != 0,
-                isUnderline = (flags and STYLE_UNDERLINE) != 0,
-                isUndercurl = (flags and STYLE_UNDERCURL) != 0,
-                isStrikethrough = (flags and STYLE_STRIKETHROUGH) != 0,
-                isInverse = (flags and STYLE_INVERSE) != 0,
-                isBlink = (flags and STYLE_BLINK) != 0
-            )
-        }
+        return Array(count) { c -> buildCellFromPrimitive(prim, c) }
     }
 
     @Synchronized

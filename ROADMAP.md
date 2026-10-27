@@ -86,20 +86,20 @@ Fixes broken layout rendering in `vim` splits, `tmux`, and `htop`.
 
 ---
 
-## Phase 4: DEC Special Graphics (`ESC ( 0`, `SO`/`SI`) & Extended SGR / TrueColor Colons `[PENDING]`
+## Phase 4: DEC Special Graphics (`ESC ( 0`, `SO`/`SI`) & Extended SGR / TrueColor Colons `[COMPLETED]`
 
 Fixes `ncurses` ACS box-drawing characters rendering as ASCII letters and repairs SGR dim/underline/colon-RGB parsing.
 
 ### Tasks
-- [ ] **DEC Special Graphics (`AnsiParser.kt`, `TerminalBuffer.kt`):** Track `G0`/`G1` character sets (`ESC ( B`, `ESC ( 0`, `ESC ) B`, `ESC ) 0`) and active shift state (`SO` `0x0E` -> `G1`, `SI` `0x0F` -> `G0`), mapping `0x60..0x7E` in DEC Special Graphics mode to Unicode box-drawing glyphs (`─`, `│`, `┌`, `┐`, `└`, `┘`, `┼`, `◆`, etc.).
-- [ ] **SGR fixes (`AnsiParser.kt`, `TerminalBuffer.kt`):**
+- [x] **DEC Special Graphics (`AnsiParser.kt`, `TerminalBuffer.kt`):** Track `G0`/`G1` character sets (`ESC ( B`, `ESC ( 0`, `ESC ) B`, `ESC ) 0`) and active shift state (`SO` `0x0E` -> `G1`, `SI` `0x0F` -> `G0`), mapping `0x60..0x7E` in DEC Special Graphics mode to Unicode box-drawing glyphs (`─`, `│`, `┌`, `┐`, `└`, `┘`, `┼`, `◆`, etc.).
+- [x] **SGR fixes (`AnsiParser.kt`, `TerminalBuffer.kt`):**
   - Separate `SGR 2` (dim/faint) from `SGR 1` (bold) so `SGR 2` dims text rather than clearing bold, and `SGR 22` resets both bold and dim.
   - Add support for `SGR 21` (double underline), `SGR 53`/`55` (overline on/off), `SGR 8`/`28` (conceal/reveal), and `SGR 58`/`59` (underline color and reset).
   - Support ITU T.416 colon-separated subparameters (`38:2::r:g:b`, `38:2:r:g:b`, `48:2::r:g:b`, `58:2::r:g:b`, `4:x` curly/dotted underline styles).
 
 ### Verification & Tests
-- [ ] Unit test: `ESC(0` followed by `lqk` and `ESC(B` renders `┌─┐` in the buffer cells.
-- [ ] Unit test: `ESC[1;2m` enables both bold and dim; `ESC[22m` clears both; `ESC[38:2::255:128:0m` sets foreground RGB `(255, 128, 0)`.
+- [x] Unit test: `ESC(0` followed by `lqk` and `ESC(B` renders `┌─┐` in the buffer cells.
+- [x] Unit test: `ESC[1;2m` enables both bold and dim; `ESC[22m` clears both; `ESC[38:2::255:128:0m` sets foreground RGB `(255, 128, 0)`.
 
 ---
 

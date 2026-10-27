@@ -200,6 +200,7 @@ fun KittyHardwareCanvas(
                 val rowChars = primRow.chars
                 val rowFg = primRow.fgArgb
                 val rowBg = primRow.bgArgb
+                val rowUl = primRow.underlineArgb
                 val rowFlags = primRow.styleFlags
 
                 val yTop = r * cellHeight
@@ -254,7 +255,8 @@ fun KittyHardwareCanvas(
                     }
 
                     val ch = rowChars[c]
-                    chars[c] = if (ch == '\u0000') ' ' else ch
+                    val isConcealed = (flags and TerminalBuffer.STYLE_CONCEAL) != 0
+                    chars[c] = if (ch == '\u0000' || isConcealed) ' ' else ch
                 }
                 if (bgStartCol != -1) {
                     bgPaint.color = currentBgColor
@@ -271,32 +273,78 @@ fun KittyHardwareCanvas(
                 var runStart = -1
                 var runLastNonSpace = -1
                 var runFg = 0
+                var runUlColor = 0
                 var runStyleMask = 0
 
                 val textStyleMask = TerminalBuffer.STYLE_BOLD or
+                    TerminalBuffer.STYLE_DIM or
                     TerminalBuffer.STYLE_ITALIC or
                     TerminalBuffer.STYLE_UNDERLINE or
+                    TerminalBuffer.STYLE_DOUBLE_UNDERLINE or
                     TerminalBuffer.STYLE_UNDERCURL or
+                    TerminalBuffer.STYLE_DOTTED_UNDERLINE or
+                    TerminalBuffer.STYLE_DASHED_UNDERLINE or
+                    TerminalBuffer.STYLE_OVERLINE or
                     TerminalBuffer.STYLE_STRIKETHROUGH
 
                 fun flushTextRun() {
                     if (runStart != -1 && runLastNonSpace >= runStart) {
                         val runLen = runLastNonSpace - runStart + 1
                         val runX = runStart * cellWidth
+                        val runEndX = (runLastNonSpace + 1) * cellWidth
                         val isBold = (runStyleMask and TerminalBuffer.STYLE_BOLD) != 0
                         val isItalic = (runStyleMask and TerminalBuffer.STYLE_ITALIC) != 0
                         val isUnderline = (runStyleMask and TerminalBuffer.STYLE_UNDERLINE) != 0
+                        val isDoubleUnderline = (runStyleMask and TerminalBuffer.STYLE_DOUBLE_UNDERLINE) != 0
                         val isUndercurl = (runStyleMask and TerminalBuffer.STYLE_UNDERCURL) != 0
+                        val isDottedUnderline = (runStyleMask and TerminalBuffer.STYLE_DOTTED_UNDERLINE) != 0
+                        val isDashedUnderline = (runStyleMask and TerminalBuffer.STYLE_DASHED_UNDERLINE) != 0
+                        val isOverline = (runStyleMask and TerminalBuffer.STYLE_OVERLINE) != 0
                         val isStrike = (runStyleMask and TerminalBuffer.STYLE_STRIKETHROUGH) != 0
+                        val hasCustomUlColor = runUlColor != 0 && runUlColor != runFg
 
                         textPaint.color = runFg
                         textPaint.isFakeBoldText = isBold
                         textPaint.textSkewX = if (isItalic) -0.25f else 0f
                         textPaint.isStrikeThruText = isStrike
-                        textPaint.isUnderlineText = isUnderline && !isUndercurl
+                        textPaint.isUnderlineText = isUnderline && !isUndercurl && !hasCustomUlColor
 
                         nativeCanvas.drawText(chars, runStart, runLen, runX, yBaseline, textPaint)
 
+                        val effectiveUlColor = if (runUlColor != 0) runUlColor else runFg
+                        if (isUnderline && hasCustomUlColor && !isUndercurl) {
+                            bgPaint.color = effectiveUlColor
+                            val ulY = yBaseline + 2f
+                            nativeCanvas.drawRect(runX, ulY, runEndX, ulY + 1.5f, bgPaint)
+                        }
+                        if (isDoubleUnderline) {
+                            bgPaint.color = effectiveUlColor
+                            val ulY1 = yBaseline + 1.5f
+                            val ulY2 = yBaseline + 3.8f
+                            nativeCanvas.drawRect(runX, ulY1, runEndX, ulY1 + 1.2f, bgPaint)
+                            nativeCanvas.drawRect(runX, ulY2, runEndX, ulY2 + 1.2f, bgPaint)
+                        }
+                        if (isDottedUnderline || isDashedUnderline) {
+                            bgPaint.color = effectiveUlColor
+                            val ulY = yBaseline + 2f
+                            val step = if (isDottedUnderline) 4f else 8f
+                            val mark = if (isDottedUnderline) 2f else 5f
+                            var xPos = runX
+                            while (xPos < runEndX) {
+                                nativeCanvas.drawRect(
+                                    xPos,
+                                    ulY,
+                                    (xPos + mark).coerceAtMost(runEndX),
+                                    ulY + 1.5f,
+                                    bgPaint
+                                )
+                                xPos += step
+                            }
+                        }
+                        if (isOverline) {
+                            bgPaint.color = runFg
+                            nativeCanvas.drawRect(runX, yTop + 1f, runEndX, yTop + 2.5f, bgPaint)
+                        }
                         if (isUndercurl) {
                             undercurlPath.reset()
                             val curlY = yBaseline + 2f
@@ -307,7 +355,7 @@ fun KittyHardwareCanvas(
                                 undercurlPath.quadTo(xLeft + halfW / 2f, curlY - 2.5f, xLeft + halfW, curlY)
                                 undercurlPath.quadTo(xLeft + halfW * 1.5f, curlY + 2.5f, xLeft + cellWidth, curlY)
                             }
-                            bgPaint.color = runFg
+                            bgPaint.color = effectiveUlColor
                             bgPaint.style = Paint.Style.STROKE
                             bgPaint.strokeWidth = 1.6f
                             nativeCanvas.drawPath(undercurlPath, bgPaint)
@@ -319,7 +367,11 @@ fun KittyHardwareCanvas(
                 }
 
                 val decorationMask = TerminalBuffer.STYLE_UNDERLINE or
+                    TerminalBuffer.STYLE_DOUBLE_UNDERLINE or
                     TerminalBuffer.STYLE_UNDERCURL or
+                    TerminalBuffer.STYLE_DOTTED_UNDERLINE or
+                    TerminalBuffer.STYLE_DASHED_UNDERLINE or
+                    TerminalBuffer.STYLE_OVERLINE or
                     TerminalBuffer.STYLE_STRIKETHROUGH
 
                 for (c in 0 until maxCols) {
@@ -332,11 +384,20 @@ fun KittyHardwareCanvas(
                     }
 
                     val isInverse = (flags and TerminalBuffer.STYLE_INVERSE) != 0
-                    val cellFg = if (isInverse) {
+                    val baseFg = if (isInverse) {
                         if ((flags and TerminalBuffer.STYLE_HAS_BG) != 0) rowBg[c] else defaultBgArgb
                     } else {
                         if ((flags and TerminalBuffer.STYLE_HAS_FG) != 0) rowFg[c] else defaultFgArgb
                     }
+                    val cellFg = if ((flags and TerminalBuffer.STYLE_DIM) != 0) {
+                        val rChan = (((baseFg ushr 16) and 0xFF) * 3) / 5
+                        val gChan = (((baseFg ushr 8) and 0xFF) * 3) / 5
+                        val bChan = ((baseFg and 0xFF) * 3) / 5
+                        (baseFg and -0x1000000) or (rChan shl 16) or (gChan shl 8) or bChan
+                    } else {
+                        baseFg
+                    }
+                    val cellUl = if ((flags and TerminalBuffer.STYLE_HAS_UNDERLINE_COLOR) != 0) rowUl[c] else 0
 
                     if (NerdFontGlyphRenderer.isNerdFontGlyph(ch)) {
                         flushTextRun()
@@ -359,14 +420,16 @@ fun KittyHardwareCanvas(
                         runStart = c
                         runLastNonSpace = c
                         runFg = cellFg
+                        runUlColor = cellUl
                         runStyleMask = cellStyle
-                    } else if (cellFg == runFg && cellStyle == runStyleMask) {
+                    } else if (cellFg == runFg && cellUl == runUlColor && cellStyle == runStyleMask) {
                         runLastNonSpace = c
                     } else {
                         flushTextRun()
                         runStart = c
                         runLastNonSpace = c
                         runFg = cellFg
+                        runUlColor = cellUl
                         runStyleMask = cellStyle
                     }
                 }

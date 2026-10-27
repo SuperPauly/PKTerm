@@ -64,36 +64,45 @@ class AnsiParser(
     // Active text formatting state
     private var currentFg: Color? = null
     private var currentBg: Color? = null
+    private var currentUnderlineColor: Color? = null
     private var isBold = false
+    private var isDim = false
     private var isItalic = false
     private var isUnderline = false
+    private var isDoubleUnderline = false
     private var isUndercurl = false
+    private var isDottedUnderline = false
+    private var isDashedUnderline = false
+    private var isOverline = false
     private var isStrikethrough = false
     private var isInverse = false
     private var isBlink = false
+    private var isConcealed = false
+
+    private var pendingCharsetTarget: Char = '('
+    private val sgrSubParams = IntArray(16)
 
     // Pre-packed primitive style state updated on SGR changes for zero-overhead character writes
     private var cachedFgArgb: Int = 0
     private var cachedBgArgb: Int = 0
+    private var cachedUnderlineArgb: Int = 0
     private var cachedStyleFlags: Int = 0
+
+    private fun colorToArgbInt(color: Color): Int {
+        val a = (color.alpha * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+        val r = (color.red * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+        val g = (color.green * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+        val b = (color.blue * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
+    }
 
     private fun refreshCachedPrimitiveStyle() {
         val fg = currentFg
         val bg = currentBg
-        cachedFgArgb = fg?.let {
-            val a = (it.alpha * 255.0f + 0.5f).toInt().coerceIn(0, 255)
-            val r = (it.red * 255.0f + 0.5f).toInt().coerceIn(0, 255)
-            val g = (it.green * 255.0f + 0.5f).toInt().coerceIn(0, 255)
-            val b = (it.blue * 255.0f + 0.5f).toInt().coerceIn(0, 255)
-            (a shl 24) or (r shl 16) or (g shl 8) or b
-        } ?: 0
-        cachedBgArgb = bg?.let {
-            val a = (it.alpha * 255.0f + 0.5f).toInt().coerceIn(0, 255)
-            val r = (it.red * 255.0f + 0.5f).toInt().coerceIn(0, 255)
-            val g = (it.green * 255.0f + 0.5f).toInt().coerceIn(0, 255)
-            val b = (it.blue * 255.0f + 0.5f).toInt().coerceIn(0, 255)
-            (a shl 24) or (r shl 16) or (g shl 8) or b
-        } ?: 0
+        val ul = currentUnderlineColor
+        cachedFgArgb = fg?.let { colorToArgbInt(it) } ?: 0
+        cachedBgArgb = bg?.let { colorToArgbInt(it) } ?: 0
+        cachedUnderlineArgb = ul?.let { colorToArgbInt(it) } ?: 0
         cachedStyleFlags = TerminalBuffer.packStyleFlags(
             bold = isBold,
             italic = isItalic,
@@ -103,7 +112,14 @@ class AnsiParser(
             inverse = isInverse,
             blink = isBlink,
             hasFg = fg != null,
-            hasBg = bg != null
+            hasBg = bg != null,
+            dim = isDim,
+            doubleUnderline = isDoubleUnderline,
+            dottedUnderline = isDottedUnderline,
+            dashedUnderline = isDashedUnderline,
+            overline = isOverline,
+            conceal = isConcealed,
+            hasUnderlineColor = ul != null
         )
     }
 
@@ -177,6 +193,10 @@ class AnsiParser(
             State.NORMAL -> handleNormal(c)
             State.ESC -> handleEsc(c)
             State.ESC_CHARSET -> {
+                when (pendingCharsetTarget) {
+                    '(' -> buffer.g0Charset = c
+                    ')' -> buffer.g1Charset = c
+                }
                 state = State.NORMAL
             }
             State.CSI -> handleCsi(c)
@@ -205,7 +225,8 @@ class AnsiParser(
                     c = c,
                     fgArgbColor = cachedFgArgb,
                     bgArgbColor = cachedBgArgb,
-                    packedStyleFlags = cachedStyleFlags
+                    packedStyleFlags = cachedStyleFlags,
+                    underlineArgbColor = cachedUnderlineArgb
                 )
             }
         }
@@ -230,6 +251,7 @@ class AnsiParser(
                 state = State.KITTY_GRAPHICS
             }
             '(', ')', '*', '+' -> {
+                pendingCharsetTarget = c
                 state = State.ESC_CHARSET
             }
             '7' -> {
@@ -255,7 +277,7 @@ class AnsiParser(
             }
             'c' -> {
                 resetSgr()
-                buffer.applicationCursorKeysMode = false
+                buffer.softReset()
                 buffer.bracketedPasteMode = false
                 buffer.mouseTrackingMode = 0
                 buffer.sgrMouseMode = false
@@ -746,102 +768,221 @@ class AnsiParser(
         }
     }
 
+    private fun clearAllUnderlines() {
+        isUnderline = false
+        isDoubleUnderline = false
+        isUndercurl = false
+        isDottedUnderline = false
+        isDashedUnderline = false
+    }
+
+    /**
+     * Parses `:`-delimited subparameters inside `[segStart, segEnd)` of [paramBuffer] into [sgrSubParams],
+     * using `-1` for empty subparameters (such as the omitted colorspace in `38:2::r:g:b`).
+     */
+    private fun parseColonSubParams(segStart: Int, segEnd: Int): Int {
+        var count = 0
+        var current = 0
+        var hasDigits = false
+        for (i in segStart until segEnd) {
+            val ch = paramBuffer[i]
+            if (ch in '0'..'9') {
+                current = (current * 10 + (ch - '0')).coerceAtMost(65535)
+                hasDigits = true
+            } else if (ch == ':') {
+                if (count < sgrSubParams.size) {
+                    sgrSubParams[count++] = if (hasDigits) current else -1
+                }
+                current = 0
+                hasDigits = false
+            }
+        }
+        if (count < sgrSubParams.size) {
+            sgrSubParams[count++] = if (hasDigits) current else -1
+        }
+        return count
+    }
+
+    /**
+     * Decodes an ITU T.416 colon-separated color specification (`38/48/58 : 5 : idx` or
+     * `38/48/58 : 2 : [colorspace :] r : g : b`).
+     */
+    private fun decodeColonSubParamColor(subCount: Int): Color? {
+        if (subCount < 3) return null
+        return when (sgrSubParams[1]) {
+            5 -> {
+                val colorIdx = sgrSubParams[2]
+                if (colorIdx >= 0) decode256Color(colorIdx) else null
+            }
+            2 -> {
+                if (subCount >= 6) {
+                    // 38:2:colorspace:r:g:b or 38:2::r:g:b
+                    val r = sgrSubParams[3].coerceAtLeast(0).coerceAtMost(255)
+                    val g = sgrSubParams[4].coerceAtLeast(0).coerceAtMost(255)
+                    val b = sgrSubParams[5].coerceAtLeast(0).coerceAtMost(255)
+                    Color(r, g, b)
+                } else if (subCount == 5) {
+                    // 38:2:r:g:b (5-element colon form without colorspace)
+                    val r = sgrSubParams[2].coerceAtLeast(0).coerceAtMost(255)
+                    val g = sgrSubParams[3].coerceAtLeast(0).coerceAtMost(255)
+                    val b = sgrSubParams[4].coerceAtLeast(0).coerceAtMost(255)
+                    Color(r, g, b)
+                } else {
+                    null
+                }
+            }
+            else -> null
+        }
+    }
+
     private fun handleSgr(startIndex: Int, endIndex: Int) {
         if (startIndex >= endIndex) {
             resetSgr()
             return
         }
 
-        // Check for Kitty undercurl sub-parameter "4:3" before parsing integer tokens
-        var hasUndercurl = false
-        for (i in startIndex until endIndex - 2) {
-            if (paramBuffer[i] == '4' && paramBuffer[i + 1] == ':' && paramBuffer[i + 2] == '3') {
-                hasUndercurl = true
-                break
+        // First tokenize top-level `;`-separated segments so colon-separated ITU T.416 subparameters
+        // (`38:2::r:g:b`, `48:2::r:g:b`, `58:2::r:g:b`, `4:x`) are handled as atomic groups without
+        // leaking colorspace or style subparameters into subsequent SGR codes.
+        var segStart = startIndex
+        var pendingSemicolonColorTarget = 0 // 0 = none, 38 = fg, 48 = bg, 58 = underline
+        var pendingSemicolonColorMode = 0   // 0 = awaiting 2/5, 5 = awaiting 256-idx, 2 = awaiting r,g,b
+        var pendingRgbCount = 0
+        var pendingR = 0
+        var pendingG = 0
+
+        while (segStart <= endIndex) {
+            var segEnd = segStart
+            while (segEnd < endIndex && paramBuffer[segEnd] != ';') {
+                segEnd++
             }
-        }
 
-        parseCsiParams(startIndex, endIndex)
-        if (csiParamCount == 0) {
-            resetSgr()
-            return
-        }
+            val subCount = parseColonSubParams(segStart, segEnd)
+            val firstVal = if (subCount > 0 && sgrSubParams[0] >= 0) sgrSubParams[0] else 0
 
-        var idx = 0
-        while (idx < csiParamCount) {
-            val code = csiParams[idx]
-            when (code) {
-                0 -> resetSgr()
-                1 -> isBold = true
-                2 -> isBold = false
-                3 -> isItalic = true
-                4 -> {
-                    if (hasUndercurl && idx + 1 < csiParamCount && csiParams[idx + 1] == 3) {
-                        isUndercurl = true
-                        idx++
-                    } else {
+            if (pendingSemicolonColorTarget != 0) {
+                when (pendingSemicolonColorMode) {
+                    0 -> {
+                        if (firstVal == 5 || firstVal == 2) {
+                            pendingSemicolonColorMode = firstVal
+                            pendingRgbCount = 0
+                        } else {
+                            pendingSemicolonColorTarget = 0
+                        }
+                    }
+                    5 -> {
+                        val decoded = decode256Color(firstVal)
+                        when (pendingSemicolonColorTarget) {
+                            38 -> currentFg = decoded
+                            48 -> currentBg = decoded
+                            58 -> currentUnderlineColor = decoded
+                        }
+                        pendingSemicolonColorTarget = 0
+                        pendingSemicolonColorMode = 0
+                    }
+                    2 -> {
+                        when (pendingRgbCount) {
+                            0 -> {
+                                pendingR = firstVal.coerceIn(0, 255)
+                                pendingRgbCount = 1
+                            }
+                            1 -> {
+                                pendingG = firstVal.coerceIn(0, 255)
+                                pendingRgbCount = 2
+                            }
+                            2 -> {
+                                val b = firstVal.coerceIn(0, 255)
+                                val decoded = Color(pendingR, pendingG, b)
+                                when (pendingSemicolonColorTarget) {
+                                    38 -> currentFg = decoded
+                                    48 -> currentBg = decoded
+                                    58 -> currentUnderlineColor = decoded
+                                }
+                                pendingSemicolonColorTarget = 0
+                                pendingSemicolonColorMode = 0
+                                pendingRgbCount = 0
+                            }
+                        }
+                    }
+                }
+            } else if (subCount > 1) {
+                // Colon-separated subparameter group (e.g., `4:3`, `38:2::255:128:0`, `58:5:196`)
+                when (firstVal) {
+                    4 -> {
+                        clearAllUnderlines()
+                        when (sgrSubParams[1]) {
+                            0 -> { /* underline off */ }
+                            1, -1 -> isUnderline = true
+                            2 -> isDoubleUnderline = true
+                            3 -> isUndercurl = true
+                            4 -> isDottedUnderline = true
+                            5 -> isDashedUnderline = true
+                            else -> isUnderline = true
+                        }
+                    }
+                    38 -> decodeColonSubParamColor(subCount)?.let { currentFg = it }
+                    48 -> decodeColonSubParamColor(subCount)?.let { currentBg = it }
+                    58 -> decodeColonSubParamColor(subCount)?.let { currentUnderlineColor = it }
+                }
+            } else {
+                when (firstVal) {
+                    0 -> resetSgr()
+                    1 -> isBold = true
+                    2 -> isDim = true
+                    3 -> isItalic = true
+                    4 -> {
+                        clearAllUnderlines()
                         isUnderline = true
                     }
-                }
-                5 -> isBlink = true
-                7 -> isInverse = true
-                9 -> isStrikethrough = true
-                22 -> isBold = false
-                23 -> isItalic = false
-                24 -> {
-                    isUnderline = false
-                    isUndercurl = false
-                }
-                25 -> isBlink = false
-                27 -> isInverse = false
-                29 -> isStrikethrough = false
-
-                in 30..37 -> currentFg = theme.getAnsiColor(code - 30)
-                39 -> currentFg = null
-                in 40..47 -> currentBg = theme.getAnsiColor(code - 40)
-                49 -> currentBg = null
-                in 90..97 -> currentFg = theme.getAnsiColor(code - 90 + 8)
-                in 100..107 -> currentBg = theme.getAnsiColor(code - 100 + 8)
-
-                38 -> {
-                    // Extended foreground: 38;5;n (256 color) or 38;2;r;g;b (24-bit TrueColor)
-                    if (idx + 1 < csiParamCount && csiParams[idx + 1] == 5) {
-                        if (idx + 2 < csiParamCount) {
-                            val colorIdx = csiParams[idx + 2]
-                            currentFg = decode256Color(colorIdx)
-                            idx += 2
-                        }
-                    } else if (idx + 1 < csiParamCount && csiParams[idx + 1] == 2) {
-                        if (idx + 4 < csiParamCount) {
-                            val r = csiParams[idx + 2].coerceIn(0, 255)
-                            val g = csiParams[idx + 3].coerceIn(0, 255)
-                            val b = csiParams[idx + 4].coerceIn(0, 255)
-                            currentFg = Color(r, g, b)
-                            idx += 4
-                        }
+                    5, 6 -> isBlink = true
+                    7 -> isInverse = true
+                    8 -> isConcealed = true
+                    9 -> isStrikethrough = true
+                    21 -> {
+                        clearAllUnderlines()
+                        isDoubleUnderline = true
                     }
-                }
-                48 -> {
-                    // Extended background: 48;5;n or 48;2;r;g;b
-                    if (idx + 1 < csiParamCount && csiParams[idx + 1] == 5) {
-                        if (idx + 2 < csiParamCount) {
-                            val colorIdx = csiParams[idx + 2]
-                            currentBg = decode256Color(colorIdx)
-                            idx += 2
-                        }
-                    } else if (idx + 1 < csiParamCount && csiParams[idx + 1] == 2) {
-                        if (idx + 4 < csiParamCount) {
-                            val r = csiParams[idx + 2].coerceIn(0, 255)
-                            val g = csiParams[idx + 3].coerceIn(0, 255)
-                            val b = csiParams[idx + 4].coerceIn(0, 255)
-                            currentBg = Color(r, g, b)
-                            idx += 4
-                        }
+                    22 -> {
+                        isBold = false
+                        isDim = false
                     }
+                    23 -> isItalic = false
+                    24 -> clearAllUnderlines()
+                    25 -> isBlink = false
+                    27 -> isInverse = false
+                    28 -> isConcealed = false
+                    29 -> isStrikethrough = false
+
+                    in 30..37 -> currentFg = theme.getAnsiColor(firstVal - 30)
+                    38 -> {
+                        pendingSemicolonColorTarget = 38
+                        pendingSemicolonColorMode = 0
+                    }
+                    39 -> currentFg = null
+                    in 40..47 -> currentBg = theme.getAnsiColor(firstVal - 40)
+                    48 -> {
+                        pendingSemicolonColorTarget = 48
+                        pendingSemicolonColorMode = 0
+                    }
+                    49 -> currentBg = null
+
+                    53 -> isOverline = true
+                    55 -> isOverline = false
+                    58 -> {
+                        pendingSemicolonColorTarget = 58
+                        pendingSemicolonColorMode = 0
+                    }
+                    59 -> currentUnderlineColor = null
+
+                    in 90..97 -> currentFg = theme.getAnsiColor(firstVal - 90 + 8)
+                    in 100..107 -> currentBg = theme.getAnsiColor(firstVal - 100 + 8)
                 }
             }
-            idx++
+
+            if (segEnd >= endIndex) break
+            segStart = segEnd + 1
         }
+
         refreshCachedPrimitiveStyle()
     }
 
@@ -856,15 +997,23 @@ class AnsiParser(
     private fun resetSgr() {
         currentFg = null
         currentBg = null
+        currentUnderlineColor = null
         isBold = false
+        isDim = false
         isItalic = false
         isUnderline = false
+        isDoubleUnderline = false
         isUndercurl = false
+        isDottedUnderline = false
+        isDashedUnderline = false
+        isOverline = false
         isStrikethrough = false
         isInverse = false
         isBlink = false
+        isConcealed = false
         cachedFgArgb = 0
         cachedBgArgb = 0
+        cachedUnderlineArgb = 0
         cachedStyleFlags = 0
     }
 
