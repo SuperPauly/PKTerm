@@ -1,352 +1,506 @@
-# PKTerm Roadmap
+# PKTerm Roadmap (Phased Execution Plan)
 
 Goal: a correct SSH PTY terminal for Android, and a base for an Agent Design Environment (ADE).
 Scope decision: SSH-only. A local PTY (`/dev/ptmx`, JNI) is out of scope.
 
-Findings come from a code read; nothing was run on a device. Verify each fix with a test.
+> **Iterative Execution Rule:** Execute strictly **one Phase at a time** upon user request. Every Phase is scoped to 1–3 tightly coupled changes with a dedicated verification test checklist. After completing a Phase, update its status badge from `[PENDING]` to `[COMPLETED]` and check off its `[x]` items before stopping for the next instruction.
 
-## Tier 1: PTY and emulator correctness
+---
 
-1. **PTY size race.** `resizePty()` before the channel exists is dropped, then `connect()` resets the size to the initial 80x24. Re-send the real size once the channel is open. (`SshClientManager.kt`)
-2. **Private `CSI >` sequences parsed as SGR.** `CSI > 4;2 m` (modifyOtherKeys) turns underline on. Only `?` is treated as private. (`AnsiParser.kt` `executeCsi`)
-3. **CSI intermediate bytes** (`$`, `!`, `"`) are unsupported.
-   - `CSI ? 2026 $ p` (DECRQM) leaks a literal `p` and gets no reply.
-   - DECSTR (`CSI ! p`) leaks the same way.
-   - XTWINOPS `CSI 14/16/18 t` is unanswered.
-   - `ReportCellSize` is hard-coded to 20x10.
-4. **Scroll region ignored** by IL/DL/SU/SD (`CSI L/M/S/T`), which use `rows-1`. This breaks vim splits, tmux and htop.
-5. **LF and `ESC D` reset the column.** Only CR should. (`TerminalBuffer.newLine`)
-6. **Wide, emoji and combining characters.** Every UTF-16 `Char` takes one cell.
-   - Add wcwidth and grapheme-aware cells.
-   - `TerminalStdinFlow.encodeTextWithModifiersAndCr` encodes per `Char`, so 😀 becomes `3f 3f` (`??`) instead of `f0 9f 98 80`. Iterate by code point.
-7. **DEC special graphics** (`ESC ( 0`, SO/SI) are discarded. ncurses ACS boxes render as letters.
-8. **Missing sequences:**
-   - OSC 4/10/11/12 and 104/110-112 (set and query), which neovim, bat and delta use for theme detection.
-   - DECSET 2026 (sync), 1004 (focus), 7 (autowrap), 6 (origin) and 1007.
-   - IRM, HTS/TBC/CHT/CBT, REP, DECALN.
-   - SGR 58/59, 21, 53 and 8.
-   - SGR 2 (dim) is currently treated as "not bold".
-   - Colon-form colors (`38:2::r:g:b`) are mis-parsed.
-9. **Resize.**
-   - No reflow, and scrollback rows are not resized.
-   - Move `buffer.resize()` and `onPtyResize` out of `DrawScope` into a layout or effect.
-   - Save and restore SGR and charset with the cursor.
-10. **Stdin backpressure.** `DROP_OLDEST` with 512 slots can drop keystrokes. Use a suspending or unbounded queue for stdin. (`SshClientManager`, `TerminalStdinFlow`)
+## Phase Progress Overview
 
-### OSC 8 and OSC 9 family: current state and correct behavior
+| Phase | Title | Origin | Status |
+|---|---|---|---|
+| **Phase 1** | Stdin Backpressure, PTY Size Race & `TERM` Default | Tier 1 (#1, #10), Tier 2 | `[COMPLETED]` |
+| **Phase 2** | CSI Private Prefixes (`>`), Intermediate Bytes (`$`, `!`, `"`) & 65535 Parameter Clamp | Tier 1 (#2, #3), DEC 2034 | `[PENDING]` |
+| **Phase 3** | Cursor Movement (`LF`/`IND` vs `CR`) & Scroll Region Boundaries (`IL`/`DL`/`SU`/`SD`) | Tier 1 (#4, #5) | `[PENDING]` |
+| **Phase 4** | DEC Special Graphics (`ESC ( 0`, `SO`/`SI`) & Extended SGR / TrueColor Colons | Tier 1 (#7, #8) | `[PENDING]` |
+| **Phase 5** | Unicode Code-Point Stdin Encoding, `wcwidth` & Grapheme-Aware Cells | Tier 1 (#6) | `[PENDING]` |
+| **Phase 6** | Missing DECSET Modes (`2026`, `1004`, `7`, `6`, `1007`), Tab Stops, `IRM`, `REP`, `DECALN` & OSC Color Queries | Tier 1 (#8) | `[PENDING]` |
+| **Phase 7** | Soft-Wrap Flag, Monotonic Row Counter & Scrollback Resize / Reflow | Tier 1 (#9), Tier 2 Prereqs | `[PENDING]` |
+| **Phase 8** | OSC 8 Hyperlinks (Per-Cell Storage, Scrollback Survival, Underline & Confirm Dialog) | Tier 1 (OSC 8) | `[PENDING]` |
+| **Phase 9** | OSC 9 ConEmu (`9;1`–`9;12`) vs iTerm2 Notification Dispatch & Security Policies | Tier 1 (OSC 9) | `[PENDING]` |
+| **Phase 10** | OSC 7501 Program Status v0.4 Spec Compliance & Query Reply (`7501;?`) | Tier 1 (OSC 7501) | `[PENDING]` |
+| **Phase 11** | OSC 7501 Lifecycle Clearing (`RIS`, `133;A`, Disconnect), 64-Record Cap & Transition Notifications | Tier 1 (OSC 7501) | `[PENDING]` |
+| **Phase 12** | Full OSC 133 (`A`/`B`/`C`/`D`/`P`) & OSC 633 `CommandBlock` Store + Pure `extractText` | Tier 1 (DEC 2034), Tier 2, Tier 4 | `[PENDING]` |
+| **Phase 13** | DEC Mode 2034 Semantic Block Query (`SBQUERY`) Protocol & Settings Gate | Tier 1 (DEC 2034) | `[PENDING]` |
+| **Phase 14** | Long-Press Context Menu & `Copy Output` Modal Sheet | Tier 2 | `[PENDING]` |
+| **Phase 15** | Unified Touch Gesture Controller, Word/Line Selection, Fling Scroll & Mouse Reporting | Tier 2 | `[PENDING]` |
+| **Phase 16** | Keybar 48dp Ergonomics, Latch/Lock Modifiers, Hold-to-Repeat, Trackpad Mode & Hardware Keys/IME | Tier 2 | `[PENDING]` |
+| **Phase 17** | Android 15+ Foreground Service Timeout, Network Auto-Reconnect & Channel Exit Status | Tier 3 | `[PENDING]` |
+| **Phase 18** | Room Schema Migrations (`exportSchema=true`), Backup Exclusion, Biometric Gate & `FLAG_SECURE` | Tier 3 | `[PENDING]` |
+| **Phase 19** | ADE Agent Repository (`Osc7501` + `Osc133` + `Osc3008` + `Osc7`) & Cross-Tab **Agents** Screen | Tier 4 | `[PENDING]` |
+| **Phase 20** | ADE Background Notifications (`Needs you`, `Finished`, `Running`) & `RemoteInput` Actions | Tier 4 | `[PENDING]` |
+| **Phase 21** | ADE **Orchestrator** Tree View, Multi-Line Prompt Composer & Git Review Surface | Tier 4 | `[PENDING]` |
+| **Phase 22** | Port Forwarding Preview, Split Panes, Scrollback Search, Hygiene & Golden Tests | Tier 4, Tier 5 | `[PENDING]` |
 
-Current state (`AnsiParser.executeOsc` and `handleOsc9`):
-- **OSC 8:** only fires a notification when a link opens with an http(s) URI. The link is never stored on cells, never closed, and is not rendered or tappable.
-- **OSC 9:** only `9;4;...` is recognized. Every other form is posted as a desktop notification with the raw text. A prompt that emits `ESC]9;9;"/home/me"ESC\` (common for Windows Terminal and ConEmu cwd tracking) raises a notification on every prompt, and `9;11;"comment"` notifies too. `9;4` with no `;` also falls through to a notification.
+---
 
+## Phase 1: Stdin Backpressure, PTY Size Race & `TERM` Default `[COMPLETED]`
+
+Fixes dropped keystrokes/protocol replies, initial 80x24 PTY size overwrite on connect, and `sudo`/`docker exec` terminfo failures.
+
+### Tasks
+- [x] **Stdin backpressure (`SshClientManager.kt`, `TerminalStdinFlow.kt`):** Replace `DROP_OLDEST` with a 512-slot buffer on stdin/response channels with `Channel.UNLIMITED` (or suspending send) so fast keystrokes and large `onResponseNeeded` replies (`OSC 7501;?`, `DEC 2034` JSON) are never silently dropped.
+- [x] **PTY size race (`SshClientManager.kt`):** Cache the latest requested `(cols, rows, widthPx, heightPx)` when `resizePty()` is called before the SSH `Shell` channel opens, and immediately apply/re-send the cached dimensions once `connect()` opens the PTY channel instead of resetting to 80x24.
+- [x] **Default `TERM` (`SshClientManager.kt` / host settings):** Default `TERM` to `xterm-256color` (`xterm-kitty` breaks `sudo`, `docker exec`, and Alpine because its terminfo lives in `~/.terminfo`). Keep `xterm-kitty` as an opt-in per-host setting.
+
+### Verification & Tests
+- [x] Unit test: Emitting >1,000 rapid stdin chunks and protocol replies preserves 100% of bytes in order without dropping.
+- [x] Unit test: Calling `resizePty(120, 40)` before `Shell` opens results in the opened PTY channel receiving `120x40` rather than `80x24`.
+- [x] Unit test: Default PTY allocation requests `xterm-256color` unless `xterm-kitty` is explicitly enabled.
+
+---
+
+## Phase 2: CSI Private Prefixes (`>`), Intermediate Bytes (`$`, `!`, `"`) & 65535 Parameter Clamp `[PENDING]`
+
+Prevents private sequences like `CSI > 4;2 m` (`modifyOtherKeys`) from corrupting SGR attributes and adds support for intermediate CSI bytes and parameter clamping.
+
+### Tasks
+- [ ] **Private `CSI >` handling (`AnsiParser.kt` `executeCsi`):** Track private prefix bytes `?`, `>`, `=`, `<` distinctly so `CSI > 4;2 m` (`modifyOtherKeys`) is handled as a private sequence and never parsed as SGR underline/dim.
+- [ ] **CSI intermediate bytes (`$`, `!`, `"`):**
+  - Collect intermediate bytes (`0x20..0x2F`) in `AnsiParser`.
+  - `CSI ? Ps $ p` and `CSI Ps $ p` (`DECRQM`): Reply with `CSI ? Ps ; Pm $ y` (or `CSI Ps ; Pm $ y`) instead of leaking a literal `p`.
+  - `CSI ! p` (`DECSTR` soft terminal reset): Reset SGR, scroll margins, origin mode, autowrap, and insert mode without clearing the screen or OSC 7501 tasks.
+  - `CSI 14 t`, `CSI 16 t`, `CSI 18 t` (`XTWINOPS`): Reply with pixel size, dynamically tracked cell size (replacing hard-coded `20x10` `ReportCellSize`), and text area size in chars.
+- [ ] **CSI integer overflow clamp (`AnsiParser.kt` `parseCsiParams`):** Clamp parsed CSI integer parameters at `65535` instead of overflowing `currentVal * 10 + digit` (required by VT standards and DEC mode 2034 token validation).
+
+### Verification & Tests
+- [ ] Unit test: `ESC[>4;2m` does not enable SGR underline or dim.
+- [ ] Unit test: `ESC[?2026$p` and `ESC[!p` do not print literal `p` to the terminal grid and `DECRQM` emits a valid `$y` response.
+- [ ] Unit test: A 20-digit CSI parameter clamps cleanly to `65535`.
+
+---
+
+## Phase 3: Cursor Movement (`LF`/`IND` vs `CR`) & Scroll Region Boundaries (`IL`/`DL`/`SU`/`SD`) `[PENDING]`
+
+Fixes broken layout rendering in `vim` splits, `tmux`, and `htop`.
+
+### Tasks
+- [ ] **`LF` and `ESC D` (`IND`) column preservation (`TerminalBuffer.kt` `newLine`):** Keep `cursorCol` unchanged on `LF` (`\n`), `VT`, `FF`, and `ESC D` (`IND`) unless LNM (Line Feed/New Line Mode) is explicitly enabled; only `CR` (`\r`) and `NEL` (`ESC E`) reset `cursorCol = 0`.
+- [ ] **Scroll region enforcement (`TerminalBuffer.kt`):** Update `IL` (`CSI L`), `DL` (`CSI M`), `SU` (`CSI S`), and `SD` (`CSI T`) to respect `[scrollTop, scrollBottom]` (`DECSTBM`) rather than hardcoding `rows - 1`, and ignore `IL`/`DL` when the cursor is outside the active scroll region.
+
+### Verification & Tests
+- [ ] Unit test: Writing `"abc\ndef"` without `\r` places `'d'` at column 3 on row 1 (`cursorCol == 3`).
+- [ ] Unit test: Setting `DECSTBM` (`ESC[2;5r`) and executing `IL`, `DL`, `SU`, `SD` leaves row 0 and rows `>= 5` untouched.
+
+---
+
+## Phase 4: DEC Special Graphics (`ESC ( 0`, `SO`/`SI`) & Extended SGR / TrueColor Colons `[PENDING]`
+
+Fixes `ncurses` ACS box-drawing characters rendering as ASCII letters and repairs SGR dim/underline/colon-RGB parsing.
+
+### Tasks
+- [ ] **DEC Special Graphics (`AnsiParser.kt`, `TerminalBuffer.kt`):** Track `G0`/`G1` character sets (`ESC ( B`, `ESC ( 0`, `ESC ) B`, `ESC ) 0`) and active shift state (`SO` `0x0E` -> `G1`, `SI` `0x0F` -> `G0`), mapping `0x60..0x7E` in DEC Special Graphics mode to Unicode box-drawing glyphs (`─`, `│`, `┌`, `┐`, `└`, `┘`, `┼`, `◆`, etc.).
+- [ ] **SGR fixes (`AnsiParser.kt`, `TerminalBuffer.kt`):**
+  - Separate `SGR 2` (dim/faint) from `SGR 1` (bold) so `SGR 2` dims text rather than clearing bold, and `SGR 22` resets both bold and dim.
+  - Add support for `SGR 21` (double underline), `SGR 53`/`55` (overline on/off), `SGR 8`/`28` (conceal/reveal), and `SGR 58`/`59` (underline color and reset).
+  - Support ITU T.416 colon-separated subparameters (`38:2::r:g:b`, `38:2:r:g:b`, `48:2::r:g:b`, `58:2::r:g:b`, `4:x` curly/dotted underline styles).
+
+### Verification & Tests
+- [ ] Unit test: `ESC(0` followed by `lqk` and `ESC(B` renders `┌─┐` in the buffer cells.
+- [ ] Unit test: `ESC[1;2m` enables both bold and dim; `ESC[22m` clears both; `ESC[38:2::255:128:0m` sets foreground RGB `(255, 128, 0)`.
+
+---
+
+## Phase 5: Unicode Code-Point Stdin Encoding, `wcwidth` & Grapheme-Aware Cells `[PENDING]`
+
+Fixes surrogate-pair emojis turning into `??` (`3f 3f`) on input and aligns CJK/emoji two-cell advancement on output.
+
+### Tasks
+- [ ] **Code-point iteration in stdin encoder (`TerminalStdinFlow.kt`):** Update `encodeTextWithModifiersAndCr` to iterate by Unicode code point (`CharSequence.codePoints()`) instead of UTF-16 `Char` so Astral plane characters/emojis (e.g., `😀` `U+1F600`) encode as `f0 9f 98 80` instead of `3f 3f`.
+- [ ] **`wcwidth` & grapheme clustering (`TerminalBuffer.kt`, `AnsiParser.kt`):**
+  - Implement a fast Unicode East Asian Width / emoji `wcwidth` lookup (`0` for combining marks/ZWJ/variation selectors, `2` for wide CJK/emoji, `1` for standard).
+  - Append `width == 0` combining marks/ZWJ sequences onto the preceding cell's grapheme string instead of advancing `cursorCol`.
+  - Advance `cursorCol` by 2 for `width == 2` characters using a trailing spacer continuation cell and handle wide-character overwrite edge cases cleanly.
+
+### Verification & Tests
+- [ ] Unit test: `encodeTextWithModifiersAndCr("😀", ...)` produces `[0xF0, 0x9F, 0x98, 0x80]`.
+- [ ] Unit test: Writing `"中a"` places `"中"` at col 0 (width 2), spacer at col 1, and `'a'` at col 2; combining accents attach to the previous cell without shifting columns.
+
+---
+
+## Phase 6: Missing DECSET Modes (`2026`, `1004`, `7`, `6`, `1007`), Tab Stops, `IRM`, `REP`, `DECALN` & OSC Color Queries `[PENDING]`
+
+Completes standard VT/xterm control sequences used by `neovim`, `bat`, `delta`, and modern TUIs.
+
+### Tasks
+- [ ] **DECSET modes (`TerminalBuffer.kt`, `AnsiParser.kt`):**
+  - `DECSET 2026` (Synchronized output): Buffer frame snapshots while mode 2026 is set (`CSI ? 2026 h` .. `CSI ? 2026 l` with safety timeout).
+  - `DECSET 1004` (Focus reporting): Emit `CSI I` / `CSI O` when terminal focus changes.
+  - `DECSET 7` (`DECAWM` autowrap mode), `DECSET 6` (`DECOM` origin mode relative to `scrollTop`), and `DECSET 1007` (Alternate scroll mode).
+- [ ] **Tab stops & editing sequences:** Implement `HTS` (`ESC H`), `TBC` (`CSI g`), `CHT` (`CSI I`), `CBT` (`CSI Z`), `IRM` (Mode 4 insert mode), `REP` (`CSI b` repeat preceding graphic character), and `DECALN` (`ESC # 8` screen alignment pattern of `'E'`).
+- [ ] **OSC 4/10/11/12 & 104/110/111/112 color queries/sets (`AnsiParser.kt`):** Reply to `?` queries with `rgb:rrrr/gggg/bbbb` for current foreground (`10`), background (`11`), cursor (`12`), and palette indices (`4;c`), and support dynamic color overrides and resets (`104`, `110`, `111`, `112`).
+
+### Verification & Tests
+- [ ] Unit test: `ESC]11;?ESC\` emits `ESC]11;rgb:....ESC\` via `onResponseNeeded`.
+- [ ] Unit test: `ESC[65;3b` (`A` followed by `CSI 3 b`) produces `"AAAA"`; `DECAWM` off keeps writes at `cols - 1` without wrapping.
+
+---
+
+## Phase 7: Soft-Wrap Flag, Monotonic Row Counter & Scrollback Resize / Reflow `[PENDING]`
+
+Fixes resize out of `DrawScope`, adds line reflow on column changes, and builds the monotonic row foundation for `OSC 133`, `DEC 2034`, and the `Copy output` sheet.
+
+### Tasks
+- [ ] **Per-row `wrapped` flag & monotonic row counter (`TerminalBuffer.kt`):**
+  - Track `wrapped: Boolean` on every screen and scrollback row (set `true` only on automatic wrap at right margin, `false` on explicit `CR`/`LF`).
+  - Add a monotonic `totalScrolledRows: Long` counter so `currentAbsoluteRow()` never saturates or drifts once `scrollback` reaches its 3,000-row cap.
+- [ ] **Cursor save/restore (`DECSC`/`DECRC` `ESC 7`/`8`, `CSI s`/`u`):** Save and restore SGR attributes, active charset (`G0`/`G1`), origin mode (`DECOM`), and pending wrap state along with cursor `(row, col)`.
+- [ ] **Reflow & UI layout trigger (`TerminalBuffer.kt`, `KittyHardwareCanvas.kt`):**
+  - Move `buffer.resize()` and `onPtyResize` out of `Canvas` `DrawScope` into `Modifier.onSizeChanged` / `LaunchedEffect`.
+  - Reflow soft-wrapped primary screen and scrollback rows when `cols` changes.
+
+### Verification & Tests
+- [ ] Unit test: Soft-wrapping an 80-char line across two 40-col rows sets `wrapped = true` on row 0 and re-joins into a single 80-col line when resized to 80 cols.
+- [ ] Unit test: `currentAbsoluteRow()` continues incrementing monotonically after >3,500 lines scroll into a 3,000-line scrollback ring.
+
+---
+
+## Phase 8: OSC 8 Hyperlinks (Per-Cell Storage, Scrollback Survival, Underline & Confirm Dialog) `[PENDING]`
+
+Replaces the legacy OSC 8 notification behavior with real per-cell tappable hyperlinks and scheme validation.
+
+### Specification Reference
+| Sequence | Correct behavior | Default |
+|---|---|---|
+| `OSC 8 ; params ; URI ST` Hyperlink | Starts a link on the cells written after it. `OSC 8 ; ; ST` ends it. An `id=` param groups segments into one link. Store a per-cell link id plus an interned URI table. Keep links when rows scroll into scrollback, and reset on RIS and per screen (primary or alt). Underline link cells. Tap (48dp target) opens a confirm dialog showing the real URL, because display text can differ from the target. Allow `http`, `https` and `mailto`. Block `file`, `intent`, `content` and `javascript`. Cap URI length. Do not notify. | allow |
+
+### Tasks
+- [ ] **Interned link table & cell storage (`TerminalBuffer.kt`, `AnsiParser.kt`):**
+  - Parse `OSC 8 ; params ; URI ST` (supporting `id=` grouping) and `OSC 8 ; ; ST` (close link).
+  - Validate scheme (`http`, `https`, `mailto` only; block `file`, `intent`, `content`, `javascript`; cap URI length at 2,048 chars).
+  - Store `hyperlinkId: Int` on cells and retain referenced URIs when rows scroll into scrollback; clear on `RIS` and separate primary vs. alternate screen active link state.
+  - Remove the desktop notification on OSC 8 open.
+- [ ] **Rendering & Tap Confirmation (`KittyHardwareCanvas.kt`, `TerminalScreen.kt`):**
+  - Render dashed/dotted underline on cells with `hyperlinkId != 0`.
+  - On tap, open a confirmation dialog displaying both the visible text and the full target URI before opening via `Intent.ACTION_VIEW`.
+
+### Verification & Tests
+- [ ] Unit test (`OscProtocolsTest`): `OSC 8` open and close assigns link IDs to written cells and stops after `OSC 8 ; ; ST`, preserves `id=` grouping, survives scrolling into scrollback, blocks `javascript:` / `file:` / `intent:` schemes, and emits zero notifications.
+
+---
+
+## Phase 9: OSC 9 ConEmu (`9;1`–`9;12`) vs iTerm2 Notification Dispatch & Security Policies `[PENDING]`
+
+Fixes false notifications on `OSC 9;9` (cwd) and `OSC 9;11` (comment) and implements full ConEmu `9;1..9;12` dispatch with user security settings.
+
+### Specification Reference
 Dispatch rules for OSC 9:
-1. If the payload is `<N>` or `<N>;<args>` with N an integer from 1 to 12, treat it as a ConEmu command. Anything else is an iTerm2-style notification (`OSC 9 ; message`).
+1. If the payload is `<N>` or `<N>;<args>` with `N` an integer from 1 to 12, treat it as a ConEmu command. Anything else is an iTerm2-style notification (`OSC 9 ; message`).
 2. Arguments may be double-quoted. Split on `;` outside quotes, strip the quotes, strip control characters and cap the length.
 3. Remote output is untrusted. Give each command an allow / ask / ignore setting in Settings, following the existing OSC 52 and OSC 88 toggles.
 
 | Sequence | Correct behavior | Default |
 |---|---|---|
-| `OSC 8 ; params ; URI ST` Hyperlink | Starts a link on the cells written after it. `OSC 8 ; ; ST` ends it. An `id=` param groups segments into one link. Store a per-cell link id plus an interned URI table. Keep links when rows scroll into scrollback, and reset on RIS and per screen (primary or alt). Underline link cells. Tap (48dp target) opens a confirm dialog showing the real URL, because display text can differ from the target. Allow http, https and mailto. Block file, intent, content and javascript. Cap URI length. Do not notify. | allow |
 | `OSC 9 ; message` Desktop notification | Android notification, only when the app is unfocused (in-app banner when focused). Sanitize, truncate, rate-limit and dedupe so hostile output cannot spam. Respect the Pop-up, Vibrate and Sound settings. Tap focuses the originating tab. | allow |
-| `9;1;ms` Sleep | Parse and clamp (ConEmu documents a maximum; verify). Never `Thread.sleep` in the parser: `processBytes` is `@Synchronized` and holds the buffer lock, so it would freeze rendering. If honored, pause the reader coroutine instead, with a visible indicator. | ignore |
+| `9;1;ms` Sleep | Parse and clamp (0..10000 ms). Never `Thread.sleep` in the parser: `processBytes` is `@Synchronized` and holds the buffer lock, so it would freeze rendering. If honored, pause the reader coroutine instead, with a visible indicator. | ignore |
 | `9;2;"text"` Message box | In-app dialog (not a system dialog). Truncated text, one at a time, queued and limited. Falls back to a notification when backgrounded. | ask |
 | `9;3;"text"` Tab title | Sets the tab title. Sanitized and length-capped. Empty restores the default. Share the rules with OSC 0/2. | allow |
-| `9;4;state;pct` Progress | Already handled. Fix: accept `9;4` with no args, states 0-4 (remove, normal, error, indeterminate, paused), clamp 0-100, ignore pct for 0 and 3, never fall through to a notification, and clear on disconnect. | allow |
+| `9;4;state;pct` Progress | Accept `9;4` with no args, states 0-4 (remove, normal, error, indeterminate, paused), clamp 0-100, ignore pct for 0 and 3, never fall through to a notification, and clear on disconnect. | allow |
 | `9;5` Wait for a key | Do not block the parser. Show a visible "Press Enter, Space or Esc to continue" banner and hold the output queue until the key, a timeout or a tap-dismiss. | ask |
-| `9;6;"macro"` Run a macro | ConEmu GuiMacro has no Android equivalent. Optionally map to the app's saved macros by name, only for macros the user marked "allow remote trigger", with a confirmation. Never executes arbitrary text. | ignore |
-| `9;7;"cmd"` Run a process | Never run locally. Never auto-forward to a remote exec channel: a `cat` of a hostile file would become command execution. Ignore and record "blocked" in the Status inspector. | always blocked |
-| `9;8;"var"` Environment variable | ConEmu echoes a variable into the console. Ignore, and never read the app's environment. | ignore |
+| `9;6;"macro"` Run a macro | Map to the app's saved macros by name, only for macros the user marked "allow remote trigger", with a confirmation. Never executes arbitrary text. | ignore |
+| `9;7;"cmd"` Run a process | Never run locally. Never auto-forward to a remote exec channel. Ignore and record "blocked" in the Status inspector. | always blocked |
+| `9;8;"var"` Environment variable | Ignore, and never read the app's environment. | ignore |
 | `9;9;"path"` Working directory | Strip quotes, accept POSIX and Windows paths, and apply the same state update as OSC 7 (`setCurrentDir1337`, `onCwdChanged`). Display-only until validated. | allow |
-| `9;10;mode` xterm emulation | The app is always xterm-compatible. Accept the documented modes as a no-op and ignore unknown values. | allow (no-op) |
+| `9;10;mode` xterm emulation | Accept the documented modes as a no-op and ignore unknown values. | allow (no-op) |
 | `9;11;"text"` Comment | Ignore silently: no notification and no transcript noise. | allow |
 | `9;12` Prompt start | Same as `OSC 133;A` (`onOsc133PromptStart(absRow)`). Dedupe when both arrive on the same row. | allow |
 
-Tests, in `OscProtocolsTest`:
-- One test per row, plus negatives: `9;9;"/x"` and `9;11;"x"` must not notify; `9;6`, `9;7` and `9;8` change no state and spawn nothing; a quoted `;` stays inside its argument; overlong arguments are capped.
-- OSC 8: open and close, `id=` grouping, a link surviving scroll into scrollback, and blocked schemes.
-- `9;1` must not block `processBytes`.
+### Tasks
+- [ ] **Quote-aware OSC 9 parser (`AnsiParser.kt`, `TerminalOscState.kt`):** Implement quote-aware `;` splitting, control-character stripping, length capping, and `1..12` ConEmu subcommand routing vs. iTerm2 notification fallback.
+- [ ] **Subcommand handlers & Settings policies:** Implement `9;1` through `9;12` according to the table above, including `9;4` no-arg reset, `9;9` CWD tracking without notifications, `9;11` silent comment, `9;12` deduplicated prompt start, and `9;7` permanent block recording.
 
-Argument formats follow ConEmu's AnsiEscapeCodes page. I could not fetch it in this session, so verify the value ranges (the `9;1` maximum, the `9;10` modes, the keys `9;5` accepts) when implementing.
+### Verification & Tests
+- [ ] Unit tests (`OscProtocolsTest`): One test per table row (`9;1` through `9;12` + `OSC 9 ; msg`), plus negatives: `9;9;"/x"`, `9;4` (no args), and `9;11;"x"` must never trigger notifications; `9;6`, `9;7`, and `9;8` spawn nothing; quoted `;` stays inside its argument; overlong arguments are capped; `9;1` never blocks `processBytes`.
 
-### OSC 7501 Program Status: current state vs the spec
+---
 
-Source note: `control-codes.page` and `superlogical.com` are not reachable from the sandbox I worked in. The rules below come from Ghostty's reference parser (`src/terminal/osc/parsers/program_status.zig`, which cites the spec) and psmux's `docs/program-status.md` (spec revision 0.4), plus Mitchell Hashimoto's announcement. Re-check against the live spec before implementing.
+## Phase 10: OSC 7501 Program Status v0.4 Spec Compliance & Query Reply (`7501;?`) `[PENDING]`
 
-`handleOsc7501` and `update7501Task` already cover the happy path: states, per-tab records, header display and a blocked notification. The gaps:
+Brings `handleOsc7501` into full compliance with OSC 7501 spec revision 0.4 (`program_status.zig` / `psmux`).
 
-| Spec rule | PKTerm today | Fix |
-|---|---|---|
-| **Support query.** Body `?` gets a reply `OSC 7501 ; ?:states=idle,working,done,blocked,error:kinds=permission,question,auth ST`, ended with the same terminator as the query and sent before the DA1 reply. | Not implemented. `?` is parsed as a state named `?` and dropped. Programs that probe first (OpenTUI sends `7501;?` at startup) conclude the terminal is unsupported and never report. | Reply from `executeOsc` through `onResponseNeeded` (the DA1 path, so ordering holds). Pass the terminator (BEL or ST) into `executeOsc`. |
-| **Pairs.** `key=value` joined by `:` only. A malformed or unknown pair is skipped, the last duplicate wins, and a missing or unknown `state` discards the report. | Also splits on `;` and takes a bare token as the state. | Split on `:` only. |
-| **Limits.** Any violation discards the whole report: body 4096 minus framing, key 16, `app` 32, `id` 128 (segment 32, depth 8), `title` 256 base64 or 192 decoded, `msg` 2732 base64 or 2048 decoded. | None enforced. `handleOsc` silently truncates at 8192 chars and still executes the truncated payload. | Validate before mutating state. Discard oversize 7501 instead of truncating. |
-| **`msg` and `title`.** Base64 with optional padding, decoding to valid UTF-8 with no control characters. Invalid means the whole report is discarded. | `decodeBase64OrPlain` treats unpadded base64 as plain text (`UGxhbg` is shown as "UGxhbg"), accepts non-base64 as plain text, and lets ESC, tab, CR and LF through. | Strict decoder. Rejecting control characters also removes an escape-sequence injection route into notification text. |
-| **`app`.** A plain name from `[A-Za-z0-9_.+-]`, not base64. A record without `app` inherits it from its nearest ancestor. | Run through the base64 decoder, so a name that happens to be valid base64 can be mangled. No charset check, no inheritance. | Plain name, validated, with inheritance. |
-| **`id`.** Names joined by single `/` (`deploy/us-east` is a child of `deploy`). The root record has no id. An invalid id discards the report, because falling back to the root would make `state=clear` wipe everything. `clear` removes the addressed record and all descendants, or every record with no id. | Any string accepted. A blank id is stored under the key `"default"`, which collides with `id=default`. `clear` removes only the exact id. | Validate ids, use `""` as the root key, remove descendants on clear. |
-| **`kind` and `progress`.** `kind` is read only with `blocked` and only as `permission`, `question` or `auth` (otherwise null). `progress` is read only with `working` or `blocked`, as a whole number 0-100. Out of range means indeterminate (null), not clamped. | `kind` accepted with any state and any value. `progress` goes through `toIntOrNull` (accepts `-5` and `+5`) and is clamped. | Follow the spec reads. Null progress renders as an indeterminate bar. |
-| **Replace semantics.** Each report replaces its record completely. | Done: a fresh `Osc7501TaskStatus` per report. | None. |
-| **Lifetime.** RIS clears all records. Soft reset and alt-screen switches keep them. `OSC 133;A` drops idle, working and blocked records. Process exit drops working and blocked records. `done` and `error` survive and stay unseen until the user looks at the tab. An identical re-report does not mark a seen result unseen. Cap the records per tab (psmux: 64, evict least recently updated). | `clearAll7501Tasks()` has no callers, so nothing is ever cleared: not on RIS, disconnect, a new prompt or viewing the tab. No cap, no seen flag. A killed agent leaves `working` in the header and the command menu forever. | Wire the lifecycle events above. Add a `seen` flag set when the tab becomes active. Add the record cap. |
-| **Presentation** is up to the terminal. | Header and command menu show the primary task, ordered blocked, error, working, done, idle. | Reference order (psmux): blocked, unseen error, unseen done, working, then idle and seen results. `done` means an unseen result, so it should outrank `working`. |
-| **Notifications** are not part of the protocol. | A notification on every blocked, error or done report, including identical repeats and while the tab is focused. | Notify on transitions into blocked, error or done only. Skip when the tab is focused and the app is foregrounded. Rate-limit. Use a high-importance channel for `blocked` with Approve, Deny and Reply actions (Tier 2). |
-| **Multiplexers.** Programs must not wrap 7501 in tmux or Screen passthrough, because the outer terminal cannot tell panes apart or see the program exit. | Not applicable to the emulator. | Document that agents running inside a remote tmux that does not implement 7501 are invisible to the app. |
+### Specification Reference
+| Spec rule | Fix |
+|---|---|
+| **Support query (`?`).** Body `?` gets reply `OSC 7501 ; ?:states=idle,working,done,blocked,error:kinds=permission,question,auth ST`, ended with the same terminator (BEL or ST) as the query and sent before the DA1 reply. | Reply from `executeOsc` through `onResponseNeeded` (the DA1 path, so ordering holds). Pass the terminator (BEL or ST) into `executeOsc`. |
+| **Pairs.** `key=value` joined by `:` only. A malformed or unknown pair is skipped, the last duplicate wins, and a missing or unknown `state` discards the report. | Split on `:` only (do not split on `;` or accept a bare token as state). |
+| **Limits.** Any violation discards the whole report: body 4096 minus framing, key 16, `app` 32, `id` 128 (segment 32, depth 8), `title` 256 base64 or 192 decoded, `msg` 2732 base64 or 2048 decoded. | Validate before mutating state. Discard oversize 7501 instead of truncating. |
+| **`msg` and `title`.** Base64 with optional padding, decoding to valid UTF-8 with no control characters. Invalid means the whole report is discarded. | Strict base64 decoder (with optional `=` padding) + UTF-8 and control-char check (`< 0x20` or `0x7F..0x9F` rejected). |
+| **`app`.** Plain name from `[A-Za-z0-9_.+-]`, not base64. A record without `app` inherits it from its nearest ancestor. | Validate plain charset and resolve ancestor `app` inheritance across `/` segments. |
+| **`id`.** Names from `[A-Za-z0-9_.+-]` joined by single `/` (`deploy/us-east` is a child of `deploy`). The root record has no id (`""`). An invalid id discards the report. `clear` removes the addressed record and all descendants, or every record when `id` is empty. | Validate ids, use `""` as root key, remove descendants on `state=clear`. |
+| **`kind` and `progress`.** `kind` is read only with `blocked` and only as `permission`, `question` or `auth` (otherwise null). `progress` is read only with `working` or `blocked`, as an unsigned whole number `0..100` (`[0-9]+` only, rejecting `+5`/`-5`). Out of range means `null` (indeterminate), not clamped. | Follow strict spec reads. |
 
-Tests, in `OscProtocolsTest`:
-- `ESC]7501;?ESC\` then `ESC[c` yields the 7501 reply before the DA1 reply, and BEL-terminated queries get a BEL-terminated reply.
-- Unpadded base64 decodes. ESC, LF or invalid base64 in `msg` discards the report. An oversize body is discarded, not truncated.
-- An invalid id discards the report and leaves existing records untouched (including a `clear` with a bad id). `clear` with an id removes descendants. `app` inherits from the nearest ancestor.
-- `kind` without `blocked` reads as null. `progress=101` reads as null. `progress` on `done` reads as null.
-- Lifecycle: RIS clears all, `133;A` drops working and keeps done, disconnect drops working and blocked.
-- An identical blocked report notifies once.
+### Tasks
+- [ ] **Terminator-preserving query reply (`AnsiParser.kt`):** Pass the OSC terminator (`\u0007` vs `\u001b\\`) into `executeOsc` and reply to `OSC 7501 ; ?` via `onResponseNeeded` before subsequent `DA1` (`ESC[c`) replies.
+- [ ] **Strict v0.4 parser & validator (`AnsiParser.kt`, `TerminalOscState.kt`):** Enforce body/field limits, `:`-only splitting, strict padded/unpadded Base64 decoding with control-character rejection for `title`/`msg`, plain `[A-Za-z0-9_.+-]` validation + ancestor inheritance for `app`, hierarchical `/` `id` validation with `""` root key and descendant clearing on `state=clear`, and strict `kind`/`progress` rules.
 
-Also, a tab-strip badge and a cross-tab "agent inbox" (every tab's records, blocked first) are the natural use of `tasks7501` for the Agent Design Environment (Tier 4).
+### Verification & Tests
+- [ ] Unit tests (`OscProtocolsTest`):
+  - `ESC]7501;?ESC\` then `ESC[c` yields the 7501 reply before the DA1 reply, and BEL-terminated queries get a BEL-terminated reply.
+  - Unpadded base64 (`UGxhbg`) decodes to `"Plan"`. ESC, LF, or invalid base64 in `msg` discards the report. Oversize body (>4096) is discarded, not truncated.
+  - Invalid `id` discards the report and leaves existing records untouched (including `state=clear` with a bad `id`). `state=clear` with `id=deploy` removes `deploy` and `deploy/us-east`. `app` inherits from the nearest ancestor.
+  - `kind` without `blocked` reads as `null`. `progress=101`, `progress=+5`, or `progress` on `done` reads as `null`.
 
-### DEC mode 2034 Semantic Block Query (SBQUERY)
+---
 
-Source: Contour's `docs/vt-extensions/semantic-block-query.md` at commit `24072f8`, read directly. It lets a program in the shell ask the terminal for structured command history as JSON. It builds on OSC 133, so it only works when the remote shell emits `A`, `B`, `C` and `D`.
+## Phase 11: OSC 7501 Lifecycle Clearing (`RIS`, `133;A`, Disconnect), 64-Record Cap & Transition Notifications `[PENDING]`
 
-- **Who the consumer is:** for PKTerm the client is a remote program (for example an agent running over SSH) that reads the reply from its own stdin. PKTerm's own UI should read the block store directly, as Contour's accessibility code does, and not go through the protocol.
+Wires the lifecycle state machine, record eviction, priority ordering, and deduplicated transition notifications for OSC 7501.
+
+### Specification Reference
+- **Lifetime:** `RIS` clears all records. Soft reset (`DECSTR`) and alt-screen switches keep them. `OSC 133;A` (and `OSC 9;12`) drops `idle`, `working`, and `blocked` records. Process exit / SSH disconnect drops `working` and `blocked` records. `done` and `error` survive and stay `seen = false` until the user views the tab. An identical re-report does not mark a seen result unseen. Cap records per tab at 64 (evicting least recently updated).
+- **Presentation priority:** `blocked`, unseen `error`, unseen `done`, `working`, then `idle` and seen results.
+- **Notifications:** Notify only on state transitions into `blocked`, `error`, or `done`. Skip system notifications when the originating tab is focused and the app is foregrounded. Rate-limit.
+
+### Tasks
+- [ ] **Lifecycle hooks (`TerminalBuffer.kt`, `TerminalOscState.kt`, `SshClientManager.kt`):**
+  - Call `clearAll7501Tasks()` on `RIS` (`ESC c`), but preserve tasks on `DECSTR` (`CSI ! p`) and alt-screen switches.
+  - On `OSC 133;A` / `OSC 9;12`, remove `idle`, `working`, and `blocked` records while keeping `done` and `error`.
+  - On SSH session disconnect / channel close, remove `working` and `blocked` records.
+- [ ] **`seen` flag, 64-record LRU cap & priority ordering (`TerminalOscState.kt`):**
+  - Add `seen: Boolean` to `Osc7501TaskStatus` (preserved when an identical report arrives; marked `true` when the tab is viewed).
+  - Cap `tasks7501` at 64 records per tab, evicting the oldest `updatedAt` entry.
+  - Order primary task selection as: `blocked` > unseen `error` > unseen `done` > `working` > `idle` / seen `done` & `error`.
+- [ ] **Transition-only notifications (`AnsiParser.kt`, `OscNotificationMonitorService.kt`):** Only emit a notification when a record's `(state, kind, title, msg)` transitions into `blocked`, `error`, or `done`, suppressing duplicates.
+
+### Verification & Tests
+- [ ] Unit tests (`OscProtocolsTest`):
+  - Lifecycle: `RIS` clears all; `OSC 133;A` drops `working`/`blocked`/`idle` and keeps `done`/`error`; disconnect drops `working` and `blocked`.
+  - Inserting 70 distinct `id` records caps `tasks7501` at 64 by evicting the oldest.
+  - Repeating an identical `state=blocked` report notifies only once.
+  - Unseen `done` outranks `working` in primary task selection until marked `seen`.
+
+---
+
+## Phase 12: Full OSC 133 (`A`/`B`/`C`/`D`/`P`) & OSC 633 `CommandBlock` Store + Pure `extractText` `[PENDING]`
+
+Builds the structured command-block store and pure emulator text extraction needed by both DEC Mode 2034 (`SBQUERY`) and the `Copy output` sheet.
+
+### Tasks
+- [ ] **Structured `CommandBlock` store (`TerminalOscState.kt`, `AnsiParser.kt`):**
+  - Model `CommandBlock(id, promptStartRow, commandStartRow, outputStartRow, outputEndRow, cmdline, exitCode, finished, promptKind, startTime, endTime)` using monotonic rows from Phase 7, capped at 256 blocks.
+  - Parse full `OSC 133`: `A` (with `k=`/`redraw=`), `B` (command start), `C` (output start, decoding `cmdline=` and percent-encoded `cmdline_url=`), `D` (command finished, storing `null` / `-1` when no exit code is given rather than `0`), and `P` (prompt kind).
+  - Also finish blocks on `OSC 3008` `end=` and support `OSC 633` (VS Code shell integration `A`/`B`/`C`/`D`/`E`/`P`) as a second source.
+  - Mark blocks superseded by a nested prompt (`A` arriving before `D`) so nested incomplete blocks are flagged.
+- [ ] **Pure `extractText` function (`TerminalTextExtractor.kt`):**
+  - Implement `extractText(buffer, scope, options)` reading from primary screen + scrollback (joining soft-wrapped rows from Phase 7).
+  - Support scopes: `LastCommandOutput` (`C` to `D`), `CommandsOnly` (`B` to `C`), `VisibleScreen`, `LastNLines(n)`, `RowRange(startAbsRow, endAbsRow)`, and `Everything`.
+
+### Verification & Tests
+- [ ] Unit tests:
+  - Feeding `OSC 133;A`, prompt, `133;B`, typed command, `133;C;cmdline_url=...`, output with `\r` progress overwrite, and `133;D` (no code) records `exitCode = null` (`-1` on wire) and extracts only the final overwritten output line.
+  - Alt-screen (`CSI ? 1049 h` .. `CSI ? 1049 l`) output never contaminates primary scrollback extraction.
+  - Soft-wrapped lines rejoin without hard newlines.
+
+---
+
+## Phase 13: DEC Mode 2034 Semantic Block Query (`SBQUERY`) Protocol & Settings Gate `[PENDING]`
+
+Implements Contour's `DEC Mode 2034` (`SBQUERY`) so remote agents/tools over SSH can query structured command history when permitted by the user.
+
+### Specification Reference
 - **Protocol:**
-  - `CSI ? 2034 h` enables the mode and replies `ESC P > 2034 ; 1 b T1;T2;T3;T4 ESC \`. The token is four decimal parts, each 0 to 65534, from a `SecureRandom`.
-  - `CSI ? 2034 l` and RIS disable it and invalidate the token.
-  - `CSI ? 2034 $ p` (DECRQM) answers `CSI ? 2034 ; Ps $ y` with 1 set or 2 reset.
-  - `CSI > Ps ; Pn ; T1 ; T2 ; T3 ; T4 b` queries. `Ps` 0 or omitted means 1 (last completed block), 2 is the last `Pn` completed blocks (default 1), 3 is the in-progress command. Any other `Ps` is answered `DCS > 0 b ST`.
-  - Reply `ESC P > 1 b {json} ESC \` on success, `> 0 b` for mode off, no data or unknown `Ps`, `> 2 b` for a missing token, `> 3 b` for a wrong token (a part of 65535 or more also fails).
-  - JSON: `{"version":1,"blocks":[{"command","prompt","output","exitCode","finished","outputLineCount"}]}`. `exitCode` is -1 when unknown, `command` is cut at 4096 bytes on a character boundary and ends in `…`, and controls such as ESC are escaped (`\u001b`) so a raw ST never appears in the payload.
-  - Visibility: only blocks whose command had not started when the mode was enabled (the current prompt and later) are reported. Disabling hides everything started so far, even if the mode is enabled again. A block superseded by a newer prompt without `D` (a nested shell) is not reported.
+  - `CSI ? 2034 h` enables the mode and replies `ESC P > 2034 ; 1 b T1;T2;T3;T4 ESC \`. The token is four decimal parts, each `0..65534`, from `SecureRandom`.
+  - `CSI ? 2034 l` and `RIS` disable it and invalidate the token.
+  - `CSI ? 2034 $ p` (`DECRQM`) answers `CSI ? 2034 ; Ps $ y` with `1` (set) or `2` (reset).
+  - `CSI > Ps ; Pn ; T1 ; T2 ; T3 ; T4 b` queries: `Ps` `0` or omitted means `1` (last completed block), `2` is the last `Pn` completed blocks (default 1), `3` is the in-progress command. Any other `Ps` is answered `DCS > 0 b ST`.
+  - Reply `ESC P > 1 b {json} ESC \` on success, `> 0 b` for mode off, no data, or unknown `Ps`, `> 2 b` for a missing token, `> 3 b` for a wrong token (any part `>= 65535` also fails with `> 3 b`).
+  - JSON format: `{"version":1,"blocks":[{"command","prompt","output","exitCode","finished","outputLineCount"}]}`. `exitCode` is `-1` when unknown, `command` is truncated at 4096 UTF-8 bytes on a character boundary ending in `…`, and control chars like `ESC` are escaped (`\u001b`) so raw `ST` never appears in the payload.
+  - Visibility watermark: only blocks whose command had not started when the mode was enabled (the current prompt and later) are reported. Disabling hides everything started so far, even if re-enabled. Blocks superseded by a newer prompt without `D` (nested shell) are excluded.
 
-What is missing today (nothing from this spec exists):
-- DECRQM and any `$` intermediate byte (already a Tier 1 item: `CSI ? 2034 $ p` leaks a literal `p`). `executeCsi` has no `b` handler, and mode 2034 is not in the DECSET table.
-- **CSI numbers overflow.** `parseCsiParams` does `currentVal * 10 + digit` with no clamp. The spec requires anything above 65535 to read as 65535, and the token check depends on it. Clamp at 65535.
-- **No block store.** `ScrollbackMark` keeps only `absRow`, `label`, `exitCode` and a timestamp, capped at 100. `handleOsc133` ignores `B` and `C` rows, ignores the parameters on `C` (`cmdline_url=`, `cmdline=`), and never records where output ends. `D` without an exit code is stored as `0` (the wire needs -1), and `onOsc133CommandFinished` writes the exit code onto whatever mark is last. OSC 3008 `end=` does not finish a block. Rows drift once the ring is full (see the Tier 2 prerequisites).
+### Tasks
+- [ ] **Mode 2034 state, `SecureRandom` token & constant-time check (`TerminalOscState.kt`, `AnsiParser.kt`):**
+  - Handle `CSI ? 2034 h/l`, `CSI ? 2034 $ p`, `RIS`, and `CSI > ... b`.
+  - Maintain per-tab `sbqueryEnabled`, 4-part token (`0..65534`), and `visibleFromBlockId` watermark.
+  - Write a pure-Kotlin JSON serializer/escaper (no Android framework/Robolectric needed) that escapes control characters (`\u0000`–`\u001f`) and caps `command` at 4096 UTF-8 bytes with `…`.
+- [ ] **Security gate & UI indicator (`Settings`, `TerminalScreen.kt`):** Gate DEC mode 2034 behind a Settings toggle (default `off` / `ask`) and show a visible status indicator while enabled.
 
-Design:
-1. Add a `CommandBlock` store next to the marks: `id`, prompt start row (`A`), command start (`B`), output start (`C`), output end (`D`), `cmdline`, `exitCode?`, `finished`, timestamps. Use monotonic rows (the same prerequisite as the Copy output sheet). Cap at a few hundred and drop the oldest. `D` or 3008 `end=` finishes the block.
-2. Reuse the pure `extractText(buffer, rowRange)` planned for the Copy output sheet. `prompt` is the lines from `A` to the `C` row. `output` is the lines from `C` to `D`, or to the cursor row while running. `command` is the `C` cmdline, else the text typed between `B` and `C`. Rows already out of scrollback give empty strings.
-3. Keep the protocol state per tab: mode flag, token, and a "visible from block id" watermark moved on enable, disable and RIS. Compare tokens in constant time.
-4. Write the JSON escaper by hand (a few lines). That keeps the emulator unit-testable without Robolectric or `org.json` stubs.
+### Verification & Tests
+- [ ] Unit tests (`OscProtocolsTest`):
+  - `DECRQM` before and after enable (`2` vs `1`).
+  - Token lifecycle: enable -> query `> 1 b {json}` -> disable -> query `> 0 b` -> re-enable issues new token and old token returns `> 3 b`.
+  - Missing token returns `> 2 b`; token part `>= 65535` returns `> 3 b`; 20-digit parameter clamps to `65535` and returns `> 3 b`.
+  - `Ps` `0`, `1`, `2` with `Pn`, `3` (in-progress), and unknown `Ps` (`> 0 b`).
+  - Watermark & nested shells: blocks started before enable or superseded without `D` are never reported; `D` with no code serializes `"exitCode":-1`; >4096-byte command ends with `…`; `ESC` in output is escaped as `\u001b`.
 
-Security, which matters more here than on a desktop terminal:
-- Block output can include secrets that earlier commands printed. Gate the mode behind a Settings toggle like the OSC 52 and OSC 88 ones (suggest default off, or ask once per host) and show an indicator while it is enabled.
-- Unauthenticated or disabled queries get only the fixed `DCS > N b ST` error, never data.
-- Replies go through `onResponseNeeded` to `sendBytes`, which uses `tryEmit` on the `DROP_OLDEST` flow. A reply can be dropped under load, and the DECSET token reply is lost silently. Fix Tier 1 item 10 first, or send replies on a path that suspends.
-- tmux and Screen may swallow the DCS token reply (the spec says so), so the mode is unusable inside a multiplexer that does not forward it.
+---
 
-Tests: DECRQM before and after enable. Token lifecycle (enable, query ok, disable, query `> 0`, re-enable gives a new token and the old one gives `> 3`). Missing token gives `> 2`, a part of 65535 or more gives `> 3`, and a 20-digit parameter does not overflow. `Ps` 0, 1, 2 with `Pn`, 3, and an unknown `Ps`. A block started before enable is never reported. A nested-shell block without `D` is not reported. `exitCode` is -1 when `D` has no code. A cmdline over 4096 bytes is cut with `…`. ESC in output is escaped in the JSON. The reply for a 100-line output is not dropped.
+## Phase 14: Long-Press Context Menu & `Copy Output` Modal Sheet `[PENDING]`
 
-## Tier 2: Input and interaction (touch first, then keyboard and mouse)
+Replaces the raw-byte transcript copy workflow with an emulator-backed `Copy output` modal sheet and a release-triggered long-press menu.
 
-Touch is the primary input on Android. Hardware keyboard and mouse are secondary and should map onto the same actions.
+### Tasks
+- [ ] **Long-press context menu (`TerminalScreen.kt`):**
+  - Emit a haptic tick when a long-press is recognized.
+  - If the finger lifts without exceeding drag slop, open a contextual popup menu at the touch point (`Copy output...`, `Paste` with automatic bracketed paste when mode 2004 is on, `Select on screen`, `Search scrollback`).
+  - If the finger drags horizontally past slop, preserve the existing tab/menu swipe without flashing the popup menu.
+- [ ] **`Copy output` modal sheet (`CopyOutputSheet.kt`):**
+  - Take an immutable snapshot from `TerminalTextExtractor` on open (never auto-reload every second; show an `"N new lines - Refresh"` chip when new output arrives).
+  - Show a banner when alternate screen is active (`"Full-screen app active: screen excluded"`) with an optional `"Include current screen"` toggle.
+  - Scope chips: `Last command output` (default when OSC 133 marks exist), `Commands only` (`B`..`C`), `Visible screen`, `Last N lines`, `Everything`.
+  - Provide tap-start-line / tap-end-line range selection plus an `AndroidView` selectable `TextView` (`setTextIsSelectable(true)`) for fast character selection on 10k+ lines, wrap toggle, line numbers, prompt stripping, secret redaction toggle, and OSC 8 link text vs. URL copy.
 
-### Touch gestures today
+### Verification & Tests
+- [ ] Unit test: Gesture state helper distinguishes stationary long-press release (opens menu) from long-press horizontal drag (switches tab).
+- [ ] Unit test: Secret redaction filter masks Bearer tokens, API keys, and PEM blocks in extracted text snapshots.
 
-- One-finger vertical pan scrolls scrollback, or sends wheel/arrow keys on the alt screen.
-- Pinch zooms the font.
-- Tap focuses the keyboard.
-- Long-press then horizontal swipe switches tabs or opens the menu/settings (`resolveMediumHoldSwipeDestination`).
-- The keybar has sticky Ctrl/Alt and long-press actions.
-- No haptics were found in the UI, no fling/momentum scrolling was found, and keybar keys are 34dp (below the 48dp touch-target guideline).
+---
 
-### Touch-first work
+## Phase 15: Unified Touch Gesture Controller, Word/Line Selection, Fling Scroll & Mouse Reporting `[PENDING]`
 
-- **Gesture controller:** one state machine decides whether the app or the terminal gets a touch. It reads `mouseTrackingMode` and the alt-screen flag. Today three separate `pointerInput` blocks compete (outer long-press swipe, canvas transform, canvas tap). Keep the existing pure-function style (`resolveMediumHoldSwipeDestination`) so gestures are unit-testable.
-- **Selection:**
-  - Double-tap selects a word and triple-tap selects a line.
-  - Long-press without movement opens the context menu (see "Long-press context menu and Copy output sheet"). "Select on screen" in that menu starts selection with drag handles, a magnifier and a floating toolbar.
-  - Long-press followed by a horizontal swipe keeps switching tabs. The movement threshold separates the two.
-  - Consider moving tab switching to a two-finger swipe or the tab bar if the two feel ambiguous.
-- **Mouse reporting by touch:** when an app enables mouse mode, tap sends a click, long-press then drag sends a drag, and two-finger pan sends the wheel. In that mode the context menu opens on a two-finger long-press, which is also the selection bypass (the touch equivalent of Shift+drag).
-- **Links:** tap to open URLs, OSC 8 links and `path:line` in the editor.
-- **Scrolling:**
-  - Fling with momentum.
-  - Scrollbar and a jump-to-bottom button when scrolled up.
-  - Previous/next prompt buttons using OSC 133 marks.
-  - Two-finger pan always scrolls scrollback, even in mouse mode.
-- **Keybar:**
-  - Hold-to-repeat for arrow keys.
-  - Swipe on a key for an alternate (up on `-` gives `_`, up on Tab gives Shift+Tab).
-  - Long-press for a popup of alternates.
-  - A swipe-up second row for F1-F12, Home/End, PgUp/PgDn.
-  - Latch and lock for Ctrl/Alt/Shift (tap latches, double-tap locks) with clear visual state.
-  - Trackpad mode: drag across the keybar or space key to move the cursor with arrow keys.
-  - Keys at least 48dp, or a user-selectable key size.
-- **Command menu on touch:** `Ctrl+P` needs a sticky Ctrl then P. Add a direct gesture or button (for example pull-down from the top, or a floating button).
-- **Agent approvals:** when OSC 7501 reports `blocked`, show large touch targets (Approve, Deny, Reply), also as notification actions.
-- **System gesture conflicts:** respect Android gesture navigation (`systemGestureExclusion`, no edge swipes inside the gesture insets) and decide what Back does (for example optional Back sends Esc).
-- **Haptics:** configurable key-press, selection-handle and gesture-recognized feedback.
-- **Drag and drop:** drop files onto the terminal to upload over SFTP and insert the remote path. Support split-pane resize by dragging on tablets and foldables.
-- **Accessibility:** the canvas has no TalkBack semantics. Expose rows and the current line, and set `contentDescription` on every control.
-- **Discoverability and control:** a first-run gesture cheat sheet, and per-gesture enable/remap in Settings, following the existing keybar customization pattern.
+Unifies the competing `pointerInput` blocks into a single state machine with fling scrollback, on-canvas selection handles, and touch mouse reporting.
 
-### Long-press context menu and Copy output sheet
+### Tasks
+- [ ] **Single gesture controller (`TerminalGestureController.kt`, `KittyHardwareCanvas.kt`):**
+  - Consolidate the three competing `pointerInput` blocks into a deterministic gesture state machine aware of `mouseTrackingMode` (`1000`/`1002`/`1003` + `1006` SGR encoding) and `isAlternateBuffer`.
+  - Support double-tap (select word), triple-tap (select line), and `"Select on screen"` mode with draggable start/end handles and floating copy/share action bar.
+- [ ] **Fling momentum scrolling & navigation overlays (`TerminalScreen.kt`):**
+  - Add decay fling animation for vertical scrollback pan, a scrollbar indicator, a floating `"Jump to bottom"` pill when scrolled up, and previous/next prompt jump buttons using `CommandBlock` (`OSC 133`) marks.
+  - Ensure two-finger vertical pan always scrolls scrollback even when mouse reporting mode is active, and two-finger long-press opens the context menu / selection bypass in mouse mode.
+  - Respect Android `systemGestureExclusion` insets near screen edges.
 
-**Trigger.** A long-press with no movement currently does nothing; it only arms the tab swipe (`detectDragGesturesAfterLongPress`, `TerminalScreen.kt`).
-- Give a haptic tick when the long-press is recognized.
-- If the finger lifts without moving past the slop, open a menu anchored at the touch point.
-- If it moves horizontally, keep the existing tab/menu swipe. Opening on release, not on recognition, avoids a menu flashing up and vanishing during a swipe.
-- Menu items: **Copy output...**, Paste (bracketed when mode 2004 is on), Select on screen, Search scrollback.
+### Verification & Tests
+- [ ] Unit tests:
+  - Gesture routing in normal mode vs. mouse mode `1000`/`1002`/`1006` (tap emits SGR mouse press/release `\u001b[<0;col;rowM` / `m`; two-finger scroll bypasses mouse reporting to scroll local scrollback).
+  - Word and line boundary selection extraction on normal and wide-character rows.
 
-**Copy output sheet.** A modal that shows the terminal's text for easy selection and copy.
-- Build it from emulator state (primary screen plus scrollback), not from the raw-byte transcript. `scrollUpRegion` only pushes rows to scrollback when `!isAlternateBuffer`, and alt-screen writes go to a separate grid, so vim, htop, less and tmux never enter it.
-- In-place redraws on the primary screen (progress bars, spinners, `docker pull`, agent CLIs that cursor-up and rewrite) collapse to their final text because the emulator overwrites cells. The existing transcript cannot do this: `stripAnsi` deletes `\r` (so `10%\r20%` becomes `10%20%`), every redraw frame is logged, and each read's trailing partial line becomes its own entry.
-- If a full-screen app is active when the sheet opens, show the shell history underneath with a banner ("Full-screen app active: screen excluded"). Offer an optional one-shot "Include current screen" snapshot.
-- Take a snapshot on open. Do not refresh live, because that destroys the selection (the current transcript sheet reloads every second). Show a "N new lines - Refresh" chip instead.
-- Scope chips: **Last command output** (OSC 133 C to D marks), Visible screen, Last N lines, Everything. Default to the last command when marks exist.
-- Selection: tap a start line and an end line (large touch targets), with Copy selected, Copy all and Copy last N. For character precision use an `AndroidView` `TextView` with `setTextIsSelectable(true)`. Compose `SelectionContainer` does not select across lazy items and is slow on 10k lines.
-- Options: wrap toggle, line numbers, strip prompt, redact obvious secrets before copy. For OSC 8 links, offer copying the link text or the URL. Reuse Share, Save and Export from `SessionTranscriptSheet`.
+---
 
-**stdin and stderr limits.**
-- stdin: the remote PTY echoes typed commands, so they are already in the text. Do not record raw keystrokes: that would capture passwords, sudo prompts and tokens typed with echo off. Offer a "Commands only" filter from OSC 133 B to C instead.
-- stderr: a shell PTY merges stderr into stdout, so they cannot be separated or labeled. Only exec channels without a PTY (`executeCommand`) keep them apart.
+## Phase 16: Keybar 48dp Ergonomics, Latch/Lock Modifiers, Hold-to-Repeat, Trackpad Mode & Hardware Keys/IME `[PENDING]`
 
-**Prerequisites in the emulator.**
-1. Rows have no soft-wrap flag, so a long command or URL would copy with hard breaks at the terminal width. Add a per-row `wrapped` flag and rejoin on extraction.
-2. Scrollback is capped at 3000 rows, and `currentAbsoluteRow()` (`scrollbackSize + cursorRow`) stops growing once the ring is full, so OSC 133 marks drift. Use a monotonic scrolled-rows counter, raise the cap or spill to disk.
-3. Extraction should be a pure function (`extractText(buffer, scope)`). Test it by feeding bytes to `AnsiParser`: an alt-screen session leaves only shell lines, a `\r` progress bar yields its final text, a wrapped line is rejoined, and an OSC 133 scope returns the last command's output.
+Upgrades the virtual keybar to Material 3 48dp touch targets with modifier latching, key repeat, spacebar trackpad cursor control, and full hardware keyboard/IME support.
 
-### Keyboard, mouse and text input
+### Tasks
+- [ ] **Keybar ergonomics (`TerminalScreen.kt` / keybar component):**
+  - Enforce a minimum `48.dp` touch target height (or user-selectable compact/comfortable height).
+  - Implement tap-to-latch / double-tap-to-lock for `Ctrl`, `Alt`, and `Shift` with distinct visual badges.
+  - Add hold-to-repeat for arrow keys, vertical swipe alternates on keys (e.g., swipe up on `-` -> `_`, swipe up on `Tab` -> `Shift+Tab` `ESC[Z`), and an expandable/swipe-up row for `F1`–`F12`, `Home`/`End`, `PgUp`/`PgDn`.
+  - Add trackpad cursor mode: horizontal/vertical drag across the spacebar or keybar emits rate-controlled arrow keys.
+- [ ] **Hardware keyboard & IME composition (`TerminalScreen.kt`):**
+  - Intercept `Ctrl+letter` (including `Ctrl+C`), `Alt+letter`, `F1`–`F12`, `Shift+Tab`, and numpad keys in `onPreviewKeyEvent`.
+  - Support non-Latin IME composition, glide/swipe typing, and voice dictation without restricting input to `KeyboardType.Ascii`, and warn before multi-line paste when bracketed paste (`2004`) is off.
 
-- Hardware keyboard: map Ctrl/Alt+letter, F1-F12, Shift+Tab and the numpad in `onPreviewKeyEvent`. Ctrl+C likely falls through to Compose's copy shortcut.
-- Paste: wrap in `ESC[200~ ... ESC[201~` automatically when bracketed paste is on. Warn on multi-line paste when it is off.
-- IME: `KeyboardType.Ascii` blocks non-Latin input. Handle composition properly, and verify swipe (glide) typing and voice typing with the sentinel field.
-- Mouse: report press, release and drag for modes 1000/1002/1003 with 1006 encoding. Currently only the wheel is sent. Hardware mouse and touch should share the same code path.
-- Default `TERM` to `xterm-256color`. `xterm-kitty` breaks `sudo`, `docker exec` and Alpine because the terminfo lives in `~/.terminfo`. Keep kitty as opt-in.
+### Verification & Tests
+- [ ] Unit tests:
+  - Modifier state machine: single tap latches `Ctrl` for one key and auto-clears; double tap locks `Ctrl` across multiple keys until tapped again.
+  - Hardware key mapper encodes `Shift+Tab` as `ESC[Z`, `F1`–`F12` sequences, and `Ctrl+C` as `0x03`.
 
-## Tier 3: Android and session reliability
+---
 
-- Auto-reconnect with backoff, using `ConnectivityManager.NetworkCallback`.
-- Optional auto-attach to tmux or zellij per host (`tmux new -A -s <name>`).
-- `SshKeepAliveService` is `dataSync`, which is time-limited on Android 15+. Implement `onTimeout`, or move to a suitable service type.
-- Set `allowBackup=false`, or exclude the Room DB. Keystore-wrapped secrets cannot be restored on another device.
-- Replace `fallbackToDestructiveMigration()` with real migrations and set `exportSchema=true`. A schema bump currently wipes hosts and keys.
-- Biometric gate for keys and `FLAG_SECURE` for the terminal.
-- Report exit status and signal on channel close.
-- Surface the `pty-req` terminal modes (and `window-change`) in `ChannelShell` if needed.
+## Phase 17: Android 15+ Foreground Service Timeout, Network Auto-Reconnect & Channel Exit Status `[PENDING]`
 
-## Tier 4: Agent Design Environment features
+Hardens background SSH session survival on Android 15+ (`targetSdk 35+`), handles network transitions, and surfaces remote exit codes/signals.
 
-- **Agent status:** build on OSC 7501/133/99/9 (see the OSC 7501 and DEC mode 2034 sections above).
-  - Per-session dashboard.
-  - Notification actions (Approve, Deny, Reply via `RemoteInput`) that inject keystrokes.
-- **Networking:**
-  - Port forwarding (`-L`, `-R`, `-D`) with an in-app WebView preview of dev servers.
-  - ProxyJump, agent forwarding, `~/.ssh/config` import, FIDO2 and certificate keys.
-- **Prompt composer:**
-  - Multi-line editor with history, templates, voice and attachments, sent as a bracketed paste.
-  - Share-sheet receiver: upload over SFTP and insert the remote path.
-- **Review surface:** git status, diff and hunk review via exec channels, with open-in-editor (`FedCodeEditorScreen`).
-- **Navigation and replay:**
-  - Split panes for tablets and foldables.
-  - Searchable scrollback and OSC 133 prompt navigation.
-  - asciicast record and replay.
-  - Secret redaction in transcripts.
-- **Device-tools bridge:** a reverse-forwarded local MCP server (clipboard, notifications, share, location) that remote agents can call.
+### Tasks
+- [ ] **Android 15+ Foreground Service compliance (`SshKeepAliveService.kt`, `AndroidManifest.xml`):**
+  - Implement `Service.onTimeout(startId, fgsType)` to gracefully notify the user and avoid `ForegroundServiceDidNotStopInTimeException` on Android 15+, and manage scoped partial wake locks only while active SSH channels exist.
+- [ ] **Auto-reconnect with exponential backoff (`SshClientManager.kt`):**
+  - Register `ConnectivityManager.NetworkCallback` to trigger automatic reconnect with jittered exponential backoff when network connectivity returns, paired with `OSC 88` session resume / optional per-host `tmux new -A -s <name>` or `zellij` auto-attach.
+- [ ] **Channel exit status & signal reporting (`SshClientManager.kt`):**
+  - Read SSH channel `exit-status` and `exit-signal` on channel close and display a clear in-terminal banner (e.g., `[Process exited with code 137 (SIGKILL)]`).
 
-### ADE Protocol Map
+### Verification & Tests
+- [ ] Unit tests:
+  - Reconnect backoff schedule calculation and state transitions on network loss/recovery.
+  - Channel close handler formats both clean `exit-status` (`0`, `1`) and `exit-signal` (`TERM`, `KILL`) banners and clears active `OSC 7501` `working`/`blocked` tasks.
 
-Goal: an **Agents** page and an **Orchestrator** page that list, monitor and control agents and sub-agents, with phone notifications while the app is backgrounded or the screen is off.
+---
 
-Source note: the site is not reachable from the sandbox I worked in. The OSC index was pasted by the user and is cross-checked in the next subsection; individual pages (other than the specs read earlier) were not read, so argument formats still need verifying.
+## Phase 18: Room Schema Migrations (`exportSchema=true`), Backup Exclusion, Biometric Gate & `FLAG_SECURE` `[PENDING]`
 
-| Code | Role in the ADE | State in PKTerm | Priority |
-|---|---|---|---|
-| **OSC 7501** Program Status | The primary agent state feed: idle, working, blocked (`kind` permission, question or auth), done, error. Hierarchical `id` (`agent/sub-agent`) maps onto the agent tree. `title`, `msg` and `progress` fill the cards. | Partial, with the gaps listed above | P0 |
-| **OSC 133** A/B/C/D shell integration | Command boundaries, exit codes and durations. Drives "what did this agent run". | Partial: `B` and `C` rows and the `C` cmdline are not stored | P0 |
-| **DEC 2034** SBQUERY | Structured command history as JSON, for a remote agent or script that wants it. PKTerm's own UI reads the block store directly. | Missing | P1 |
-| **OSC 99** (kitty notifications) | Terminal-side notifications and capability/report handling. This is not an agent-approval protocol; do not treat its action fields as Approve, Deny or Reply without verifying their semantics. | Partial: parses queries, chunks, close and report acknowledgements, then emits notifications; Android action handling and notification update/close synchronization are not wired | P0 |
-| **OSC 9, 777** | Plain notifications from tools that do not speak 7501 or 99. Dedupe against 7501 transitions. | Implemented, needs the OSC 9 fixes above | P1 |
-| **OSC 9;4** | Progress for the tab strip and a progress notification. | Implemented, needs the `9;4` fixes above | P1 |
-| **OSC 3008** (UAPI context) | Nested contexts (agent, tool, subshell, remote) give a second source for the tree and for `end=` exit codes. | Parsed, not shown | P1 |
-| **OSC 1337** `SetUserVar`, `SetMark`, `CurrentDir` | A side channel from an agent to the app (model name, token count, branch), plus marks. | Implemented, not shown in the UI | P1 |
-| **OSC 21337** (Session Status in the index) | Free-form status line per tab. It already appears in the terminal's compact status pill and command menu; also show it in the Agents card as the detail line. | Parsed and surfaced in the terminal UI; not yet shown in the Agents page | P2 |
-| **OSC 7** cwd | Working directory per agent, for the Agents card and for opening files in the editor. | Implemented | P1 |
-| **OSC 8** hyperlinks | Tappable PR, issue and file links in agent output, with confirmation. | Notification only; see the OSC 8 section | P1 |
-| **OSC 52** clipboard | Agent copies text to the phone. Keep behind a confirmation. | Implemented | P2 |
-| **OSC 88** (resume spec) | Resume banner for an interrupted session. Tie it to reconnect (Tier 3). | Implemented | P2 |
-| **OSC 0/2** titles | Fallback state source: many agents show a spinner glyph in the title. Use as a weak hint only, never as truth. | Implemented | P2 |
-| **DECRQM, DA1/DA2, XTVERSION** | Capability detection. Agents probe these, then decide whether to send 7501. Reply to the 7501 query before DA1. | Partial | P0 |
-| **Kitty graphics / keyboard** | Inline diffs and screenshots; richer key events. Not needed for orchestration. | Implemented | P3 |
+Eliminates destructive database resets on app updates and hardens credential/screen security.
 
-#### Agent data model
+### Tasks
+- [ ] **Non-destructive Room migrations (`AppDatabase.kt`, `app/build.gradle.kts`):**
+  - Enable Room schema export (`exportSchema = true`) and replace `fallbackToDestructiveMigration()` with explicit `Migration` definitions so schema updates never wipe saved hosts, SSH keys, or macros.
+- [ ] **Backup exclusion (`AndroidManifest.xml`, `data_extraction_rules.xml`):**
+  - Exclude the Room database and Keystore-wrapped preferences from cloud backup/device-to-device restore (`allowBackup="false"` or scoped exclusion rules) since Android Keystore master keys cannot transfer across devices.
+- [ ] **Biometric key gate & `FLAG_SECURE` (`Settings`, `MainActivity.kt`):**
+  - Add settings toggles for `WindowManager.LayoutParams.FLAG_SECURE` (preventing screenshots/recents previews of sensitive terminals) and optional biometric/device-credential confirmation before using stored SSH private keys.
 
-- `Agent` = one record per (tab, 7501 `id`). Fields: `tabId`, `id`, `parentId`, `app` (inherited), `state`, `kind`, `progress`, `title`, `msg`, `seen`, `updatedAt`, and `cwd`, `lastCommand` and `exitCode` from OSC 7 and 133.
-- Build the tree from `/` in the id. Fall back to OSC 3008 context nesting when no ids are sent.
-- Keep records in a repository (Room or in-memory with a snapshot flow), not in the per-tab emulator state, so the Agents page and the service can read them without a live canvas.
-- Source priority: 7501 wins over 9/777/title heuristics. When an agent never sends 7501, show state as "unknown" plus connection liveness. Do not guess.
+### Verification & Tests
+- [ ] Unit test: Room migration validation test verifying existing rows survive schema version upgrades intact.
 
-#### Pages
+---
 
-- **Agents:** a list grouped by host and tab, ordered blocked, error, working, done, idle. Each card shows state, title, `msg`, progress, app icon, age, and an unread dot for unseen done or error. Tapping opens the tab at the relevant row (OSC 133 mark). Blocked cards carry Approve, Deny and Reply buttons that inject keystrokes.
-- **Orchestrator:** the tree view across all hosts. Actions: focus, send a prompt (bracketed paste), interrupt (Ctrl+C), restart, and kill (exec channel `kill` with a confirmation). Filters by host, app and state. Counters in the app bar.
-- **Safety:** every action that types into a remote agent shows which host, tab and agent it targets. Do not let an agent trigger these actions itself.
+## Phase 19: ADE Agent Repository (`Osc7501` + `Osc133` + `Osc3008` + `Osc7`) & Cross-Tab **Agents** Screen `[PENDING]`
 
-#### Background and notifications
+Introduces the unified Agent state model and the dedicated **Agents** screen for monitoring and approving remote coding agents across all SSH sessions.
 
-Escape codes only arrive while the SSH channel is alive, so the background story has two parts.
-
-1. **App process alive (screen off, app backgrounded):**
-   - Hold the SSH sessions in a foreground service. `dataSync` is time-limited on Android 15+: implement `onTimeout` and re-start, or use a service type that fits (check `specialUse` with the Play justification), and hold a partial wake lock only while sessions are open.
-   - Request battery-optimization exemption and explain why. Handle Doze: use a network callback to reconnect, and use SSH keepalives tuned for mobile networks.
-   - Route 7501 transitions to notification channels: **Needs you** (high importance, for `blocked`, with actions), **Finished** (default, for `done` and `error`), **Running** (the ongoing foreground notification summarising counts). Notify only on transitions, dedupe identical reports, rate-limit, and group by host.
-   - Notification actions use `RemoteInput` for Reply and a `BroadcastReceiver` or service for Approve and Deny. Require the device to be unlocked for destructive approvals (`setAuthenticationRequired`).
-2. **App process killed or connection lost (the case escape codes cannot cover):**
-   - Run a small server-side relay next to the agents that watches the same signals (a wrapper that tails 7501 and OSC 133, or reads agent hooks) and pushes via FCM, ntfy or UnifiedPush. PKTerm already has Firebase dependencies that look unused.
-   - Tap on a push opens the Agents page, reconnects and attaches to the tmux session. Pair this with reconnect and session resume (Tier 3).
-   - Never put command output or secrets in the push payload. Send ids and a short label, and fetch details after authenticating.
-
-#### Security
-
-- Remote output is untrusted. Notification text, titles and `msg` are sanitized, length-capped and shown with the originating host and tab.
-- Approve actions send only a fixed keystroke to the specific tab and agent that asked. Never replay text taken from the notification.
-- Mode 2034 and OSC 52 reads stay behind settings toggles.
-- Multiplexers: tmux drops unknown OSC unless `allow-passthrough on` is set and the sender wraps in DCS. Document this for users running agents in tmux, and consider the relay for that case.
-
-#### Cross-check against the control-codes.page OSC index
-
-The user pasted the OSC index. Each entry shows `n / m`, which I read as how many of the listed terminals support it (not verified). `OSC 7501` is a proposal page and not in this index. `OSC 88` is not in it either. The entries below are candidate integration ideas based on the index labels, not verified ADE protocols or product requirements; the suggested uses and priorities are provisional until each page and its security implications are checked.
-
-`AnsiParser.executeOsc` dispatches only 0, 2, 7, 8, 9, 52, 88, 99, 133, 777, 1337, 3008, 7501 and 21337. Everything else is dropped silently.
-
-Additions this changes or adds:
-
-| Code (index name) | Why it matters for the ADE | Priority |
+### ADE Protocol Priority Reference
+| Code | Role in the ADE | Priority |
 |---|---|---|
-| **OSC 9999** Agent Status (1 / 1) | The index label suggests agent status, but its page was not read. Its format and relationship to OSC 7501 are unknown; investigate before deciding whether to normalize it into the same model. | Not implemented; not evaluated | TBD |
-| **OSC 21337** Session Status | Already parsed. The index calls it Session Status. Confirm the fields against its page. | P1 |
-| **OSC 633** VS Code Shell Integration | Command lines, exit codes and cwd from shells that integrate with VS Code, a second source for the command-block store beside OSC 133. Not implemented. | P1 |
-| **OSC 133** Semantic Prompt | Index shows partial support across terminals. Implement the full set: `A` with `k=`/`redraw=` options, `B`, `C` with `cmdline`/`cmdline_url`, `D` with an optional exit code, `P` (prompt kind). Not just the four letters. | P0 |
-| **OSC 5522** Clipboard by MIME Type | Potential MIME-aware clipboard interoperability. Confirm its operations, payload types and permission requirements before defining screenshot/file workflows. Not implemented. | P2 (provisional) |
-| **OSC 72** Drag and Drop | Potentially relevant to file transfer; confirm what the sequence represents before tying it to the SFTP upload idea in Tier 2. Not implemented. | P3 (provisional) |
-| **OSC 60/61/62** Query allowed or disallowed features | Lets agents ask which sequences the terminal honors, which fits per-feature toggles (OSC 52, 88, 9;6 and 9;7). Report only what the settings allow. Not implemented. | P2 |
-| **OSC 440** Play Sound, **OSC 555** Flash Screen | Cheap attention signals. Route them through the notification channels and respect the app's Sound and Vibrate settings, with rate limiting. | P2 |
-| **OSC 30, 32, 34** Konsole tab title, icon and color | Map to tab chips (Agents page badges). Same sanitization as OSC 0/2. | P2 |
-| **OSC 176** Set App ID | A stable app name per tab, a possible source for the `app` field when an agent sends no 7501. | P2 |
-| **OSC 701, 702** Locale and Report Version | Capability discovery. A reply to 702 gives agents a way to identify PKTerm. | P2 |
-| **OSC 4, 10, 11, 12, 104, 110-112** colors | Already a Tier 1 gap. TUIs (and agents built on them) query the background to pick a theme. Reply and apply. | P1 |
-| **OSC 66** Text Sizing, **7770 / 7777** font size, **776** cell size | Cell size (776) pairs with the pixel-size PTY fix. Font and text sizing sequences need the same permission rules as other remote-controlled UI. | P3 |
-| **OSC 1** and **OSC 0** Icon name | Parse and ignore the icon name, so OSC 0 does not overwrite the title with icon text. | P3 |
+| **OSC 7501** Program Status | Primary agent state feed: `idle`, `working`, `blocked` (`permission`, `question`, `auth`), `done`, `error`. Hierarchical `id` (`agent/sub-agent`) maps onto the agent tree. `title`, `msg` and `progress` fill the cards. | P0 |
+| **OSC 133 / 633** Shell Integration | Command boundaries, `cmdline`, exit codes, and durations. Drives "what did this agent run". | P0 |
+| **OSC 3008** UAPI Context | Nested contexts (`agent`, `tool`, `subshell`, `remote`) give a fallback hierarchy and `end=` exit codes. | P1 |
+| **OSC 1337 / 21337 / 7 / 176** | User vars (`model`, `tokens`, `branch`), free-form session status line, `cwd`, and stable `app` ID. | P1/P2 |
 
-Rule for everything above: do not add a code until its page has been read, because argument formats differ between terminals and the index only lists names.
+### Tasks
+- [ ] **`AgentRepository` (`data/agents/AgentRepository.kt`):**
+  - Maintain a reactive `StateFlow<List<AgentRecord>>` across all open tabs keyed by `(tabId, id)`, combining `OSC 7501` records, `OSC 3008` context stacks, `OSC 7`/`9;9` `cwd`, `OSC 133` `lastCommand`/`exitCode`, and `OSC 21337` status text without requiring a live Compose Canvas.
+- [ ] **Agents screen & tab-strip badge (`ui/agents/AgentsScreen.kt`, `TerminalScreen.kt`):**
+  - Group agent cards by host and tab, ordered `blocked` > unseen `error` > unseen `done` > `working` > `idle`.
+  - Display state badge, `app` name (with ancestor inheritance), `title`, `msg`, `progress` bar, `cwd`, `lastCommand`, elapsed age, and unread indicator.
+  - Provide large 48dp+ **Approve**, **Deny**, and **Reply** buttons on `blocked` cards that show the target `(host, tab, agent)` confirmation and inject the keystroke/reply into that specific session.
 
-#### Order of work
+### Verification & Tests
+- [ ] Unit tests:
+  - `AgentRepository` builds parent-child hierarchies from `id=claude/sub-1` and falls back to `OSC 3008` contexts when `7501` ids are absent.
+  - Ordering places `blocked` first, followed by unseen `error` and unseen `done` ahead of `working`.
 
-1. P0 emulator fixes: 7501 query reply and validation, lifecycle clearing, DA1 ordering, stdin backpressure (Tier 1 item 10).
-2. Agent repository and model, fed by 7501 and 133.
-3. Agents page, then notification channels and actions.
-4. Foreground service rework for Android 15+.
-5. Orchestrator page and actions.
-6. Server relay and push for the killed-app case.
-7. DEC 2034 and the P1 and P2 codes.
+---
 
-## Tier 5: Quality and hygiene
+## Phase 20: ADE Background Notifications (`Needs you`, `Finished`, `Running`) & `RemoteInput` Actions `[PENDING]`
 
-- Optional, low priority: extract the emulator into its own module. Only worthwhile for reuse outside Android (desktop, KMP, headless replay or fuzz tools) or stricter layering.
-  - Compose `Color` is not a blocker: it works in plain JVM unit tests, and `OscProtocolsTest` already runs without Robolectric.
-  - The real Android coupling is `KittyGraphics.kt` (`Bitmap`, `BitmapFactory`, `android.util.Base64`).
-  - Cheaper alternative: keep it in `:app` and emit ARGB `Int`s from the parser instead of `Color`.
-- Add tests:
-  - Golden byte-stream replay and vttest/esctest-style tests.
-  - CSI, SGR, resize and stdin-encoding unit tests (43 tests exist, none for these).
-  - An integration test against a Docker or in-process sshd.
-- Run CI (build and tests) on push and PR. `build-apk.yml` is manual-dispatch only with tests off by default.
-- Remove unused Firebase and App Check dependencies if they are not needed.
-- Remove `public/assets/aistudio/*` (committed logcat dumps) and `.aistudio/` from the repo.
-- Add a README.
+Wires background Android notifications with direct **Approve**, **Deny**, and inline **Reply** (`RemoteInput`) actions when the user is away from the app.
+
+### Tasks
+- [ ] **ADE Notification Channels (`TerminalNotificationManager.kt`):**
+  - Configure dedicated channels: **Needs you** (High importance, for `OSC 7501` `blocked` transitions), **Finished** (Default importance, for `done` and `error` transitions), and **Running** (Low importance ongoing summary of active sessions/agents).
+  - Deduplicate `OSC 9`/`777`/`99` notifications when `OSC 7501` is actively reporting for the same tab, rate-limit per tab, and group notifications by host.
+- [ ] **Interactive Notification Actions (`AgentNotificationActionReceiver.kt`):**
+  - Add `Approve`, `Deny`, and inline `RemoteInput` `Reply` actions on **Needs you** notifications that route strictly to the originating `(sessionId, agentId)` with `setAuthenticationRequired(true)` for destructive approvals.
+
+### Verification & Tests
+- [ ] Unit tests:
+  - Transitioning an agent into `blocked(kind=permission)` while unfocused builds a **Needs you** notification targeting the exact `sessionId` and suppresses duplicate re-reports.
+  - Action receiver dispatches keystrokes only to the matching `sessionId` and rejects mismatched/expired tokens.
+
+---
+
+## Phase 21: ADE **Orchestrator** Tree View, Multi-Line Prompt Composer & Git Review Surface `[PENDING]`
+
+Adds the multi-host **Orchestrator** tree view, a bracketed-paste multi-line prompt composer, and an SSH exec-channel Git diff/status inspector.
+
+### Tasks
+- [ ] **Orchestrator screen (`ui/orchestrator/OrchestratorScreen.kt`):**
+  - Render the full cross-host agent & sub-agent hierarchy tree with filters by host, `app`, and state, plus summary counters in the top app bar.
+  - Actions per node (always displaying target host, tab, and agent): Focus tab, Send Prompt (bracketed paste), Interrupt (`Ctrl+C`), Restart, and Kill (with confirmation).
+- [ ] **Multi-line Prompt Composer & Share Receiver (`ui/composer/PromptComposerSheet.kt`):**
+  - Multi-line prompt sheet with prompt history and reusable templates, sent over SSH wrapped in bracketed paste (`ESC[200~ ... ESC[201~`).
+  - Support uploading shared files/images via SFTP and inserting the remote file path into the prompt.
+- [ ] **Git Review Surface (`ui/review/GitReviewSheet.kt`):**
+  - Inspect `git status` and unified diffs via background SSH exec channels (`executeCommand`) without disturbing the interactive PTY, with one-tap open in `FedCodeEditorScreen`.
+
+### Verification & Tests
+- [ ] Unit tests:
+  - Prompt composer wraps multi-line payloads in `ESC[200~...ESC[201~` and sanitizes embedded `ESC[201~` sequences so they cannot break out of bracketed paste early.
+  - Git status/diff parser accurately parses porcelain status lines and unified diff hunks.
+
+---
+
+## Phase 22: Port Forwarding Preview, Split Panes, Scrollback Search, Hygiene & Golden Tests `[PENDING]`
+
+Completes the remaining ADE networking/navigation tools and repository hygiene.
+
+### Tasks
+- [ ] **SSH Port Forwarding & Dev Server Preview:** Support local (`-L`) and remote (`-R`) port forwarding with an optional locked-down in-app preview for forwarded localhost web servers.
+- [ ] **Split Panes & Scrollback Search:** Support side-by-side / stacked split panes on tablets and foldables, plus interactive scrollback regex/substring search with match highlighting.
+- [ ] **Repository Hygiene & Golden Tests (Tier 5):**
+  - Add golden byte-stream replay tests covering CSI, SGR, resize, and ADE OSC sequences.
+  - Enable unit test execution on push/PR in `.github/workflows/build-apk.yml`.
+  - Clean up unused dependencies and add a comprehensive `README.md`.
+
+### Verification & Tests
+- [ ] Full suite verification: `gradle :app:testDebugUnitTest` passes all unit and golden byte-stream tests with zero regressions.

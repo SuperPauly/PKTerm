@@ -62,6 +62,12 @@ fun EditHostDialog(
     var selectedKeyId by remember { mutableStateOf(initialHost?.keyId ?: availableKeys.firstOrNull()?.id) }
     var selectedThemeId by remember { mutableStateOf(initialHost?.defaultThemeId ?: "aztec") }
     var startupCommand by remember { mutableStateOf(initialHost?.startupCommand ?: "") }
+    var terminalType by remember {
+        mutableStateOf(
+            initialHost?.terminalType?.ifEmpty { com.example.data.model.DEFAULT_TERMINAL_TYPE }
+                ?: com.example.data.model.DEFAULT_TERMINAL_TYPE
+        )
+    }
 
     var themeDropdownExpanded by remember { mutableStateOf(false) }
     var keyDropdownExpanded by remember { mutableStateOf(false) }
@@ -223,6 +229,22 @@ fun EditHostDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                Text("Terminal Type (TERM)")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = terminalType == com.example.data.model.DEFAULT_TERMINAL_TYPE,
+                        onClick = { terminalType = com.example.data.model.DEFAULT_TERMINAL_TYPE },
+                        label = { Text("xterm-256color (Default)") },
+                        modifier = Modifier.testTag("term_type_xterm256_chip")
+                    )
+                    FilterChip(
+                        selected = terminalType == com.example.data.model.KITTY_TERMINAL_TYPE,
+                        onClick = { terminalType = com.example.data.model.KITTY_TERMINAL_TYPE },
+                        label = { Text("xterm-kitty (Opt-in)") },
+                        modifier = Modifier.testTag("term_type_kitty_chip")
+                    )
+                }
+
                 var isTestingHost by remember { mutableStateOf(false) }
                 var testHostMessage by remember { mutableStateOf<String?>(null) }
                 val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -301,7 +323,8 @@ fun EditHostDialog(
                             encryptedSecret = encryptedSecret,
                             keyId = selectedKeyId,
                             defaultThemeId = selectedThemeId,
-                            startupCommand = startupCommand.trim()
+                            startupCommand = startupCommand.trim(),
+                            terminalType = terminalType
                         )
                         onSave(newHost)
                     }

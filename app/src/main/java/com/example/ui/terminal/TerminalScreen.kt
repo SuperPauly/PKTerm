@@ -851,7 +851,7 @@ fun TerminalScreen(
                     invertScrollDirection = typographyConfig.invertScrollDirection,
                     onFontSizeChanged = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
                     onPtyResize = { cols, rows, widthPx, heightPx ->
-                        activeTab.sshClient?.resizePty(cols, rows, widthPx, heightPx)
+                        activeTab.updatePtySize(cols, rows, widthPx, heightPx)
                     },
                     onAlternateScreenScroll = { linesDelta, col, row ->
                         sessionManager.sendAlternateScreenScrollToActiveTab(linesDelta, col, row)

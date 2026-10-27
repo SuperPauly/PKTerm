@@ -34,6 +34,16 @@ data class SessionTab(
     lateinit var parser: AnsiParser
 
     @Volatile
+    var requestedPtyDimensions: PtyDimensions? = null
+        private set
+
+    fun updatePtySize(cols: Int, rows: Int, widthPx: Int, heightPx: Int) {
+        if (cols <= 0 || rows <= 0) return
+        requestedPtyDimensions = PtyDimensions(cols, rows, widthPx, heightPx)
+        sshClient?.resizePty(cols, rows, widthPx, heightPx)
+    }
+
+    @Volatile
     var isLoggingEnabled: Boolean = true
     val transcriptEntries = java.util.Collections.synchronizedList(mutableListOf<TranscriptEntry>())
     val sessionStartTime: Long = System.currentTimeMillis()
@@ -427,11 +437,20 @@ class SessionManager(
                 }
             )
             tab.sshClient = client
+            tab.requestedPtyDimensions?.let { dims ->
+                client.resizePty(dims.cols, dims.rows, dims.widthPx, dims.heightPx)
+            }
 
             tab.parser.processString("\u001b[1;36m[SSH] Initiating connection to ${host.username}@${host.host}:${host.port}...\u001b[0m\r\n")
 
             // Connect directly via JSch with TCP_NODELAY and interactive host-key verification
-            client.connect(tab.buffer.cols, tab.buffer.rows)
+            val initDims = tab.requestedPtyDimensions
+            client.connect(
+                initialCols = initDims?.cols ?: tab.buffer.cols,
+                initialRows = initDims?.rows ?: tab.buffer.rows,
+                initialWidthPx = initDims?.widthPx ?: (tab.buffer.cols * 8),
+                initialHeightPx = initDims?.heightPx ?: (tab.buffer.rows * 16)
+            )
         }
 
         _tabs.value = _tabs.value + tab

@@ -1,6 +1,6 @@
 {
-  "summary":  "Implementation plan for full support of modern OSC escape sequences (OSC 52, OSC 88, OSC 99, OSC 133, OSC 1337, OSC 21337, OSC 3008, OSC 7501, and OSC 9;4) in KittySSH Terminal, including compact header indicators, Ctrl+P status inspector, interactive prompts for clipboard reads and session resume, and background notifications.",
-  "updatedAt":  "2026-10-26T01:05:38.463222625Z",
+  "summary":  "Phased execution blueprint restructuring the 5-tier PKTerm roadmap into 22 small, dependency-ordered, checkbox-tracked Phases with unit test gates, ready to be written to ROADMAP.md upon approval.",
+  "updatedAt":  "2026-10-27T06:54:43.049591852Z",
   "requestFeedback":  true,
   "userFacing":  true
 }

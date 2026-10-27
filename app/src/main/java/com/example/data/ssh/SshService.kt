@@ -360,26 +360,39 @@ object SshService {
     }
 
     /**
+     * Resolves the effective `TERM` value for a host, defaulting to `xterm-256color`
+     * unless `xterm-kitty` (or another explicit terminal type) is configured.
+     */
+    fun resolveTerminalType(terminalType: String?): String {
+        val cleaned = terminalType?.trim().orEmpty()
+        return cleaned.ifEmpty { com.example.data.model.DEFAULT_TERMINAL_TYPE }
+    }
+
+    /**
      * Opens an interactive `ChannelShell` on a connected [Session].
      */
     suspend fun openShellChannel(
         session: Session,
-        terminalType: String = "xterm-kitty",
+        terminalType: String = com.example.data.model.DEFAULT_TERMINAL_TYPE,
         initialCols: Int = 80,
         initialRows: Int = 24,
+        initialWidthPx: Int = initialCols * 8,
+        initialHeightPx: Int = initialRows * 16,
         connectTimeoutMs: Int = DEFAULT_CHANNEL_TIMEOUT_MS
     ): ChannelShell = withContext(Dispatchers.IO) {
-        val term = terminalType.ifEmpty { "xterm-kitty" }
-        if (term.equals("xterm-kitty", ignoreCase = true)) {
+        val term = resolveTerminalType(terminalType)
+        if (term.equals(com.example.data.model.KITTY_TERMINAL_TYPE, ignoreCase = true)) {
             ensureRemoteXtermKittyTerminfo(session)
         }
         val channel = session.openChannel("shell") as ChannelShell
+        val safeWidthPx = if (initialWidthPx > 0) initialWidthPx else initialCols * 8
+        val safeHeightPx = if (initialHeightPx > 0) initialHeightPx else initialRows * 16
         channel.setPtyType(
             term,
             initialCols,
             initialRows,
-            initialCols * 8,
-            initialRows * 16
+            safeWidthPx,
+            safeHeightPx
         )
         runCatching {
             channel.setEnv("COLORTERM", "truecolor")

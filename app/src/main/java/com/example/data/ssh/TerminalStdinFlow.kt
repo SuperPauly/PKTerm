@@ -2,6 +2,7 @@ package com.example.data.ssh
 
 import com.example.kitty.KittyProtocol
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -41,6 +42,7 @@ sealed interface StdinEvent {
  * 1. Bypasses Android `EditorInfo` IME composition lag by accepting raw sentinel diffs & key events via a lock-free [MutableSharedFlow].
  * 2. Strictly translates all `Enter` / newline events (`\n`, `\r\n`, `KittyProtocol.KEY_ENTER`) into PTY Carriage Return (`\r`, byte `0x0D`).
  * 3. Debounces and coalesces rapid keystroke bursts within [coalesceWindowMs] into a single SSH packet write while flushing `Enter` (`\r`) immediately.
+ * 4. Uses an unbounded buffer (`Int.MAX_VALUE`, [BufferOverflow.SUSPEND]) with [CoroutineStart.UNDISPATCHED] so fast keystroke bursts and protocol replies are never dropped.
  */
 class TerminalStdinFlow(
     private val scope: CoroutineScope,
@@ -50,8 +52,8 @@ class TerminalStdinFlow(
 ) {
     private val _events = MutableSharedFlow<StdinEvent>(
         replay = 0,
-        extraBufferCapacity = 512,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
+        extraBufferCapacity = Int.MAX_VALUE,
+        onBufferOverflow = BufferOverflow.SUSPEND
     )
     val events: SharedFlow<StdinEvent> = _events.asSharedFlow()
 
@@ -65,7 +67,7 @@ class TerminalStdinFlow(
     }
 
     private fun startCollector() {
-        collectorJob = scope.launch {
+        collectorJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             _events.collect { event ->
                 val encoded = encodeEventToBytes(event, keyboardStateProvider())
                 if (encoded.isEmpty()) return@collect
@@ -115,7 +117,15 @@ class TerminalStdinFlow(
 
     fun emitText(text: String, ctrl: Boolean = false, alt: Boolean = false) {
         if (text.isEmpty()) return
-        _events.tryEmit(StdinEvent.Text(text = text, ctrl = ctrl, alt = alt))
+        val event = StdinEvent.Text(text = text, ctrl = ctrl, alt = alt)
+        if (!_events.tryEmit(event)) {
+            scope.launch { _events.emit(event) }
+        }
+    }
+
+    suspend fun sendText(text: String, ctrl: Boolean = false, alt: Boolean = false) {
+        if (text.isEmpty()) return
+        _events.emit(StdinEvent.Text(text = text, ctrl = ctrl, alt = alt))
     }
 
     fun emitKey(
@@ -124,7 +134,24 @@ class TerminalStdinFlow(
         alt: Boolean = false,
         ctrl: Boolean = false
     ) {
-        _events.tryEmit(
+        val event = StdinEvent.Key(
+            unicodeKey = unicodeKey,
+            shift = shift,
+            alt = alt,
+            ctrl = ctrl
+        )
+        if (!_events.tryEmit(event)) {
+            scope.launch { _events.emit(event) }
+        }
+    }
+
+    suspend fun sendKey(
+        unicodeKey: Int,
+        shift: Boolean = false,
+        alt: Boolean = false,
+        ctrl: Boolean = false
+    ) {
+        _events.emit(
             StdinEvent.Key(
                 unicodeKey = unicodeKey,
                 shift = shift,
@@ -136,7 +163,15 @@ class TerminalStdinFlow(
 
     fun emitBytes(bytes: ByteArray, normalizeNewlinesToCr: Boolean = false) {
         if (bytes.isEmpty()) return
-        _events.tryEmit(StdinEvent.Bytes(bytes = bytes, normalizeNewlinesToCr = normalizeNewlinesToCr))
+        val event = StdinEvent.Bytes(bytes = bytes, normalizeNewlinesToCr = normalizeNewlinesToCr)
+        if (!_events.tryEmit(event)) {
+            scope.launch { _events.emit(event) }
+        }
+    }
+
+    suspend fun sendBytes(bytes: ByteArray, normalizeNewlinesToCr: Boolean = false) {
+        if (bytes.isEmpty()) return
+        _events.emit(StdinEvent.Bytes(bytes = bytes, normalizeNewlinesToCr = normalizeNewlinesToCr))
     }
 
     suspend fun flushNow() {

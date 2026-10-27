@@ -10,6 +10,9 @@ enum class SshAuthType {
     INTERACTIVE
 }
 
+const val DEFAULT_TERMINAL_TYPE = "xterm-256color"
+const val KITTY_TERMINAL_TYPE = "xterm-kitty"
+
 @Entity(tableName = "ssh_hosts")
 data class SshHost(
     @PrimaryKey
@@ -24,7 +27,7 @@ data class SshHost(
     val defaultThemeId: String = "aztec",
     val keepAliveIntervalSeconds: Int = 30,
     val startupCommand: String = "",
-    val terminalType: String = "xterm-kitty",
+    val terminalType: String = DEFAULT_TERMINAL_TYPE,
     val isFavorite: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val lastConnectedAt: Long = 0L

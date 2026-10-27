@@ -29,6 +29,13 @@ enum class SshConnectionStatus {
     ERROR
 }
 
+data class PtyDimensions(
+    val cols: Int,
+    val rows: Int,
+    val widthPx: Int,
+    val heightPx: Int
+)
+
 class SshClientManager(
     val hostConfig: SshHost,
     val privateKeyPem: String? = null,
@@ -46,11 +53,12 @@ class SshClientManager(
     private var readJob: Job? = null
     private var writeJob: Job? = null
 
-    // Flow-based stdin stream: coalesces rapid keystroke bursts and guarantees FIFO ordering
+    // Unbounded FIFO channel + flow for stdin and protocol replies (never drops keystrokes or responses)
+    private val stdinChannel = kotlinx.coroutines.channels.Channel<ByteArray>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     private val _stdinBytesFlow = MutableSharedFlow<ByteArray>(
         replay = 0,
-        extraBufferCapacity = 512,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
+        extraBufferCapacity = Int.MAX_VALUE,
+        onBufferOverflow = BufferOverflow.SUSPEND
     )
     val stdinBytesFlow: SharedFlow<ByteArray> = _stdinBytesFlow.asSharedFlow()
 
@@ -68,12 +76,42 @@ class SshClientManager(
     var bytesReceived: Long = 0L
         private set
 
-    private var lastPtyCols: Int = -1
-    private var lastPtyRows: Int = -1
+    private val ptySizeLock = Any()
+
+    @Volatile
+    var lastPtyCols: Int = -1
+        private set
+
+    @Volatile
+    var lastPtyRows: Int = -1
+        private set
+
+    @Volatile
+    var lastPtyWidthPx: Int = -1
+        private set
+
+    @Volatile
+    var lastPtyHeightPx: Int = -1
+        private set
+
+    private var pendingPtyResizeBeforeConnect: Boolean = false
+    private var isShellChannelOpen: Boolean = false
+
+    val effectiveTerminalType: String
+        get() = SshService.resolveTerminalType(hostConfig.terminalType)
+
+    internal var sessionConnectorOverride: (suspend () -> Pair<Session, SshHandshakeInfo>)? = null
+    internal var shellChannelOpenerOverride: (suspend (Session, String, Int, Int, Int, Int) -> ChannelShell?)? = null
+    internal var onPtySizeApplied: ((PtyDimensions) -> Unit)? = null
 
     fun getSession(): Session? = session
 
-    suspend fun connect(initialCols: Int = 80, initialRows: Int = 24) = withContext(Dispatchers.IO) {
+    suspend fun connect(
+        initialCols: Int = 80,
+        initialRows: Int = 24,
+        initialWidthPx: Int = initialCols * 8,
+        initialHeightPx: Int = initialRows * 16
+    ) = withContext(Dispatchers.IO) {
         if (_status.value == SshConnectionStatus.CONNECTING || _status.value == SshConnectionStatus.CONNECTED) {
             return@withContext
         }
@@ -81,31 +119,95 @@ class SshClientManager(
         try {
             updateStatus(SshConnectionStatus.CONNECTING, "Connecting to ${hostConfig.host}:${hostConfig.port}...")
 
-            val (connectedSession, handshakeInfo) = SshService.createAndConnectSession(
-                hostConfig = hostConfig,
-                privateKeyPem = privateKeyPem,
-                publicKeyOpenSsh = publicKeyOpenSsh,
-                database = database,
-                scope = scope,
-                onHostKeyVerificationPrompt = onHostKeyVerificationPrompt
-            )
+            val (connectedSession, handshakeInfo) = sessionConnectorOverride?.invoke()
+                ?: SshService.createAndConnectSession(
+                    hostConfig = hostConfig,
+                    privateKeyPem = privateKeyPem,
+                    publicKeyOpenSsh = publicKeyOpenSsh,
+                    database = database,
+                    scope = scope,
+                    onHostKeyVerificationPrompt = onHostKeyVerificationPrompt
+                )
 
             session = connectedSession
             lastHandshakeInfo = handshakeInfo
 
-            // Open interactive shell channel via SshService (PTY merges stdout & stderr streams)
-            val channel = SshService.openShellChannel(
-                session = connectedSession,
-                terminalType = hostConfig.terminalType.ifEmpty { "xterm-kitty" },
-                initialCols = initialCols,
-                initialRows = initialRows
-            )
+            // Use any real PTY dimensions requested via resizePty() before the channel opened
+            val openDims = synchronized(ptySizeLock) {
+                if (lastPtyCols > 0 && lastPtyRows > 0) {
+                    PtyDimensions(
+                        cols = lastPtyCols,
+                        rows = lastPtyRows,
+                        widthPx = if (lastPtyWidthPx > 0) lastPtyWidthPx else lastPtyCols * 8,
+                        heightPx = if (lastPtyHeightPx > 0) lastPtyHeightPx else lastPtyRows * 16
+                    )
+                } else {
+                    val safeW = if (initialWidthPx > 0) initialWidthPx else initialCols * 8
+                    val safeH = if (initialHeightPx > 0) initialHeightPx else initialRows * 16
+                    PtyDimensions(initialCols, initialRows, safeW, safeH)
+                }
+            }
 
-            lastPtyCols = initialCols
-            lastPtyRows = initialRows
-            inputStream = channel.inputStream
-            outputStream = channel.outputStream
-            shellChannel = channel
+            val resolvedTerm = effectiveTerminalType
+
+            // Open interactive shell channel via SshService (PTY merges stdout & stderr streams)
+            val channel: ChannelShell? = if (shellChannelOpenerOverride != null) {
+                shellChannelOpenerOverride!!.invoke(
+                    connectedSession,
+                    resolvedTerm,
+                    openDims.cols,
+                    openDims.rows,
+                    openDims.widthPx,
+                    openDims.heightPx
+                )
+            } else {
+                SshService.openShellChannel(
+                    session = connectedSession,
+                    terminalType = resolvedTerm,
+                    initialCols = openDims.cols,
+                    initialRows = openDims.rows,
+                    initialWidthPx = openDims.widthPx,
+                    initialHeightPx = openDims.heightPx
+                )
+            }
+
+            inputStream = channel?.inputStream
+            outputStream = channel?.outputStream
+
+            val postOpenResizeDims: PtyDimensions? = synchronized(ptySizeLock) {
+                shellChannel = channel
+                isShellChannelOpen = true
+                if (lastPtyCols <= 0 || lastPtyRows <= 0) {
+                    lastPtyCols = openDims.cols
+                    lastPtyRows = openDims.rows
+                    lastPtyWidthPx = openDims.widthPx
+                    lastPtyHeightPx = openDims.heightPx
+                    pendingPtyResizeBeforeConnect = false
+                    null
+                } else if (
+                    pendingPtyResizeBeforeConnect ||
+                    lastPtyCols != openDims.cols ||
+                    lastPtyRows != openDims.rows ||
+                    lastPtyWidthPx != openDims.widthPx ||
+                    lastPtyHeightPx != openDims.heightPx
+                ) {
+                    pendingPtyResizeBeforeConnect = false
+                    PtyDimensions(
+                        cols = lastPtyCols,
+                        rows = lastPtyRows,
+                        widthPx = if (lastPtyWidthPx > 0) lastPtyWidthPx else lastPtyCols * 8,
+                        heightPx = if (lastPtyHeightPx > 0) lastPtyHeightPx else lastPtyRows * 16
+                    )
+                } else {
+                    pendingPtyResizeBeforeConnect = false
+                    null
+                }
+            }
+
+            // Re-send the real PTY size once the channel is open if resizePty() arrived before/during connect
+            if (postOpenResizeDims != null) {
+                applyPtySizeToChannel(channel, postOpenResizeDims)
+            }
 
             updateStatus(SshConnectionStatus.CONNECTED, null)
 
@@ -164,8 +266,8 @@ class SshClientManager(
         writeJob = scope.launch {
             val out = outputStream ?: return@launch
             try {
-                _stdinBytesFlow.collect { chunk ->
-                    if (!isActive || _status.value != SshConnectionStatus.CONNECTED) return@collect
+                for (chunk in stdinChannel) {
+                    if (!isActive || _status.value != SshConnectionStatus.CONNECTED) break
                     out.write(chunk)
                     out.flush()
                     bytesSent += chunk.size
@@ -213,11 +315,18 @@ class SshClientManager(
     }
 
     /**
-     * Emits bytes into the Flow-based SSH channel stdin pipeline.
+     * Emits bytes into the unbounded FIFO SSH channel stdin pipeline without dropping under load.
      */
     fun sendBytes(data: ByteArray) {
         if (data.isEmpty()) return
+        stdinChannel.trySend(data)
         _stdinBytesFlow.tryEmit(data)
+    }
+
+    suspend fun sendBytesSuspend(data: ByteArray) {
+        if (data.isEmpty()) return
+        stdinChannel.send(data)
+        _stdinBytesFlow.emit(data)
     }
 
     fun sendText(text: String) {
@@ -230,20 +339,53 @@ class SshClientManager(
         sendBytes(normalized.toByteArray(Charsets.UTF_8))
     }
 
-    fun resizePty(cols: Int, rows: Int, widthPx: Int, heightPx: Int) {
-        if (cols == lastPtyCols && rows == lastPtyRows) return
-        lastPtyCols = cols
-        lastPtyRows = rows
-        val ch = shellChannel ?: return
-        scope.launch {
-            try {
-                if (ch.isConnected) {
-                    ch.setPtySize(cols, rows, widthPx, heightPx)
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
+    fun resizePty(cols: Int, rows: Int, widthPx: Int = cols * 8, heightPx: Int = rows * 16) {
+        if (cols <= 0 || rows <= 0) return
+        val safeWidthPx = if (widthPx > 0) widthPx else cols * 8
+        val safeHeightPx = if (heightPx > 0) heightPx else rows * 16
+        val toApply: Pair<ChannelShell?, PtyDimensions>? = synchronized(ptySizeLock) {
+            val unchanged = cols == lastPtyCols &&
+                rows == lastPtyRows &&
+                safeWidthPx == lastPtyWidthPx &&
+                safeHeightPx == lastPtyHeightPx
+            lastPtyCols = cols
+            lastPtyRows = rows
+            lastPtyWidthPx = safeWidthPx
+            lastPtyHeightPx = safeHeightPx
+            val dims = PtyDimensions(cols, rows, safeWidthPx, safeHeightPx)
+            val ch = shellChannel
+            if (!isShellChannelOpen && ch == null) {
+                pendingPtyResizeBeforeConnect = true
+                null
+            } else if (unchanged && !pendingPtyResizeBeforeConnect) {
+                null
+            } else {
+                pendingPtyResizeBeforeConnect = false
+                ch to dims
             }
         }
+        if (toApply != null) {
+            scope.launch {
+                applyPtySizeToChannel(toApply.first, toApply.second)
+            }
+        }
+    }
+
+    private fun applyPtySizeToChannel(ch: ChannelShell?, dims: PtyDimensions) {
+        try {
+            onPtySizeApplied?.invoke(dims)
+            if (ch != null && ch.isConnected) {
+                ch.setPtySize(dims.cols, dims.rows, dims.widthPx, dims.heightPx)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    internal fun attachOutputStreamForTest(out: OutputStream) {
+        outputStream = out
+        _status.value = SshConnectionStatus.CONNECTED
+        startWriting()
     }
 
     fun disconnect() {
@@ -252,8 +394,11 @@ class SshClientManager(
             readJob = null
             writeJob?.cancel()
             writeJob = null
-            shellChannel?.disconnect()
-            shellChannel = null
+            synchronized(ptySizeLock) {
+                isShellChannelOpen = false
+                shellChannel?.disconnect()
+                shellChannel = null
+            }
             session?.disconnect()
             session = null
             inputStream?.close()
