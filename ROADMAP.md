@@ -244,7 +244,7 @@ Touch is the primary input on Android. Hardware keyboard and mouse are secondary
 
 Goal: an **Agents** page and an **Orchestrator** page that list, monitor and control agents and sub-agents, with phone notifications while the app is backgrounded or the screen is off.
 
-Source note: `control-codes.page` is not reachable from the sandbox I worked in, so I could not read its catalogue. This map uses the codes PKTerm already references and the specs I could read (see the OSC 7501 section). Check the site for entries not listed here (for example `osc/iterm2-status`, which PKTerm already parses as OSC 21337).
+Source note: the site is not reachable from the sandbox I worked in. The OSC index was pasted by the user and is cross-checked in the next subsection; individual pages (other than the specs read earlier) were not read, so argument formats still need verifying.
 
 | Code | Role in the ADE | State in PKTerm | Priority |
 |---|---|---|---|
@@ -256,7 +256,7 @@ Source note: `control-codes.page` is not reachable from the sandbox I worked in,
 | **OSC 9;4** | Progress for the tab strip and a progress notification. | Implemented, needs the `9;4` fixes above | P1 |
 | **OSC 3008** (UAPI context) | Nested contexts (agent, tool, subshell, remote) give a second source for the tree and for `end=` exit codes. | Parsed, not shown | P1 |
 | **OSC 1337** `SetUserVar`, `SetMark`, `CurrentDir` | A side channel from an agent to the app (model name, token count, branch), plus marks. | Implemented, not shown in the UI | P1 |
-| **OSC 21337** (iTerm2 status bar) | Free-form status line per tab. Show it in the Agents card as the detail line. | Implemented, not shown in the UI | P2 |
+| **OSC 21337** (Session Status in the index) | Free-form status line per tab. Show it in the Agents card as the detail line. | Implemented, not shown in the UI | P2 |
 | **OSC 7** cwd | Working directory per agent, for the Agents card and for opening files in the editor. | Implemented | P1 |
 | **OSC 8** hyperlinks | Tappable PR, issue and file links in agent output, with confirmation. | Notification only; see the OSC 8 section | P1 |
 | **OSC 52** clipboard | Agent copies text to the phone. Keep behind a confirmation. | Implemented | P2 |
@@ -298,6 +298,33 @@ Escape codes only arrive while the SSH channel is alive, so the background story
 - Approve actions send only a fixed keystroke to the specific tab and agent that asked. Never replay text taken from the notification.
 - Mode 2034 and OSC 52 reads stay behind settings toggles.
 - Multiplexers: tmux drops unknown OSC unless `allow-passthrough on` is set and the sender wraps in DCS. Document this for users running agents in tmux, and consider the relay for that case.
+
+#### Cross-check against the control-codes.page OSC index
+
+The user pasted the OSC index. Each entry shows `n / m`, which I read as how many of the listed terminals support it (not verified). `OSC 7501` is a proposal page and not in this index. `OSC 88` is not in it either.
+
+`AnsiParser.executeOsc` dispatches only 0, 2, 7, 8, 9, 52, 88, 99, 133, 777, 1337, 3008, 7501 and 21337. Everything else is dropped silently.
+
+Additions this changes or adds:
+
+| Code (index name) | Why it matters for the ADE | Priority |
+|---|---|---|
+| **OSC 9999** Agent Status (1 / 1) | Possibly a second agent-status protocol, a sibling of 7501. I do not know its format. Read its page before the Agent data model is final, and map it onto the same `Agent` record. Not implemented. | P0 |
+| **OSC 21337** Session Status | Already parsed. The index calls it Session Status. Confirm the fields against its page. | P1 |
+| **OSC 633** VS Code Shell Integration | Command lines, exit codes and cwd from shells that integrate with VS Code, a second source for the command-block store beside OSC 133. Not implemented. | P1 |
+| **OSC 133** Semantic Prompt | Index shows partial support across terminals. Implement the full set: `A` with `k=`/`redraw=` options, `B`, `C` with `cmdline`/`cmdline_url`, `D` with an optional exit code, `P` (prompt kind). Not just the four letters. | P0 |
+| **OSC 5522** Clipboard by MIME Type | Richer clipboard than OSC 52 (images, HTML). Useful when an agent hands the phone a screenshot or file. Needs a permission prompt per read. Not implemented. | P2 |
+| **OSC 72** Drag and Drop | Fits the drag-and-drop upload idea in Tier 2. Not implemented. | P3 |
+| **OSC 60/61/62** Query allowed or disallowed features | Lets agents ask which sequences the terminal honors, which fits per-feature toggles (OSC 52, 88, 9;6 and 9;7). Report only what the settings allow. Not implemented. | P2 |
+| **OSC 440** Play Sound, **OSC 555** Flash Screen | Cheap attention signals. Route them through the notification channels and respect the app's Sound and Vibrate settings, with rate limiting. | P2 |
+| **OSC 30, 32, 34** Konsole tab title, icon and color | Map to tab chips (Agents page badges). Same sanitization as OSC 0/2. | P2 |
+| **OSC 176** Set App ID | A stable app name per tab, a possible source for the `app` field when an agent sends no 7501. | P2 |
+| **OSC 701, 702** Locale and Report Version | Capability discovery. A reply to 702 gives agents a way to identify PKTerm. | P2 |
+| **OSC 4, 10, 11, 12, 104, 110-112** colors | Already a Tier 1 gap. TUIs (and agents built on them) query the background to pick a theme. Reply and apply. | P1 |
+| **OSC 66** Text Sizing, **7770 / 7777** font size, **776** cell size | Cell size (776) pairs with the pixel-size PTY fix. Font and text sizing sequences need the same permission rules as other remote-controlled UI. | P3 |
+| **OSC 1** and **OSC 0** Icon name | Parse and ignore the icon name, so OSC 0 does not overwrite the title with icon text. | P3 |
+
+Rule for everything above: do not add a code until its page has been read, because argument formats differ between terminals and the index only lists names.
 
 #### Order of work
 
