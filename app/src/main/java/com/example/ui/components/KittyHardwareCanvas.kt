@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -72,6 +73,7 @@ fun KittyHardwareCanvas(
     val density = LocalDensity.current
     var currentFontSize by remember(fontSizeSp) { mutableFloatStateOf(fontSizeSp) }
     var scrollRemainderPx by remember { mutableFloatStateOf(0f) }
+    var canvasSizePx by remember { mutableStateOf(IntSize.Zero) }
 
     // Subscribe to buffer version changes (read inside DrawScope so only the Canvas draw phase invalidates)
     val bufferVersionState = buffer.versionFlow.collectAsState()
@@ -103,18 +105,51 @@ fun KittyHardwareCanvas(
     val cellHeight = rawCellHeight * lineSpacingMultiplier
     val verticalCenterOffset = (cellHeight - rawCellHeight) / 2f
 
+    // Resize terminal buffer and notify PTY when layout size or font metrics change (outside DrawScope)
+    LaunchedEffect(buffer, canvasSizePx, cellWidth, cellHeight) {
+        if (canvasSizePx.width > 0 && canvasSizePx.height > 0) {
+            val availableCols = (canvasSizePx.width / cellWidth).toInt().coerceAtLeast(20)
+            val availableRows = (canvasSizePx.height / cellHeight).toInt().coerceAtLeast(10)
+            buffer.updateCellMetrics(
+                cellWidthPx = cellWidth,
+                cellHeightPx = cellHeight,
+                pixelWidth = canvasSizePx.width,
+                pixelHeight = canvasSizePx.height
+            )
+            if (buffer.cols != availableCols || buffer.rows != availableRows) {
+                if (buffer.resize(availableCols, availableRows)) {
+                    onPtyResize?.invoke(availableCols, availableRows, canvasSizePx.width, canvasSizePx.height)
+                }
+            }
+        }
+    }
+
     val bgPaint = remember { Paint().apply { style = Paint.Style.FILL } }
     val undercurlPath = remember { Path() }
     val imagePaint = remember { androidx.compose.ui.graphics.Paint() }
     var rowCharBuffer by remember { mutableStateOf(CharArray(512)) }
 
-    val defaultFgArgb = remember(theme.foreground) { theme.foreground.toArgb() }
-    val defaultBgArgb = remember(theme.background) { theme.background.toArgb() }
-    val cursorArgb = remember(theme.cursor) { theme.cursor.toArgb() }
-
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .onSizeChanged { newSize ->
+                canvasSizePx = newSize
+                if (newSize.width > 0 && newSize.height > 0) {
+                    val availableCols = (newSize.width / cellWidth).toInt().coerceAtLeast(20)
+                    val availableRows = (newSize.height / cellHeight).toInt().coerceAtLeast(10)
+                    buffer.updateCellMetrics(
+                        cellWidthPx = cellWidth,
+                        cellHeightPx = cellHeight,
+                        pixelWidth = newSize.width,
+                        pixelHeight = newSize.height
+                    )
+                    if (buffer.cols != availableCols || buffer.rows != availableRows) {
+                        if (buffer.resize(availableCols, availableRows)) {
+                            onPtyResize?.invoke(availableCols, availableRows, newSize.width, newSize.height)
+                        }
+                    }
+                }
+            }
             .pointerInput(invertScrollDirection, cellHeight, cellWidth) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     // Pinch-to-zoom font scaling:
@@ -155,33 +190,22 @@ fun KittyHardwareCanvas(
         @Suppress("UNUSED_VARIABLE")
         val observedVersion = bufferVersionState.value
 
-        val canvasWidth = size.width
-        val canvasHeight = size.height
+        val effectiveFgColor = buffer.dynamicFgOverride ?: theme.foreground
+        val effectiveBgColor = buffer.dynamicBgOverride ?: theme.background
+        val effectiveCursorColor = buffer.dynamicCursorOverride ?: theme.cursor
+        val defaultFgArgb = effectiveFgColor.toArgb()
+        val defaultBgArgb = effectiveBgColor.toArgb()
+        val cursorArgb = effectiveCursorColor.toArgb()
 
-        // Auto-calculate available columns and rows and sync live cell/pixel metrics
-        val availableCols = (canvasWidth / cellWidth).toInt().coerceAtLeast(20)
-        val availableRows = (canvasHeight / cellHeight).toInt().coerceAtLeast(10)
-        buffer.updateCellMetrics(
-            cellWidthPx = cellWidth,
-            cellHeightPx = cellHeight,
-            pixelWidth = canvasWidth.toInt(),
-            pixelHeight = canvasHeight.toInt()
-        )
-
-        if (buffer.cols != availableCols || buffer.rows != availableRows) {
-            if (buffer.resize(availableCols, availableRows)) {
-                onPtyResize?.invoke(availableCols, availableRows, canvasWidth.toInt(), canvasHeight.toInt())
-            }
-        }
-
-        if (rowCharBuffer.size < availableCols) {
-            rowCharBuffer = CharArray(availableCols.coerceAtLeast(512))
+        val requiredCols = buffer.cols.coerceAtLeast(20)
+        if (rowCharBuffer.size < requiredCols) {
+            rowCharBuffer = CharArray(requiredCols.coerceAtLeast(512))
         }
         val chars = rowCharBuffer
 
-        // Draw solid background with Rainglow theme color
+        // Draw solid background with Rainglow theme color (or dynamic OSC 11 override)
         drawRect(
-            color = theme.background,
+            color = effectiveBgColor,
             topLeft = Offset.Zero,
             size = size
         )

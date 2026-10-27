@@ -120,40 +120,40 @@ Fixes surrogate-pair emojis turning into `??` (`3f 3f`) on input and aligns CJK/
 
 ---
 
-## Phase 6: Missing DECSET Modes (`2026`, `1004`, `7`, `6`, `1007`), Tab Stops, `IRM`, `REP`, `DECALN` & OSC Color Queries `[PENDING]`
+## Phase 6: Missing DECSET Modes (`2026`, `1004`, `7`, `6`, `1007`), Tab Stops, `IRM`, `REP`, `DECALN` & OSC Color Queries `[COMPLETED]`
 
 Completes standard VT/xterm control sequences used by `neovim`, `bat`, `delta`, and modern TUIs.
 
 ### Tasks
-- [ ] **DECSET modes (`TerminalBuffer.kt`, `AnsiParser.kt`):**
+- [x] **DECSET modes (`TerminalBuffer.kt`, `AnsiParser.kt`):**
   - `DECSET 2026` (Synchronized output): Buffer frame snapshots while mode 2026 is set (`CSI ? 2026 h` .. `CSI ? 2026 l` with safety timeout).
   - `DECSET 1004` (Focus reporting): Emit `CSI I` / `CSI O` when terminal focus changes.
   - `DECSET 7` (`DECAWM` autowrap mode), `DECSET 6` (`DECOM` origin mode relative to `scrollTop`), and `DECSET 1007` (Alternate scroll mode).
-- [ ] **Tab stops & editing sequences:** Implement `HTS` (`ESC H`), `TBC` (`CSI g`), `CHT` (`CSI I`), `CBT` (`CSI Z`), `IRM` (Mode 4 insert mode), `REP` (`CSI b` repeat preceding graphic character), and `DECALN` (`ESC # 8` screen alignment pattern of `'E'`).
-- [ ] **OSC 4/10/11/12 & 104/110/111/112 color queries/sets (`AnsiParser.kt`):** Reply to `?` queries with `rgb:rrrr/gggg/bbbb` for current foreground (`10`), background (`11`), cursor (`12`), and palette indices (`4;c`), and support dynamic color overrides and resets (`104`, `110`, `111`, `112`).
+- [x] **Tab stops & editing sequences:** Implement `HTS` (`ESC H`), `TBC` (`CSI g`), `CHT` (`CSI I`), `CBT` (`CSI Z`), `IRM` (Mode 4 insert mode), `REP` (`CSI b` repeat preceding graphic character), and `DECALN` (`ESC # 8` screen alignment pattern of `'E'`).
+- [x] **OSC 4/10/11/12 & 104/110/111/112 color queries/sets (`AnsiParser.kt`):** Reply to `?` queries with `rgb:rrrr/gggg/bbbb` for current foreground (`10`), background (`11`), cursor (`12`), and palette indices (`4;c`), and support dynamic color overrides and resets (`104`, `110`, `111`, `112`).
 
 ### Verification & Tests
-- [ ] Unit test: `ESC]11;?ESC\` emits `ESC]11;rgb:....ESC\` via `onResponseNeeded`.
-- [ ] Unit test: `ESC[65;3b` (`A` followed by `CSI 3 b`) produces `"AAAA"`; `DECAWM` off keeps writes at `cols - 1` without wrapping.
+- [x] Unit test: `ESC]11;?ESC\` emits `ESC]11;rgb:....ESC\` via `onResponseNeeded`.
+- [x] Unit test: `ESC[65;3b` (`A` followed by `CSI 3 b`) produces `"AAAA"`; `DECAWM` off keeps writes at `cols - 1` without wrapping.
 
 ---
 
-## Phase 7: Soft-Wrap Flag, Monotonic Row Counter & Scrollback Resize / Reflow `[PENDING]`
+## Phase 7: Soft-Wrap Flag, Monotonic Row Counter & Scrollback Resize / Reflow `[COMPLETED]`
 
 Fixes resize out of `DrawScope`, adds line reflow on column changes, and builds the monotonic row foundation for `OSC 133`, `DEC 2034`, and the `Copy output` sheet.
 
 ### Tasks
-- [ ] **Per-row `wrapped` flag & monotonic row counter (`TerminalBuffer.kt`):**
+- [x] **Per-row `wrapped` flag & monotonic row counter (`TerminalBuffer.kt`):**
   - Track `wrapped: Boolean` on every screen and scrollback row (set `true` only on automatic wrap at right margin, `false` on explicit `CR`/`LF`).
   - Add a monotonic `totalScrolledRows: Long` counter so `currentAbsoluteRow()` never saturates or drifts once `scrollback` reaches its 3,000-row cap.
-- [ ] **Cursor save/restore (`DECSC`/`DECRC` `ESC 7`/`8`, `CSI s`/`u`):** Save and restore SGR attributes, active charset (`G0`/`G1`), origin mode (`DECOM`), and pending wrap state along with cursor `(row, col)`.
-- [ ] **Reflow & UI layout trigger (`TerminalBuffer.kt`, `KittyHardwareCanvas.kt`):**
+- [x] **Cursor save/restore (`DECSC`/`DECRC` `ESC 7`/`8`, `CSI s`/`u`):** Save and restore SGR attributes, active charset (`G0`/`G1`), origin mode (`DECOM`), and pending wrap state along with cursor `(row, col)`.
+- [x] **Reflow & UI layout trigger (`TerminalBuffer.kt`, `KittyHardwareCanvas.kt`):**
   - Move `buffer.resize()` and `onPtyResize` out of `Canvas` `DrawScope` into `Modifier.onSizeChanged` / `LaunchedEffect`.
   - Reflow soft-wrapped primary screen and scrollback rows when `cols` changes.
 
 ### Verification & Tests
-- [ ] Unit test: Soft-wrapping an 80-char line across two 40-col rows sets `wrapped = true` on row 0 and re-joins into a single 80-col line when resized to 80 cols.
-- [ ] Unit test: `currentAbsoluteRow()` continues incrementing monotonically after >3,500 lines scroll into a 3,000-line scrollback ring.
+- [x] Unit test: Soft-wrapping an 80-char line across two 40-col rows sets `wrapped = true` on row 0 and re-joins into a single 80-col line when resized to 80 cols.
+- [x] Unit test: `currentAbsoluteRow()` continues incrementing monotonically after >3,500 lines scroll into a 3,000-line scrollback ring.
 
 ---
 

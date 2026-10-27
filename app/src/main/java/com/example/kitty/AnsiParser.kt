@@ -196,6 +196,11 @@ class AnsiParser(
                 when (pendingCharsetTarget) {
                     '(' -> buffer.g0Charset = c
                     ')' -> buffer.g1Charset = c
+                    '#' -> {
+                        if (c == '8') {
+                            buffer.decaln()
+                        }
+                    }
                 }
                 state = State.NORMAL
             }
@@ -289,16 +294,20 @@ class AnsiParser(
                 kittyBuffer.setLength(0)
                 state = State.KITTY_GRAPHICS
             }
-            '(', ')', '*', '+' -> {
+            '(', ')', '*', '+', '#' -> {
                 pendingCharsetTarget = c
                 state = State.ESC_CHARSET
             }
             '7' -> {
-                buffer.saveCursor()
+                saveCursorAndAttributes()
                 state = State.NORMAL
             }
             '8' -> {
-                buffer.restoreCursor()
+                restoreCursorAndAttributes()
+                state = State.NORMAL
+            }
+            'H' -> {
+                buffer.setTabStopAtCursor()
                 state = State.NORMAL
             }
             'D' -> {
@@ -306,6 +315,11 @@ class AnsiParser(
                 state = State.NORMAL
             }
             'E' -> {
+                val screen = if (buffer.isAlternateBuffer) null else buffer
+                if (buffer.cursorRow in 0 until buffer.rows) {
+                    buffer.getVisiblePrimitiveRow(buffer.cursorRow).wrapped = false
+                }
+                buffer.pendingWrap = false
                 buffer.cursorCol = 0
                 buffer.index()
                 state = State.NORMAL
@@ -317,9 +331,17 @@ class AnsiParser(
             'c' -> {
                 resetSgr()
                 buffer.softReset()
+                buffer.resetTabStops()
+                buffer.dynamicFgOverride = null
+                buffer.dynamicBgOverride = null
+                buffer.dynamicCursorOverride = null
+                buffer.resetDynamicPalette()
                 buffer.bracketedPasteMode = false
                 buffer.mouseTrackingMode = 0
                 buffer.sgrMouseMode = false
+                buffer.focusReportingMode = false
+                buffer.alternateScrollMode = false
+                buffer.synchronizedOutputMode = false
                 buffer.eraseScreen(2)
                 buffer.cursorRow = 0
                 buffer.cursorCol = 0
@@ -332,6 +354,57 @@ class AnsiParser(
                 state = State.NORMAL
             }
         }
+    }
+
+    private fun saveCursorAndAttributes() {
+        buffer.saveCursor(
+            fgColor = currentFg,
+            bgColor = currentBg,
+            underlineColor = currentUnderlineColor,
+            isBold = isBold,
+            isDim = isDim,
+            isItalic = isItalic,
+            isUnderline = isUnderline,
+            isDoubleUnderline = isDoubleUnderline,
+            isUndercurl = isUndercurl,
+            isDottedUnderline = isDottedUnderline,
+            isDashedUnderline = isDashedUnderline,
+            isOverline = isOverline,
+            isStrikethrough = isStrikethrough,
+            isInverse = isInverse,
+            isBlink = isBlink,
+            isConcealed = isConcealed
+        )
+    }
+
+    private fun restoreCursorAndAttributes() {
+        val state = buffer.restoreCursor()
+        currentFg = state.fgColor
+        currentBg = state.bgColor
+        currentUnderlineColor = state.underlineColor
+        isBold = state.isBold
+        isDim = state.isDim
+        isItalic = state.isItalic
+        isUnderline = state.isUnderline
+        isDoubleUnderline = state.isDoubleUnderline
+        isUndercurl = state.isUndercurl
+        isDottedUnderline = state.isDottedUnderline
+        isDashedUnderline = state.isDashedUnderline
+        isOverline = state.isOverline
+        isStrikethrough = state.isStrikethrough
+        isInverse = state.isInverse
+        isBlink = state.isBlink
+        isConcealed = state.isConcealed
+        refreshCachedPrimitiveStyle()
+    }
+
+    /**
+     * Emits `CSI I` (focus in) or `CSI O` (focus out) via [onResponseNeeded] when `DECSET 1004`
+     * ([TerminalBuffer.focusReportingMode]) is enabled.
+     */
+    fun reportFocusChanged(focused: Boolean) {
+        val bytes = buffer.encodeFocusEvent(focused) ?: return
+        onResponseNeeded?.invoke(bytes)
     }
 
     private fun handleCsi(c: Char) {
@@ -503,60 +576,122 @@ class AnsiParser(
                 parseCsiParams(startIdx, effectiveEnd)
                 val row = getParamOrDefault(0, 1) - 1
                 val col = getParamOrDefault(1, 1) - 1
-                buffer.cursorRow = row.coerceIn(0, buffer.rows - 1)
-                buffer.cursorCol = col.coerceIn(0, buffer.cols - 1)
-                val dirty = buffer.dirtyRows
-                if (buffer.cursorRow in dirty.indices) dirty[buffer.cursorRow] = true
+                buffer.moveCursorTo(row, col)
             }
             'A' -> {
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val n = getParamOrDefault(0, 1)
-                buffer.cursorRow = (buffer.cursorRow - n).coerceAtLeast(0)
+                buffer.pendingWrap = false
+                val minRow = if (buffer.originMode || buffer.cursorRow >= buffer.scrollTop) buffer.scrollTop else 0
+                buffer.cursorRow = (buffer.cursorRow - n).coerceAtLeast(minRow)
             }
             'B' -> {
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val n = getParamOrDefault(0, 1)
-                buffer.cursorRow = (buffer.cursorRow + n).coerceAtMost(buffer.rows - 1)
+                buffer.pendingWrap = false
+                val maxRow = if (buffer.originMode || buffer.cursorRow <= buffer.scrollBottom) buffer.scrollBottom else buffer.rows - 1
+                buffer.cursorRow = (buffer.cursorRow + n).coerceAtMost(maxRow)
             }
             'C' -> {
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val n = getParamOrDefault(0, 1)
+                buffer.pendingWrap = false
                 buffer.cursorCol = (buffer.cursorCol + n).coerceAtMost(buffer.cols - 1)
             }
             'D' -> {
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val n = getParamOrDefault(0, 1)
+                buffer.pendingWrap = false
                 buffer.cursorCol = (buffer.cursorCol - n).coerceAtLeast(0)
             }
             'E' -> {
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val n = getParamOrDefault(0, 1)
-                buffer.cursorRow = (buffer.cursorRow + n).coerceAtMost(buffer.rows - 1)
+                buffer.pendingWrap = false
+                buffer.cursorRow = (buffer.cursorRow + n).coerceAtMost(buffer.effectiveMaxRow)
                 buffer.cursorCol = 0
             }
             'F' -> {
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val n = getParamOrDefault(0, 1)
-                buffer.cursorRow = (buffer.cursorRow - n).coerceAtLeast(0)
+                buffer.pendingWrap = false
+                buffer.cursorRow = (buffer.cursorRow - n).coerceAtLeast(buffer.effectiveMinRow)
                 buffer.cursorCol = 0
             }
             'G', '`' -> {
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val col = getParamOrDefault(0, 1) - 1
+                buffer.pendingWrap = false
                 buffer.cursorCol = col.coerceIn(0, buffer.cols - 1)
             }
             'd' -> {
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val row = getParamOrDefault(0, 1) - 1
-                buffer.cursorRow = row.coerceIn(0, buffer.rows - 1)
+                buffer.moveCursorRowTo(row)
+            }
+            'I' -> {
+                if (privatePrefix != '\u0000') return
+                parseCsiParams(startIdx, effectiveEnd)
+                buffer.forwardTab(getParamOrDefault(0, 1))
+            }
+            'Z' -> {
+                if (privatePrefix != '\u0000') return
+                parseCsiParams(startIdx, effectiveEnd)
+                buffer.backwardTab(getParamOrDefault(0, 1))
+            }
+            'g' -> {
+                if (privatePrefix != '\u0000') return
+                parseCsiParams(startIdx, effectiveEnd)
+                val mode = if (csiParamCount > 0) csiParams[0] else 0
+                buffer.clearTabStop(mode)
+            }
+            'b' -> {
+                if (privatePrefix != '\u0000') return
+                parseCsiParams(startIdx, effectiveEnd)
+                if (csiParamCount >= 2 && csiParams[0] >= 0x20) {
+                    val cp = csiParams[0]
+                    val count = csiParams[1].coerceIn(1, 65535)
+                    if (buffer.lastGraphicCodePoint != cp) {
+                        buffer.writeCodePointPrimitive(
+                            codePoint = cp,
+                            fgArgbColor = cachedFgArgb,
+                            bgArgbColor = cachedBgArgb,
+                            packedStyleFlags = cachedStyleFlags,
+                            underlineArgbColor = cachedUnderlineArgb
+                        )
+                    }
+                    repeat(count) {
+                        buffer.writeCodePointPrimitive(
+                            codePoint = cp,
+                            fgArgbColor = cachedFgArgb,
+                            bgArgbColor = cachedBgArgb,
+                            packedStyleFlags = cachedStyleFlags,
+                            underlineArgbColor = cachedUnderlineArgb
+                        )
+                    }
+                } else {
+                    val count = getParamOrDefault(0, 1).coerceIn(1, 65535)
+                    val lastCp = buffer.lastGraphicCodePoint
+                    if (lastCp >= 0x20) {
+                        repeat(count) {
+                            buffer.writeCodePointPrimitive(
+                                codePoint = lastCp,
+                                fgArgbColor = cachedFgArgb,
+                                bgArgbColor = cachedBgArgb,
+                                packedStyleFlags = cachedStyleFlags,
+                                underlineArgbColor = cachedUnderlineArgb
+                            )
+                        }
+                    }
+                }
             }
             'J' -> {
                 parseCsiParams(startIdx, effectiveEnd)
@@ -613,7 +748,7 @@ class AnsiParser(
             }
             's' -> {
                 if (privatePrefix == '\u0000') {
-                    buffer.saveCursor()
+                    saveCursorAndAttributes()
                 }
             }
             'u' -> {
@@ -640,7 +775,7 @@ class AnsiParser(
                         onResponseNeeded?.invoke(response.toByteArray(Charsets.UTF_8))
                     }
                     else -> {
-                        buffer.restoreCursor()
+                        restoreCursorAndAttributes()
                     }
                 }
             }
@@ -650,12 +785,12 @@ class AnsiParser(
                     for (i in 0 until csiParamCount) {
                         when (csiParams[i]) {
                             1 -> buffer.applicationCursorKeysMode = true
-                            6 -> buffer.originMode = true
+                            6 -> buffer.setOriginMode(true)
                             7 -> buffer.autoWrapMode = true
                             25 -> buffer.isCursorVisible = true
                             47, 1047 -> buffer.setAlternateBuffer(true)
                             1049 -> {
-                                buffer.saveCursor()
+                                saveCursorAndAttributes()
                                 buffer.setAlternateBuffer(true)
                             }
                             1000, 1002, 1003 -> buffer.mouseTrackingMode = csiParams[i]
@@ -681,13 +816,13 @@ class AnsiParser(
                     for (i in 0 until csiParamCount) {
                         when (csiParams[i]) {
                             1 -> buffer.applicationCursorKeysMode = false
-                            6 -> buffer.originMode = false
+                            6 -> buffer.setOriginMode(false)
                             7 -> buffer.autoWrapMode = false
                             25 -> buffer.isCursorVisible = false
                             47, 1047 -> buffer.setAlternateBuffer(false)
                             1049 -> {
                                 buffer.setAlternateBuffer(false)
-                                buffer.restoreCursor()
+                                restoreCursorAndAttributes()
                             }
                             1000, 1002, 1003 -> buffer.mouseTrackingMode = 0
                             1004 -> buffer.focusReportingMode = false
@@ -712,7 +847,7 @@ class AnsiParser(
                     when (csiParams[0]) {
                         5 -> onResponseNeeded?.invoke("\u001b[0n".toByteArray(Charsets.UTF_8))
                         6 -> {
-                            val r = buffer.cursorRow + 1
+                            val r = (if (buffer.originMode) (buffer.cursorRow - buffer.scrollTop).coerceAtLeast(0) else buffer.cursorRow) + 1
                             val c = buffer.cursorCol + 1
                             onResponseNeeded?.invoke("\u001b[$r;${c}R".toByteArray(Charsets.UTF_8))
                         }
@@ -992,13 +1127,13 @@ class AnsiParser(
                     28 -> isConcealed = false
                     29 -> isStrikethrough = false
 
-                    in 30..37 -> currentFg = theme.getAnsiColor(firstVal - 30)
+                    in 30..37 -> currentFg = decode256Color(firstVal - 30)
                     38 -> {
                         pendingSemicolonColorTarget = 38
                         pendingSemicolonColorMode = 0
                     }
                     39 -> currentFg = null
-                    in 40..47 -> currentBg = theme.getAnsiColor(firstVal - 40)
+                    in 40..47 -> currentBg = decode256Color(firstVal - 40)
                     48 -> {
                         pendingSemicolonColorTarget = 48
                         pendingSemicolonColorMode = 0
@@ -1013,8 +1148,8 @@ class AnsiParser(
                     }
                     59 -> currentUnderlineColor = null
 
-                    in 90..97 -> currentFg = theme.getAnsiColor(firstVal - 90 + 8)
-                    in 100..107 -> currentBg = theme.getAnsiColor(firstVal - 100 + 8)
+                    in 90..97 -> currentFg = decode256Color(firstVal - 90 + 8)
+                    in 100..107 -> currentBg = decode256Color(firstVal - 100 + 8)
                 }
             }
 
@@ -1026,10 +1161,152 @@ class AnsiParser(
     }
 
     private fun decode256Color(index: Int): Color {
+        if (index in 0..255) {
+            buffer.dynamicPaletteOverrides[index]?.let { return it }
+        }
         return when (index) {
             in 0..15 -> theme.getAnsiColor(index)
             in 16..255 -> color256Cache[index]
-            else -> theme.foreground
+            else -> buffer.dynamicFgOverride ?: theme.foreground
+        }
+    }
+
+    private fun formatOscRgb(color: Color): String {
+        val r8 = (color.red * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+        val g8 = (color.green * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+        val b8 = (color.blue * 255.0f + 0.5f).toInt().coerceIn(0, 255)
+        val r16 = r8 * 0x0101
+        val g16 = g8 * 0x0101
+        val b16 = b8 * 0x0101
+        return java.lang.String.format(java.util.Locale.US, "rgb:%04x/%04x/%04x", r16, g16, b16)
+    }
+
+    private fun parseHexComponentTo8Bit(hex: String): Int? {
+        val v = hex.toIntOrNull(16) ?: return null
+        return when (hex.length) {
+            1 -> (v * 17).coerceIn(0, 255)
+            2 -> v.coerceIn(0, 255)
+            3 -> (v ushr 4).coerceIn(0, 255)
+            4 -> (v ushr 8).coerceIn(0, 255)
+            else -> null
+        }
+    }
+
+    private fun parseOscColorSpec(spec: String): Color? {
+        val s = spec.trim()
+        if (s.isEmpty()) return null
+        if (s.startsWith("rgb:", ignoreCase = true)) {
+            val comps = s.substring(4).split('/')
+            if (comps.size != 3) return null
+            val r = parseHexComponentTo8Bit(comps[0]) ?: return null
+            val g = parseHexComponentTo8Bit(comps[1]) ?: return null
+            val b = parseHexComponentTo8Bit(comps[2]) ?: return null
+            return Color(r, g, b)
+        }
+        if (s.startsWith("rgbi:", ignoreCase = true)) {
+            val comps = s.substring(5).split('/')
+            if (comps.size != 3) return null
+            val r = comps[0].toFloatOrNull()?.coerceIn(0f, 1f) ?: return null
+            val g = comps[1].toFloatOrNull()?.coerceIn(0f, 1f) ?: return null
+            val b = comps[2].toFloatOrNull()?.coerceIn(0f, 1f) ?: return null
+            return Color(r, g, b)
+        }
+        if (s.startsWith("#")) {
+            val hex = s.substring(1)
+            return when (hex.length) {
+                3 -> {
+                    val r = parseHexComponentTo8Bit(hex.substring(0, 1)) ?: return null
+                    val g = parseHexComponentTo8Bit(hex.substring(1, 2)) ?: return null
+                    val b = parseHexComponentTo8Bit(hex.substring(2, 3)) ?: return null
+                    Color(r, g, b)
+                }
+                6 -> {
+                    val r = parseHexComponentTo8Bit(hex.substring(0, 2)) ?: return null
+                    val g = parseHexComponentTo8Bit(hex.substring(2, 4)) ?: return null
+                    val b = parseHexComponentTo8Bit(hex.substring(4, 6)) ?: return null
+                    Color(r, g, b)
+                }
+                9 -> {
+                    val r = parseHexComponentTo8Bit(hex.substring(0, 3)) ?: return null
+                    val g = parseHexComponentTo8Bit(hex.substring(3, 6)) ?: return null
+                    val b = parseHexComponentTo8Bit(hex.substring(6, 9)) ?: return null
+                    Color(r, g, b)
+                }
+                12 -> {
+                    val r = parseHexComponentTo8Bit(hex.substring(0, 4)) ?: return null
+                    val g = parseHexComponentTo8Bit(hex.substring(4, 8)) ?: return null
+                    val b = parseHexComponentTo8Bit(hex.substring(8, 12)) ?: return null
+                    Color(r, g, b)
+                }
+                else -> null
+            }
+        }
+        return null
+    }
+
+    private fun handleOsc4Palette(payload: String, terminator: String) {
+        val parts = payload.split(';')
+        var i = 0
+        while (i + 1 < parts.size) {
+            val idx = parts[i].trim().toIntOrNull()
+            val spec = parts[i + 1].trim()
+            if (idx != null && idx in 0..255) {
+                if (spec == "?") {
+                    val color = decode256Color(idx)
+                    val reply = "\u001b]4;$idx;${formatOscRgb(color)}$terminator"
+                    onResponseNeeded?.invoke(reply.toByteArray(Charsets.UTF_8))
+                } else {
+                    val parsed = parseOscColorSpec(spec)
+                    if (parsed != null) {
+                        buffer.dynamicPaletteOverrides[idx] = parsed
+                        buffer.markAllDirty()
+                    }
+                }
+            }
+            i += 2
+        }
+    }
+
+    private fun handleOscDynamicColors(startCommand: Int, payload: String, terminator: String) {
+        val parts = payload.split(';')
+        for (offset in parts.indices) {
+            val code = startCommand + offset
+            if (code !in 10..12) break
+            val spec = parts[offset].trim()
+            if (spec.isEmpty()) continue
+            if (spec == "?") {
+                val color = when (code) {
+                    10 -> buffer.dynamicFgOverride ?: theme.foreground
+                    11 -> buffer.dynamicBgOverride ?: theme.background
+                    12 -> buffer.dynamicCursorOverride ?: theme.cursor
+                    else -> theme.foreground
+                }
+                val reply = "\u001b]$code;${formatOscRgb(color)}$terminator"
+                onResponseNeeded?.invoke(reply.toByteArray(Charsets.UTF_8))
+            } else {
+                val parsed = parseOscColorSpec(spec)
+                if (parsed != null) {
+                    when (code) {
+                        10 -> buffer.dynamicFgOverride = parsed
+                        11 -> buffer.dynamicBgOverride = parsed
+                        12 -> buffer.dynamicCursorOverride = parsed
+                    }
+                    buffer.markAllDirty()
+                }
+            }
+        }
+    }
+
+    private fun handleOsc104Reset(payload: String) {
+        if (payload.isBlank()) {
+            buffer.resetDynamicPalette(null)
+            return
+        }
+        for (part in payload.split(';')) {
+            val idx = part.trim().toIntOrNull()
+            if (idx != null && idx in 0..255) {
+                buffer.resetDynamicPalette(idx)
+            }
         }
     }
 
@@ -1058,7 +1335,8 @@ class AnsiParser(
 
     private fun handleOsc(c: Char) {
         if (c == '\u0007' || c == '\u001b') {
-            executeOsc(oscBuffer.toString())
+            val terminator = if (c == '\u0007') "\u0007" else "\u001b\\"
+            executeOsc(oscBuffer.toString(), terminator)
             oscBuffer.setLength(0)
             state = if (c == '\u001b') State.STRING_TERMINATOR else State.NORMAL
         } else if (oscBuffer.length < 8192) {
@@ -1091,14 +1369,15 @@ class AnsiParser(
         }
     }
 
-    private fun executeOsc(data: String) {
+    private fun executeOsc(data: String, terminator: String = "\u001b\\") {
         val semiIdx = data.indexOf(';')
-        if (semiIdx <= 0) return
-        val command = data.substring(0, semiIdx).trim().toIntOrNull() ?: return
-        val payload = data.substring(semiIdx + 1)
+        val commandStr = if (semiIdx >= 0) data.substring(0, semiIdx) else data
+        val command = commandStr.trim().toIntOrNull() ?: return
+        val payload = if (semiIdx >= 0) data.substring(semiIdx + 1) else ""
 
         when (command) {
             0, 2 -> onTitleChanged?.invoke(payload)
+            4 -> handleOsc4Palette(payload, terminator)
             7 -> {
                 val cleanPath = if (payload.startsWith("file://")) {
                     val afterScheme = payload.substring(7)
@@ -1125,9 +1404,23 @@ class AnsiParser(
                 }
             }
             9 -> handleOsc9(payload)
+            10, 11, 12 -> handleOscDynamicColors(command, payload, terminator)
             52 -> handleOsc52(payload)
             88 -> handleOsc88(payload)
             99 -> handleOsc99(payload)
+            104 -> handleOsc104Reset(payload)
+            110 -> {
+                buffer.dynamicFgOverride = null
+                buffer.markAllDirty()
+            }
+            111 -> {
+                buffer.dynamicBgOverride = null
+                buffer.markAllDirty()
+            }
+            112 -> {
+                buffer.dynamicCursorOverride = null
+                buffer.markAllDirty()
+            }
             133 -> handleOsc133(payload)
             777 -> handleOsc777(payload)
             1337 -> handleOsc1337(payload)
