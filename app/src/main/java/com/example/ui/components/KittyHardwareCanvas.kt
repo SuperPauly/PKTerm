@@ -198,6 +198,7 @@ fun KittyHardwareCanvas(
                 if (maxCols <= 0) continue
 
                 val rowChars = primRow.chars
+                val rowGraphemes = primRow.graphemes
                 val rowFg = primRow.fgArgb
                 val rowBg = primRow.bgArgb
                 val rowUl = primRow.underlineArgb
@@ -256,7 +257,8 @@ fun KittyHardwareCanvas(
 
                     val ch = rowChars[c]
                     val isConcealed = (flags and TerminalBuffer.STYLE_CONCEAL) != 0
-                    chars[c] = if (ch == '\u0000' || isConcealed) ' ' else ch
+                    val isSpacer = (flags and TerminalBuffer.STYLE_WIDE_SPACER) != 0
+                    chars[c] = if (ch == '\u0000' || isConcealed || isSpacer) ' ' else ch
                 }
                 if (bgStartCol != -1) {
                     bgPaint.color = currentBgColor
@@ -398,6 +400,21 @@ fun KittyHardwareCanvas(
                         baseFg
                     }
                     val cellUl = if ((flags and TerminalBuffer.STYLE_HAS_UNDERLINE_COLOR) != 0) rowUl[c] else 0
+                    val cellGrapheme = if ((flags and TerminalBuffer.STYLE_CONCEAL) == 0) rowGraphemes[c] else null
+
+                    if (cellGrapheme != null) {
+                        flushTextRun()
+                        chars[c] = ' '
+                        textPaint.color = cellFg
+                        textPaint.isFakeBoldText = (flags and TerminalBuffer.STYLE_BOLD) != 0
+                        textPaint.textSkewX = if ((flags and TerminalBuffer.STYLE_ITALIC) != 0) -0.25f else 0f
+                        textPaint.isStrikeThruText = (flags and TerminalBuffer.STYLE_STRIKETHROUGH) != 0
+                        textPaint.isUnderlineText = (flags and TerminalBuffer.STYLE_UNDERLINE) != 0 &&
+                            (flags and TerminalBuffer.STYLE_UNDERCURL) == 0 &&
+                            cellUl == 0
+                        nativeCanvas.drawText(cellGrapheme, c * cellWidth, yBaseline, textPaint)
+                        continue
+                    }
 
                     if (NerdFontGlyphRenderer.isNerdFontGlyph(ch)) {
                         flushTextRun()

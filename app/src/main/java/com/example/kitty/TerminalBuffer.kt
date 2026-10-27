@@ -20,6 +20,9 @@ import kotlinx.coroutines.launch
  */
 data class TerminalCell(
     var char: Char = ' ',
+    var grapheme: String = char.toString(),
+    var width: Int = 1,
+    var isWideSpacer: Boolean = false,
     var fgColor: Color? = null,
     var bgColor: Color? = null,
     var underlineColor: Color? = null,
@@ -40,6 +43,9 @@ data class TerminalCell(
 ) {
     fun reset() {
         char = ' '
+        grapheme = " "
+        width = 1
+        isWideSpacer = false
         fgColor = null
         bgColor = null
         underlineColor = null
@@ -52,6 +58,10 @@ data class TerminalCell(
         isDottedUnderline = false
         isDashedUnderline = false
         isOverline = false
+        strikethroughReset()
+    }
+
+    private fun strikethroughReset() {
         isStrikethrough = false
         isInverse = false
         isBlink = false
@@ -61,14 +71,17 @@ data class TerminalCell(
 }
 
 /**
- * High-performance primitive row backed exclusively by contiguous [CharArray] and [IntArray] buffers.
- * Eliminates object header overhead and GC churn during high-throughput SSH streaming.
+ * High-performance primitive row backed exclusively by contiguous [CharArray] and [IntArray] buffers,
+ * plus a sparse [graphemes] array allocated only on cells containing multi-Char grapheme clusters
+ * (combining marks, ZWJ sequences, or supplementary plane emojis).
  */
 class PrimitiveTerminalRow(cols: Int) {
     var capacity: Int = cols.coerceAtLeast(1)
         private set
 
     var chars: CharArray = CharArray(capacity) { ' ' }
+        private set
+    var graphemes: Array<String?> = arrayOfNulls(capacity)
         private set
     var fgArgb: IntArray = IntArray(capacity)
         private set
@@ -81,17 +94,37 @@ class PrimitiveTerminalRow(cols: Int) {
 
     fun clear() {
         chars.fill(' ')
+        graphemes.fill(null)
         fgArgb.fill(0)
         bgArgb.fill(0)
         underlineArgb.fill(0)
         styleFlags.fill(0)
     }
 
+    fun clearCell(col: Int) {
+        if (col in 0 until capacity) {
+            chars[col] = ' '
+            graphemes[col] = null
+            fgArgb[col] = 0
+            bgArgb[col] = 0
+            underlineArgb[col] = 0
+            styleFlags[col] = 0
+        }
+    }
+
     fun clearRange(startCol: Int, endColExclusive: Int) {
         val s = startCol.coerceIn(0, capacity)
         val e = endColExclusive.coerceIn(s, capacity)
         if (s < e) {
+            // Clean up any wide character split at the boundaries of [s, e)
+            if (s in 1 until capacity && (styleFlags[s] and TerminalBuffer.STYLE_WIDE_SPACER) != 0) {
+                clearCell(s - 1)
+            }
+            if (e in 1..capacity && (styleFlags[e - 1] and TerminalBuffer.STYLE_WIDE_LEAD) != 0 && e < capacity) {
+                clearCell(e)
+            }
             chars.fill(' ', s, e)
+            graphemes.fill(null, s, e)
             fgArgb.fill(0, s, e)
             bgArgb.fill(0, s, e)
             underlineArgb.fill(0, s, e)
@@ -102,6 +135,7 @@ class PrimitiveTerminalRow(cols: Int) {
     fun ensureCapacity(newCols: Int) {
         if (newCols <= 0 || newCols == capacity) return
         val newChars = CharArray(newCols) { ' ' }
+        val newGraphemes = arrayOfNulls<String>(newCols)
         val newFg = IntArray(newCols)
         val newBg = IntArray(newCols)
         val newUl = IntArray(newCols)
@@ -109,12 +143,14 @@ class PrimitiveTerminalRow(cols: Int) {
 
         val copyLen = minOf(capacity, newCols)
         System.arraycopy(chars, 0, newChars, 0, copyLen)
+        System.arraycopy(graphemes, 0, newGraphemes, 0, copyLen)
         System.arraycopy(fgArgb, 0, newFg, 0, copyLen)
         System.arraycopy(bgArgb, 0, newBg, 0, copyLen)
         System.arraycopy(underlineArgb, 0, newUl, 0, copyLen)
         System.arraycopy(styleFlags, 0, newFlags, 0, copyLen)
 
         chars = newChars
+        graphemes = newGraphemes
         fgArgb = newFg
         bgArgb = newBg
         underlineArgb = newUl
@@ -124,6 +160,7 @@ class PrimitiveTerminalRow(cols: Int) {
 
     fun copyCell(fromCol: Int, toCol: Int) {
         chars[toCol] = chars[fromCol]
+        graphemes[toCol] = graphemes[fromCol]
         fgArgb[toCol] = fgArgb[fromCol]
         bgArgb[toCol] = bgArgb[fromCol]
         underlineArgb[toCol] = underlineArgb[fromCol]
@@ -159,9 +196,111 @@ class TerminalBuffer(
         const val STYLE_HAS_UNDERLINE_COLOR = 1 shl 13
         const val STYLE_DOTTED_UNDERLINE = 1 shl 14
         const val STYLE_DASHED_UNDERLINE = 1 shl 15
+        const val STYLE_WIDE_LEAD = 1 shl 16
+        const val STYLE_WIDE_SPACER = 1 shl 17
 
         // 60fps frame budget (~16ms per frame)
         const val FRAME_INTERVAL_60FPS_MS = 16L
+
+        /**
+         * Fast Unicode East Asian Width / Emoji `wcwidth` lookup:
+         * - `0` for combining marks, zero-width joiners (`U+200D`), variation selectors, and skin-tone modifiers.
+         * - `2` for East Asian Wide / Fullwidth CJK ideographs, Hangul, Kana, and presentation emojis.
+         * - `1` for standard characters.
+         */
+        fun wcwidth(codePoint: Int): Int {
+            if (codePoint == 0) return 0
+            if (codePoint < 0x20 || codePoint in 0x7F..0x9F) return 0
+
+            // Combining marks, zero-width joiners, variation selectors, and emoji skin-tone modifiers
+            if (codePoint in 0x0300..0x036F ||
+                codePoint in 0x1AB0..0x1AFF ||
+                codePoint in 0x1DC0..0x1DFF ||
+                codePoint in 0x200B..0x200F ||
+                codePoint in 0x202A..0x202E ||
+                codePoint in 0x2060..0x2064 ||
+                codePoint in 0x20D0..0x20FF ||
+                codePoint in 0xFE00..0xFE0F ||
+                codePoint in 0xFE20..0xFE2F ||
+                codePoint == 0xFEFF ||
+                codePoint in 0x1F3FB..0x1F3FF ||
+                codePoint in 0xE0100..0xE01EF
+            ) {
+                return 0
+            }
+
+            val charType = Character.getType(codePoint).toByte()
+            if (charType == Character.NON_SPACING_MARK ||
+                charType == Character.ENCLOSING_MARK ||
+                (charType == Character.FORMAT && codePoint != 0x00AD)
+            ) {
+                return 0
+            }
+
+            // Wide CJK, Hangul, Fullwidth, and Emoji blocks
+            if (codePoint in 0x1100..0x115F ||
+                codePoint in 0x231A..0x231B ||
+                codePoint in 0x2329..0x232A ||
+                codePoint in 0x23E9..0x23EC ||
+                codePoint == 0x23F0 ||
+                codePoint == 0x23F3 ||
+                codePoint in 0x25FD..0x25FE ||
+                codePoint in 0x2614..0x2615 ||
+                codePoint in 0x2648..0x2653 ||
+                codePoint == 0x267F ||
+                codePoint == 0x2693 ||
+                codePoint == 0x26A1 ||
+                codePoint in 0x26AA..0x26AB ||
+                codePoint in 0x26BD..0x26BE ||
+                codePoint in 0x26C4..0x26C5 ||
+                codePoint == 0x26CE ||
+                codePoint == 0x26D4 ||
+                codePoint == 0x26EA ||
+                codePoint in 0x26F2..0x26F3 ||
+                codePoint == 0x26F5 ||
+                codePoint == 0x26FA ||
+                codePoint == 0x26FD ||
+                codePoint == 0x2705 ||
+                codePoint in 0x270A..0x270B ||
+                codePoint == 0x2728 ||
+                codePoint == 0x274C ||
+                codePoint == 0x274E ||
+                codePoint in 0x2753..0x2755 ||
+                codePoint == 0x2757 ||
+                codePoint in 0x2795..0x2797 ||
+                codePoint == 0x27B0 ||
+                codePoint == 0x27BF ||
+                codePoint in 0x2B1B..0x2B1C ||
+                codePoint == 0x2B50 ||
+                codePoint == 0x2B55 ||
+                codePoint in 0x2E80..0x303E ||
+                codePoint in 0x3041..0x33FF ||
+                codePoint in 0x3400..0x4DBF ||
+                codePoint in 0x4E00..0x9FFF ||
+                codePoint in 0xA000..0xA4CF ||
+                codePoint in 0xA960..0xA97F ||
+                codePoint in 0xAC00..0xD7A3 ||
+                codePoint in 0xF900..0xFAFF ||
+                codePoint in 0xFE10..0xFE19 ||
+                codePoint in 0xFE30..0xFE6F ||
+                codePoint in 0xFF01..0xFF60 ||
+                codePoint in 0xFFE0..0xFFE6 ||
+                codePoint == 0x1F004 ||
+                codePoint == 0x1F0CF ||
+                codePoint == 0x1F18E ||
+                codePoint in 0x1F191..0x1F19A ||
+                codePoint in 0x1F1E6..0x1F251 ||
+                codePoint in 0x1F300..0x1F64F ||
+                codePoint in 0x1F680..0x1F6FF ||
+                codePoint in 0x1F900..0x1F9FF ||
+                codePoint in 0x1FA70..0x1FAFF ||
+                codePoint in 0x20000..0x3FFFD
+            ) {
+                return 2
+            }
+
+            return 1
+        }
 
         fun packStyleFlags(
             bold: Boolean,
@@ -581,58 +720,158 @@ class TerminalBuffer(
         packedStyleFlags: Int,
         underlineArgbColor: Int = 0
     ) {
-        when (c) {
-            '\r' -> {
+        writeCodePointPrimitive(
+            codePoint = c.code,
+            fgArgbColor = fgArgbColor,
+            bgArgbColor = bgArgbColor,
+            packedStyleFlags = packedStyleFlags,
+            underlineArgbColor = underlineArgbColor
+        )
+    }
+
+    /**
+     * Unicode code-point & grapheme-aware cell writer supporting:
+     * - `wcwidth == 0` combining marks, variation selectors, and ZWJ sequences (appended to the previous cell).
+     * - `wcwidth == 2` wide CJK/emoji characters (advancing `cursorCol` by 2 with a trailing spacer continuation cell
+     *   and cleaning up partially overwritten wide characters).
+     * - `wcwidth == 1` standard characters.
+     */
+    @Synchronized
+    fun writeCodePointPrimitive(
+        codePoint: Int,
+        fgArgbColor: Int,
+        bgArgbColor: Int,
+        packedStyleFlags: Int,
+        underlineArgbColor: Int = 0
+    ) {
+        when (codePoint) {
+            '\r'.code -> {
                 cursorCol = 0
                 return
             }
-            '\n', '\u000b', '\u000c' -> {
+            '\n'.code, '\u000b'.code, '\u000c'.code -> {
                 newLine()
                 return
             }
-            '\b', '\u007f' -> {
+            '\b'.code, '\u007f'.code -> {
                 if (cursorCol > 0) cursorCol--
                 return
             }
-            '\t' -> {
+            '\t'.code -> {
                 val nextTab = (cursorCol / 8 + 1) * 8
                 cursorCol = nextTab.coerceAtMost(cols - 1)
                 return
             }
-            '\u000e' -> {
+            '\u000e'.code -> {
                 // SO (Shift Out): activate G1 character set
                 useG1Charset = true
                 return
             }
-            '\u000f' -> {
+            '\u000f'.code -> {
                 // SI (Shift In): activate G0 character set
                 useG1Charset = false
                 return
             }
-            '\u0007' -> {
+            '\u0007'.code -> {
                 return
             }
         }
 
-        if (c < ' ') return
+        if (codePoint < 0x20) return
 
+        val activeCharset = if (useG1Charset) g1Charset else g0Charset
+        val mappedCodePoint = if (activeCharset == '0' && codePoint in 0x60..0x7E) {
+            translateDecSpecialGraphic(codePoint.toChar()).code
+        } else {
+            codePoint
+        }
+
+        val screen = activeScreen()
+        if (cursorRow !in 0 until rows) return
+
+        val charWidth = wcwidth(mappedCodePoint)
+
+        // Check if this is a zero-width combining mark/ZWJ or follows a ZWJ on the preceding cell
+        if (charWidth == 0 || isPrecedingCellEndingWithZwj(screen[cursorRow])) {
+            val row = screen[cursorRow]
+            val targetCol = findPreviousBaseCol(row, cursorCol)
+            if (targetCol in 0 until row.capacity) {
+                val baseGrapheme = row.graphemes[targetCol] ?: row.chars[targetCol].toString()
+                val appended = baseGrapheme + String(Character.toChars(mappedCodePoint))
+                row.graphemes[targetCol] = appended
+                val currentDirty = dirtyRows
+                if (cursorRow in currentDirty.indices) currentDirty[cursorRow] = true
+                bufferVersion++
+            }
+            return
+        }
+
+        if (charWidth == 2) {
+            // If at or beyond the last column, a 2-column character cannot fit on the current row
+            if (cursorCol >= cols - 1) {
+                if (cursorCol == cols - 1) {
+                    val currentRow = screen[cursorRow]
+                    if (cursorCol < currentRow.capacity) {
+                        cleanupOverwrittenWideCell(currentRow, cursorCol)
+                        currentRow.clearCell(cursorCol)
+                    }
+                }
+                cursorCol = 0
+                index()
+            }
+
+            if (cursorRow in 0 until rows && cursorCol in 0 until cols) {
+                val row = screen[cursorRow]
+                if (cursorCol < row.capacity) {
+                    cleanupOverwrittenWideCell(row, cursorCol)
+                    if (cursorCol + 1 < row.capacity) {
+                        cleanupOverwrittenWideCell(row, cursorCol + 1)
+                    }
+
+                    val isSupplementary = mappedCodePoint > 0xFFFF
+                    val leadChar = if (isSupplementary) Character.highSurrogate(mappedCodePoint) else mappedCodePoint.toChar()
+                    val graphemeStr = if (isSupplementary) String(Character.toChars(mappedCodePoint)) else null
+
+                    row.chars[cursorCol] = leadChar
+                    row.graphemes[cursorCol] = graphemeStr
+                    row.fgArgb[cursorCol] = fgArgbColor
+                    row.bgArgb[cursorCol] = bgArgbColor
+                    row.underlineArgb[cursorCol] = underlineArgbColor
+                    row.styleFlags[cursorCol] = packedStyleFlags or STYLE_WIDE_LEAD
+
+                    if (cursorCol + 1 < row.capacity && cursorCol + 1 < cols) {
+                        row.chars[cursorCol + 1] = ' '
+                        row.graphemes[cursorCol + 1] = null
+                        row.fgArgb[cursorCol + 1] = fgArgbColor
+                        row.bgArgb[cursorCol + 1] = bgArgbColor
+                        row.underlineArgb[cursorCol + 1] = underlineArgbColor
+                        row.styleFlags[cursorCol + 1] = packedStyleFlags or STYLE_WIDE_SPACER
+                    }
+                }
+
+                val currentDirty = dirtyRows
+                if (cursorRow in currentDirty.indices) {
+                    currentDirty[cursorRow] = true
+                }
+                cursorCol += 2
+                bufferVersion++
+            }
+            return
+        }
+
+        // Standard width == 1 character
         if (cursorCol >= cols) {
             cursorCol = 0
             index()
         }
 
-        val activeCharset = if (useG1Charset) g1Charset else g0Charset
-        val mappedChar = if (activeCharset == '0' && c in '\u0060'..'\u007e') {
-            translateDecSpecialGraphic(c)
-        } else {
-            c
-        }
-
-        val screen = activeScreen()
         if (cursorRow in 0 until rows && cursorCol in 0 until cols) {
             val row = screen[cursorRow]
             if (cursorCol < row.capacity) {
-                row.chars[cursorCol] = mappedChar
+                cleanupOverwrittenWideCell(row, cursorCol)
+                val isSupplementary = mappedCodePoint > 0xFFFF
+                row.chars[cursorCol] = if (isSupplementary) Character.highSurrogate(mappedCodePoint) else mappedCodePoint.toChar()
+                row.graphemes[cursorCol] = if (isSupplementary) String(Character.toChars(mappedCodePoint)) else null
                 row.fgArgb[cursorCol] = fgArgbColor
                 row.bgArgb[cursorCol] = bgArgbColor
                 row.underlineArgb[cursorCol] = underlineArgbColor
@@ -645,6 +884,38 @@ class TerminalBuffer(
             }
             cursorCol++
             bufferVersion++
+        }
+    }
+
+    private fun findPreviousBaseCol(row: PrimitiveTerminalRow, currentCol: Int): Int {
+        if (currentCol <= 0) return 0
+        val prev = (currentCol - 1).coerceAtMost(row.capacity - 1)
+        return if (prev >= 1 && (row.styleFlags[prev] and STYLE_WIDE_SPACER) != 0) {
+            prev - 1
+        } else {
+            prev
+        }
+    }
+
+    private fun isPrecedingCellEndingWithZwj(row: PrimitiveTerminalRow): Boolean {
+        if (cursorCol <= 0 || row.capacity <= 0) return false
+        val baseCol = findPreviousBaseCol(row, cursorCol)
+        if (baseCol !in 0 until row.capacity) return false
+        val g = row.graphemes[baseCol] ?: return false
+        return g.endsWith('\u200D')
+    }
+
+    /**
+     * When overwriting half of an existing 2-column wide character at [col], clears the other
+     * orphaned half so broken wide-char fragments never linger in the row buffer.
+     */
+    private fun cleanupOverwrittenWideCell(row: PrimitiveTerminalRow, col: Int) {
+        if (col !in 0 until row.capacity) return
+        val flags = row.styleFlags[col]
+        if ((flags and STYLE_WIDE_SPACER) != 0 && col - 1 >= 0) {
+            row.clearCell(col - 1)
+        } else if ((flags and STYLE_WIDE_LEAD) != 0 && col + 1 < row.capacity) {
+            row.clearCell(col + 1)
         }
     }
 
@@ -967,8 +1238,23 @@ class TerminalBuffer(
 
     private fun buildCellFromPrimitive(prim: PrimitiveTerminalRow, col: Int): TerminalCell {
         val flags = prim.styleFlags[col]
+        val isSpacer = (flags and STYLE_WIDE_SPACER) != 0
+        val isWideLead = (flags and STYLE_WIDE_LEAD) != 0
+        val rawChar = if (isSpacer) ' ' else prim.chars[col]
+        val graphemeStr = when {
+            isSpacer -> ""
+            prim.graphemes[col] != null -> prim.graphemes[col]!!
+            else -> rawChar.toString()
+        }
         return TerminalCell(
-            char = prim.chars[col],
+            char = rawChar,
+            grapheme = graphemeStr,
+            width = when {
+                isSpacer -> 0
+                isWideLead -> 2
+                else -> 1
+            },
+            isWideSpacer = isSpacer,
             fgColor = if ((flags and STYLE_HAS_FG) != 0) Color(prim.fgArgb[col]) else null,
             bgColor = if ((flags and STYLE_HAS_BG) != 0) Color(prim.bgArgb[col]) else null,
             underlineColor = if ((flags and STYLE_HAS_UNDERLINE_COLOR) != 0) Color(prim.underlineArgb[col]) else null,
@@ -1041,7 +1327,13 @@ class TerminalBuffer(
             val c1 = if (r == r1) minOf(startCol, endCol).coerceIn(0, maxCol) else 0
             val c2 = if (r == r2) maxOf(startCol, endCol).coerceIn(0, maxCol) else maxCol
             for (c in c1..c2) {
-                sb.append(row.chars[c])
+                if ((row.styleFlags[c] and STYLE_WIDE_SPACER) != 0) continue
+                val g = row.graphemes[c]
+                if (g != null) {
+                    sb.append(g)
+                } else {
+                    sb.append(row.chars[c])
+                }
             }
             if (r < r2) sb.append('\n')
         }

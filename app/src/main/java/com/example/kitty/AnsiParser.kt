@@ -209,20 +209,59 @@ class AnsiParser(
         }
     }
 
+    private var pendingHighSurrogate: Char = '\u0000'
+
+    private fun flushPendingHighSurrogate() {
+        val high = pendingHighSurrogate
+        if (high != '\u0000') {
+            pendingHighSurrogate = '\u0000'
+            buffer.writeCodePointPrimitive(
+                codePoint = high.code,
+                fgArgbColor = cachedFgArgb,
+                bgArgbColor = cachedBgArgb,
+                packedStyleFlags = cachedStyleFlags,
+                underlineArgbColor = cachedUnderlineArgb
+            )
+        }
+    }
+
     private fun handleNormal(c: Char) {
-        when (c) {
-            '\u001b' -> {
+        if (pendingHighSurrogate != '\u0000') {
+            if (c.isLowSurrogate()) {
+                val cp = Character.toCodePoint(pendingHighSurrogate, c)
+                pendingHighSurrogate = '\u0000'
+                if (buffer.oscState.isCapturingClipboard1337) {
+                    buffer.oscState.appendClipboardCapture1337(String(Character.toChars(cp)))
+                }
+                buffer.writeCodePointPrimitive(
+                    codePoint = cp,
+                    fgArgbColor = cachedFgArgb,
+                    bgArgbColor = cachedBgArgb,
+                    packedStyleFlags = cachedStyleFlags,
+                    underlineArgbColor = cachedUnderlineArgb
+                )
+                return
+            } else {
+                flushPendingHighSurrogate()
+            }
+        }
+
+        when {
+            c == '\u001b' -> {
                 state = State.ESC
             }
-            '\u0007' -> {
+            c == '\u0007' -> {
                 onBell?.invoke()
+            }
+            c.isHighSurrogate() -> {
+                pendingHighSurrogate = c
             }
             else -> {
                 if (buffer.oscState.isCapturingClipboard1337) {
                     buffer.oscState.appendClipboardCapture1337(c.toString())
                 }
-                buffer.writeCharPrimitive(
-                    c = c,
+                buffer.writeCodePointPrimitive(
+                    codePoint = c.code,
                     fgArgbColor = cachedFgArgb,
                     bgArgbColor = cachedBgArgb,
                     packedStyleFlags = cachedStyleFlags,
@@ -1213,6 +1252,7 @@ class AnsiParser(
         var id = "default"
         var done = true
         var payloadType = "title"
+        var hasExplicitPayloadType = false
         var isBase64 = false
         var urgency: Int? = null
         var occasion: String? = null
@@ -1229,7 +1269,10 @@ class AnsiParser(
                 when (k) {
                     "i" -> id = v.ifBlank { "default" }
                     "d" -> done = (v != "0")
-                    "p" -> payloadType = v.lowercase()
+                    "p" -> {
+                        hasExplicitPayloadType = true
+                        payloadType = v.lowercase()
+                    }
                     "e" -> isBase64 = (v == "1")
                     "u" -> urgency = v.toIntOrNull()?.coerceIn(0, 2)
                     "o" -> occasion = v.lowercase()
@@ -1270,7 +1313,7 @@ class AnsiParser(
 
         val completedDraft = buffer.oscState.processOsc99Chunk(
             id = id,
-            done = done,
+            done = done || !hasExplicitPayloadType,
             payloadType = payloadType,
             encodedBase64 = isBase64,
             urgency = urgency,

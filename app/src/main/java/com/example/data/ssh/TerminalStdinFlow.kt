@@ -257,12 +257,13 @@ class TerminalStdinFlow(
 
             var i = 0
             while (i < text.length) {
-                val ch = text[i]
+                val cp = Character.codePointAt(text, i)
+                var step = Character.charCount(cp)
                 when {
-                    ch == '\r' || ch == '\n' -> {
+                    cp == '\r'.code || cp == '\n'.code -> {
                         // Coalesce \r\n into a single Enter (\r)
-                        if (ch == '\r' && i + 1 < text.length && text[i + 1] == '\n') {
-                            i++
+                        if (cp == '\r'.code && i + 1 < text.length && text[i + 1] == '\n') {
+                            step = 2
                         }
                         val enterBytes = KittyProtocol.encodeKeyEvent(
                             unicodeKey = KittyProtocol.KEY_ENTER,
@@ -275,21 +276,25 @@ class TerminalStdinFlow(
                         activeAlt = false
                     }
                     activeCtrl -> {
-                        val ctrlCode = when (ch) {
-                            in 'a'..'z' -> ch.code - 96
-                            in 'A'..'Z' -> ch.code - 64
-                            else -> ch.code
+                        val ctrlCode = when (cp) {
+                            in 'a'.code..'z'.code -> cp - 96
+                            in 'A'.code..'Z'.code -> cp - 64
+                            else -> cp
                         }
                         if (activeAlt) {
                             out.write(27)
                         }
-                        out.write(ctrlCode)
+                        if (ctrlCode in 0..127) {
+                            out.write(ctrlCode)
+                        } else {
+                            out.write(String(Character.toChars(ctrlCode)).toByteArray(Charsets.UTF_8))
+                        }
                         activeCtrl = false
                         activeAlt = false
                     }
                     activeAlt -> {
                         val altBytes = KittyProtocol.encodeKeyEvent(
-                            unicodeKey = ch.code,
+                            unicodeKey = cp,
                             alt = true,
                             ctrl = false,
                             keyboardState = keyboardState
@@ -298,11 +303,11 @@ class TerminalStdinFlow(
                         activeAlt = false
                     }
                     else -> {
-                        val charBytes = ch.toString().toByteArray(Charsets.UTF_8)
+                        val charBytes = String(Character.toChars(cp)).toByteArray(Charsets.UTF_8)
                         out.write(charBytes)
                     }
                 }
-                i++
+                i += step
             }
             return out.toByteArray()
         }

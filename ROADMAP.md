@@ -103,20 +103,20 @@ Fixes `ncurses` ACS box-drawing characters rendering as ASCII letters and repair
 
 ---
 
-## Phase 5: Unicode Code-Point Stdin Encoding, `wcwidth` & Grapheme-Aware Cells `[PENDING]`
+## Phase 5: Unicode Code-Point Stdin Encoding, `wcwidth` & Grapheme-Aware Cells `[COMPLETED]`
 
 Fixes surrogate-pair emojis turning into `??` (`3f 3f`) on input and aligns CJK/emoji two-cell advancement on output.
 
 ### Tasks
-- [ ] **Code-point iteration in stdin encoder (`TerminalStdinFlow.kt`):** Update `encodeTextWithModifiersAndCr` to iterate by Unicode code point (`CharSequence.codePoints()`) instead of UTF-16 `Char` so Astral plane characters/emojis (e.g., `😀` `U+1F600`) encode as `f0 9f 98 80` instead of `3f 3f`.
-- [ ] **`wcwidth` & grapheme clustering (`TerminalBuffer.kt`, `AnsiParser.kt`):**
+- [x] **Code-point iteration in stdin encoder (`TerminalStdinFlow.kt`):** Update `encodeTextWithModifiersAndCr` to iterate by Unicode code point (`CharSequence.codePoints()`) instead of UTF-16 `Char` so Astral plane characters/emojis (e.g., `😀` `U+1F600`) encode as `f0 9f 98 80` instead of `3f 3f`.
+- [x] **`wcwidth` & grapheme clustering (`TerminalBuffer.kt`, `AnsiParser.kt`):**
   - Implement a fast Unicode East Asian Width / emoji `wcwidth` lookup (`0` for combining marks/ZWJ/variation selectors, `2` for wide CJK/emoji, `1` for standard).
   - Append `width == 0` combining marks/ZWJ sequences onto the preceding cell's grapheme string instead of advancing `cursorCol`.
   - Advance `cursorCol` by 2 for `width == 2` characters using a trailing spacer continuation cell and handle wide-character overwrite edge cases cleanly.
 
 ### Verification & Tests
-- [ ] Unit test: `encodeTextWithModifiersAndCr("😀", ...)` produces `[0xF0, 0x9F, 0x98, 0x80]`.
-- [ ] Unit test: Writing `"中a"` places `"中"` at col 0 (width 2), spacer at col 1, and `'a'` at col 2; combining accents attach to the previous cell without shifting columns.
+- [x] Unit test: `encodeTextWithModifiersAndCr("😀", ...)` produces `[0xF0, 0x9F, 0x98, 0x80]`.
+- [x] Unit test: Writing `"中a"` places `"中"` at col 0 (width 2), spacer at col 1, and `'a'` at col 2; combining accents attach to the previous cell without shifting columns.
 
 ---
 
