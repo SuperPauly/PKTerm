@@ -240,6 +240,75 @@ Touch is the primary input on Android. Hardware keyboard and mouse are secondary
   - Secret redaction in transcripts.
 - **Device-tools bridge:** a reverse-forwarded local MCP server (clipboard, notifications, share, location) that remote agents can call.
 
+### ADE Protocol Map
+
+Goal: an **Agents** page and an **Orchestrator** page that list, monitor and control agents and sub-agents, with phone notifications while the app is backgrounded or the screen is off.
+
+Source note: `control-codes.page` is not reachable from the sandbox I worked in, so I could not read its catalogue. This map uses the codes PKTerm already references and the specs I could read (see the OSC 7501 section). Check the site for entries not listed here (for example `osc/iterm2-status`, which PKTerm already parses as OSC 21337).
+
+| Code | Role in the ADE | State in PKTerm | Priority |
+|---|---|---|---|
+| **OSC 7501** Program Status | The primary agent state feed: idle, working, blocked (`kind` permission, question or auth), done, error. Hierarchical `id` (`agent/sub-agent`) maps onto the agent tree. `title`, `msg` and `progress` fill the cards. | Partial, with the gaps listed above | P0 |
+| **OSC 133** A/B/C/D shell integration | Command boundaries, exit codes and durations. Drives "what did this agent run". | Partial: `B` and `C` rows and the `C` cmdline are not stored | P0 |
+| **DEC 2034** SBQUERY | Structured command history as JSON, for a remote agent or script that wants it. PKTerm's own UI reads the block store directly. | Missing | P1 |
+| **OSC 99** (kitty notifications) | Notifications with an id, buttons and a reply. Maps to Approve, Deny and Reply actions, and lets an agent update or close its own notification. | Implemented, verify actions and close | P0 |
+| **OSC 9, 777** | Plain notifications from tools that do not speak 7501 or 99. Dedupe against 7501 transitions. | Implemented, needs the OSC 9 fixes above | P1 |
+| **OSC 9;4** | Progress for the tab strip and a progress notification. | Implemented, needs the `9;4` fixes above | P1 |
+| **OSC 3008** (UAPI context) | Nested contexts (agent, tool, subshell, remote) give a second source for the tree and for `end=` exit codes. | Parsed, not shown | P1 |
+| **OSC 1337** `SetUserVar`, `SetMark`, `CurrentDir` | A side channel from an agent to the app (model name, token count, branch), plus marks. | Implemented, not shown in the UI | P1 |
+| **OSC 21337** (iTerm2 status bar) | Free-form status line per tab. Show it in the Agents card as the detail line. | Implemented, not shown in the UI | P2 |
+| **OSC 7** cwd | Working directory per agent, for the Agents card and for opening files in the editor. | Implemented | P1 |
+| **OSC 8** hyperlinks | Tappable PR, issue and file links in agent output, with confirmation. | Notification only; see the OSC 8 section | P1 |
+| **OSC 52** clipboard | Agent copies text to the phone. Keep behind a confirmation. | Implemented | P2 |
+| **OSC 88** (resume spec) | Resume banner for an interrupted session. Tie it to reconnect (Tier 3). | Implemented | P2 |
+| **OSC 0/2** titles | Fallback state source: many agents show a spinner glyph in the title. Use as a weak hint only, never as truth. | Implemented | P2 |
+| **DECRQM, DA1/DA2, XTVERSION** | Capability detection. Agents probe these, then decide whether to send 7501. Reply to the 7501 query before DA1. | Partial | P0 |
+| **Kitty graphics / keyboard** | Inline diffs and screenshots; richer key events. Not needed for orchestration. | Implemented | P3 |
+
+#### Agent data model
+
+- `Agent` = one record per (tab, 7501 `id`). Fields: `tabId`, `id`, `parentId`, `app` (inherited), `state`, `kind`, `progress`, `title`, `msg`, `seen`, `updatedAt`, and `cwd`, `lastCommand` and `exitCode` from OSC 7 and 133.
+- Build the tree from `/` in the id. Fall back to OSC 3008 context nesting when no ids are sent.
+- Keep records in a repository (Room or in-memory with a snapshot flow), not in the per-tab emulator state, so the Agents page and the service can read them without a live canvas.
+- Source priority: 7501 wins over 9/777/title heuristics. When an agent never sends 7501, show state as "unknown" plus connection liveness. Do not guess.
+
+#### Pages
+
+- **Agents:** a list grouped by host and tab, ordered blocked, error, working, done, idle. Each card shows state, title, `msg`, progress, app icon, age, and an unread dot for unseen done or error. Tapping opens the tab at the relevant row (OSC 133 mark). Blocked cards carry Approve, Deny and Reply buttons that inject keystrokes.
+- **Orchestrator:** the tree view across all hosts. Actions: focus, send a prompt (bracketed paste), interrupt (Ctrl+C), restart, and kill (exec channel `kill` with a confirmation). Filters by host, app and state. Counters in the app bar.
+- **Safety:** every action that types into a remote agent shows which host, tab and agent it targets. Do not let an agent trigger these actions itself.
+
+#### Background and notifications
+
+Escape codes only arrive while the SSH channel is alive, so the background story has two parts.
+
+1. **App process alive (screen off, app backgrounded):**
+   - Hold the SSH sessions in a foreground service. `dataSync` is time-limited on Android 15+: implement `onTimeout` and re-start, or use a service type that fits (check `specialUse` with the Play justification), and hold a partial wake lock only while sessions are open.
+   - Request battery-optimization exemption and explain why. Handle Doze: use a network callback to reconnect, and use SSH keepalives tuned for mobile networks.
+   - Route 7501 transitions to notification channels: **Needs you** (high importance, for `blocked`, with actions), **Finished** (default, for `done` and `error`), **Running** (the ongoing foreground notification summarising counts). Notify only on transitions, dedupe identical reports, rate-limit, and group by host.
+   - Notification actions use `RemoteInput` for Reply and a `BroadcastReceiver` or service for Approve and Deny. Require the device to be unlocked for destructive approvals (`setAuthenticationRequired`).
+2. **App process killed or connection lost (the case escape codes cannot cover):**
+   - Run a small server-side relay next to the agents that watches the same signals (a wrapper that tails 7501 and OSC 133, or reads agent hooks) and pushes via FCM, ntfy or UnifiedPush. PKTerm already has Firebase dependencies that look unused.
+   - Tap on a push opens the Agents page, reconnects and attaches to the tmux session. Pair this with reconnect and session resume (Tier 3).
+   - Never put command output or secrets in the push payload. Send ids and a short label, and fetch details after authenticating.
+
+#### Security
+
+- Remote output is untrusted. Notification text, titles and `msg` are sanitized, length-capped and shown with the originating host and tab.
+- Approve actions send only a fixed keystroke to the specific tab and agent that asked. Never replay text taken from the notification.
+- Mode 2034 and OSC 52 reads stay behind settings toggles.
+- Multiplexers: tmux drops unknown OSC unless `allow-passthrough on` is set and the sender wraps in DCS. Document this for users running agents in tmux, and consider the relay for that case.
+
+#### Order of work
+
+1. P0 emulator fixes: 7501 query reply and validation, lifecycle clearing, DA1 ordering, stdin backpressure (Tier 1 item 10).
+2. Agent repository and model, fed by 7501 and 133.
+3. Agents page, then notification channels and actions.
+4. Foreground service rework for Android 15+.
+5. Orchestrator page and actions.
+6. Server relay and push for the killed-app case.
+7. DEC 2034 and the P1 and P2 codes.
+
 ## Tier 5: Quality and hygiene
 
 - Optional, low priority: extract the emulator into its own module. Only worthwhile for reuse outside Android (desktop, KMP, headless replay or fuzz tools) or stricter layering.
