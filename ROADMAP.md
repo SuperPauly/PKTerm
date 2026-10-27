@@ -251,12 +251,12 @@ Source note: the site is not reachable from the sandbox I worked in. The OSC ind
 | **OSC 7501** Program Status | The primary agent state feed: idle, working, blocked (`kind` permission, question or auth), done, error. Hierarchical `id` (`agent/sub-agent`) maps onto the agent tree. `title`, `msg` and `progress` fill the cards. | Partial, with the gaps listed above | P0 |
 | **OSC 133** A/B/C/D shell integration | Command boundaries, exit codes and durations. Drives "what did this agent run". | Partial: `B` and `C` rows and the `C` cmdline are not stored | P0 |
 | **DEC 2034** SBQUERY | Structured command history as JSON, for a remote agent or script that wants it. PKTerm's own UI reads the block store directly. | Missing | P1 |
-| **OSC 99** (kitty notifications) | Notifications with an id, buttons and a reply. Maps to Approve, Deny and Reply actions, and lets an agent update or close its own notification. | Implemented, verify actions and close | P0 |
+| **OSC 99** (kitty notifications) | Terminal-side notifications and capability/report handling. This is not an agent-approval protocol; do not treat its action fields as Approve, Deny or Reply without verifying their semantics. | Partial: parses queries, chunks, close and report acknowledgements, then emits notifications; Android action handling and notification update/close synchronization are not wired | P0 |
 | **OSC 9, 777** | Plain notifications from tools that do not speak 7501 or 99. Dedupe against 7501 transitions. | Implemented, needs the OSC 9 fixes above | P1 |
 | **OSC 9;4** | Progress for the tab strip and a progress notification. | Implemented, needs the `9;4` fixes above | P1 |
 | **OSC 3008** (UAPI context) | Nested contexts (agent, tool, subshell, remote) give a second source for the tree and for `end=` exit codes. | Parsed, not shown | P1 |
 | **OSC 1337** `SetUserVar`, `SetMark`, `CurrentDir` | A side channel from an agent to the app (model name, token count, branch), plus marks. | Implemented, not shown in the UI | P1 |
-| **OSC 21337** (Session Status in the index) | Free-form status line per tab. Show it in the Agents card as the detail line. | Implemented, not shown in the UI | P2 |
+| **OSC 21337** (Session Status in the index) | Free-form status line per tab. It already appears in the terminal's compact status pill and command menu; also show it in the Agents card as the detail line. | Parsed and surfaced in the terminal UI; not yet shown in the Agents page | P2 |
 | **OSC 7** cwd | Working directory per agent, for the Agents card and for opening files in the editor. | Implemented | P1 |
 | **OSC 8** hyperlinks | Tappable PR, issue and file links in agent output, with confirmation. | Notification only; see the OSC 8 section | P1 |
 | **OSC 52** clipboard | Agent copies text to the phone. Keep behind a confirmation. | Implemented | P2 |
@@ -301,7 +301,7 @@ Escape codes only arrive while the SSH channel is alive, so the background story
 
 #### Cross-check against the control-codes.page OSC index
 
-The user pasted the OSC index. Each entry shows `n / m`, which I read as how many of the listed terminals support it (not verified). `OSC 7501` is a proposal page and not in this index. `OSC 88` is not in it either.
+The user pasted the OSC index. Each entry shows `n / m`, which I read as how many of the listed terminals support it (not verified). `OSC 7501` is a proposal page and not in this index. `OSC 88` is not in it either. The entries below are candidate integration ideas based on the index labels, not verified ADE protocols or product requirements; the suggested uses and priorities are provisional until each page and its security implications are checked.
 
 `AnsiParser.executeOsc` dispatches only 0, 2, 7, 8, 9, 52, 88, 99, 133, 777, 1337, 3008, 7501 and 21337. Everything else is dropped silently.
 
@@ -309,12 +309,12 @@ Additions this changes or adds:
 
 | Code (index name) | Why it matters for the ADE | Priority |
 |---|---|---|
-| **OSC 9999** Agent Status (1 / 1) | Possibly a second agent-status protocol, a sibling of 7501. I do not know its format. Read its page before the Agent data model is final, and map it onto the same `Agent` record. Not implemented. | P0 |
+| **OSC 9999** Agent Status (1 / 1) | The index label suggests agent status, but its page was not read. Its format and relationship to OSC 7501 are unknown; investigate before deciding whether to normalize it into the same model. | Not implemented; not evaluated | TBD |
 | **OSC 21337** Session Status | Already parsed. The index calls it Session Status. Confirm the fields against its page. | P1 |
 | **OSC 633** VS Code Shell Integration | Command lines, exit codes and cwd from shells that integrate with VS Code, a second source for the command-block store beside OSC 133. Not implemented. | P1 |
 | **OSC 133** Semantic Prompt | Index shows partial support across terminals. Implement the full set: `A` with `k=`/`redraw=` options, `B`, `C` with `cmdline`/`cmdline_url`, `D` with an optional exit code, `P` (prompt kind). Not just the four letters. | P0 |
-| **OSC 5522** Clipboard by MIME Type | Richer clipboard than OSC 52 (images, HTML). Useful when an agent hands the phone a screenshot or file. Needs a permission prompt per read. Not implemented. | P2 |
-| **OSC 72** Drag and Drop | Fits the drag-and-drop upload idea in Tier 2. Not implemented. | P3 |
+| **OSC 5522** Clipboard by MIME Type | Potential MIME-aware clipboard interoperability. Confirm its operations, payload types and permission requirements before defining screenshot/file workflows. Not implemented. | P2 (provisional) |
+| **OSC 72** Drag and Drop | Potentially relevant to file transfer; confirm what the sequence represents before tying it to the SFTP upload idea in Tier 2. Not implemented. | P3 (provisional) |
 | **OSC 60/61/62** Query allowed or disallowed features | Lets agents ask which sequences the terminal honors, which fits per-feature toggles (OSC 52, 88, 9;6 and 9;7). Report only what the settings allow. Not implemented. | P2 |
 | **OSC 440** Play Sound, **OSC 555** Flash Screen | Cheap attention signals. Route them through the notification channels and respect the app's Sound and Vibrate settings, with rate limiting. | P2 |
 | **OSC 30, 32, 34** Konsole tab title, icon and color | Map to tab chips (Agents page badges). Same sanitization as OSC 0/2. | P2 |
