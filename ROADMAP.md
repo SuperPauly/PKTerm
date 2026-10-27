@@ -12,7 +12,7 @@ Scope decision: SSH-only. A local PTY (`/dev/ptmx`, JNI) is out of scope.
 | Phase | Title | Origin | Status |
 |---|---|---|---|
 | **Phase 1** | Stdin Backpressure, PTY Size Race & `TERM` Default | Tier 1 (#1, #10), Tier 2 | `[COMPLETED]` |
-| **Phase 2** | CSI Private Prefixes (`>`), Intermediate Bytes (`$`, `!`, `"`) & 65535 Parameter Clamp | Tier 1 (#2, #3), DEC 2034 | `[PENDING]` |
+| **Phase 2** | CSI Private Prefixes (`>`), Intermediate Bytes (`$`, `!`, `"`) & 65535 Parameter Clamp | Tier 1 (#2, #3), DEC 2034 | `[COMPLETED]` |
 | **Phase 3** | Cursor Movement (`LF`/`IND` vs `CR`) & Scroll Region Boundaries (`IL`/`DL`/`SU`/`SD`) | Tier 1 (#4, #5) | `[PENDING]` |
 | **Phase 4** | DEC Special Graphics (`ESC ( 0`, `SO`/`SI`) & Extended SGR / TrueColor Colons | Tier 1 (#7, #8) | `[PENDING]` |
 | **Phase 5** | Unicode Code-Point Stdin Encoding, `wcwidth` & Grapheme-Aware Cells | Tier 1 (#6) | `[PENDING]` |
@@ -52,23 +52,23 @@ Fixes dropped keystrokes/protocol replies, initial 80x24 PTY size overwrite on c
 
 ---
 
-## Phase 2: CSI Private Prefixes (`>`), Intermediate Bytes (`$`, `!`, `"`) & 65535 Parameter Clamp `[PENDING]`
+## Phase 2: CSI Private Prefixes (`>`), Intermediate Bytes (`$`, `!`, `"`) & 65535 Parameter Clamp `[COMPLETED]`
 
 Prevents private sequences like `CSI > 4;2 m` (`modifyOtherKeys`) from corrupting SGR attributes and adds support for intermediate CSI bytes and parameter clamping.
 
 ### Tasks
-- [ ] **Private `CSI >` handling (`AnsiParser.kt` `executeCsi`):** Track private prefix bytes `?`, `>`, `=`, `<` distinctly so `CSI > 4;2 m` (`modifyOtherKeys`) is handled as a private sequence and never parsed as SGR underline/dim.
-- [ ] **CSI intermediate bytes (`$`, `!`, `"`):**
+- [x] **Private `CSI >` handling (`AnsiParser.kt` `executeCsi`):** Track private prefix bytes `?`, `>`, `=`, `<` distinctly so `CSI > 4;2 m` (`modifyOtherKeys`) is handled as a private sequence and never parsed as SGR underline/dim.
+- [x] **CSI intermediate bytes (`$`, `!`, `"`):**
   - Collect intermediate bytes (`0x20..0x2F`) in `AnsiParser`.
   - `CSI ? Ps $ p` and `CSI Ps $ p` (`DECRQM`): Reply with `CSI ? Ps ; Pm $ y` (or `CSI Ps ; Pm $ y`) instead of leaking a literal `p`.
   - `CSI ! p` (`DECSTR` soft terminal reset): Reset SGR, scroll margins, origin mode, autowrap, and insert mode without clearing the screen or OSC 7501 tasks.
   - `CSI 14 t`, `CSI 16 t`, `CSI 18 t` (`XTWINOPS`): Reply with pixel size, dynamically tracked cell size (replacing hard-coded `20x10` `ReportCellSize`), and text area size in chars.
-- [ ] **CSI integer overflow clamp (`AnsiParser.kt` `parseCsiParams`):** Clamp parsed CSI integer parameters at `65535` instead of overflowing `currentVal * 10 + digit` (required by VT standards and DEC mode 2034 token validation).
+- [x] **CSI integer overflow clamp (`AnsiParser.kt` `parseCsiParams`):** Clamp parsed CSI integer parameters at `65535` instead of overflowing `currentVal * 10 + digit` (required by VT standards and DEC mode 2034 token validation).
 
 ### Verification & Tests
-- [ ] Unit test: `ESC[>4;2m` does not enable SGR underline or dim.
-- [ ] Unit test: `ESC[?2026$p` and `ESC[!p` do not print literal `p` to the terminal grid and `DECRQM` emits a valid `$y` response.
-- [ ] Unit test: A 20-digit CSI parameter clamps cleanly to `65535`.
+- [x] Unit test: `ESC[>4;2m` does not enable SGR underline or dim.
+- [x] Unit test: `ESC[?2026$p` and `ESC[!p` do not print literal `p` to the terminal grid and `DECRQM` emits a valid `$y` response.
+- [x] Unit test: A 20-digit CSI parameter clamps cleanly to `65535`.
 
 ---
 

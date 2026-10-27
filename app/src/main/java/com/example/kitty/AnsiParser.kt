@@ -274,20 +274,46 @@ class AnsiParser(
     }
 
     private fun handleCsi(c: Char) {
-        if ((c in '0'..'9') || c == ';' || c == '?' || c == ':' || c == '>' || c == '<' || c == '=' || c == ' ') {
-            paramBuffer.append(c)
-        } else {
-            executeCsi(c)
-            paramBuffer.setLength(0)
-            state = State.NORMAL
+        when {
+            c == '\u001b' -> {
+                paramBuffer.setLength(0)
+                state = State.ESC
+            }
+            c == '\u0018' || c == '\u001a' -> {
+                // CAN or SUB aborts the current CSI sequence
+                paramBuffer.setLength(0)
+                state = State.NORMAL
+            }
+            c == '\u0007' -> {
+                onBell?.invoke()
+            }
+            c in '\u0020'..'\u003f' -> {
+                // ECMA-48 parameter bytes (0x30..0x3F) and intermediate bytes (0x20..0x2F: SP, !, ", #, $, etc.)
+                if (paramBuffer.length < 256) {
+                    paramBuffer.append(c)
+                }
+            }
+            c in '\u0040'..'\u007e' -> {
+                executeCsi(c)
+                paramBuffer.setLength(0)
+                state = State.NORMAL
+            }
+            c < '\u0020' -> {
+                // Execute C0 control characters embedded inside CSI without leaving State.CSI
+                handleNormal(c)
+            }
+            else -> {
+                paramBuffer.setLength(0)
+                state = State.NORMAL
+            }
         }
     }
 
     /**
      * Zero-allocation parser that extracts semicolon/colon separated integer parameters from [paramBuffer]
-     * starting at [startIndex] into [csiParams].
+     * starting at [startIndex] into [csiParams], clamping each integer at 65535 to prevent overflow.
      */
-    private fun parseCsiParams(startIndex: Int, endIndex: Int = paramBuffer.length) {
+    internal fun parseCsiParams(startIndex: Int, endIndex: Int = paramBuffer.length) {
         csiParamCount = 0
         if (startIndex >= endIndex) return
 
@@ -296,7 +322,12 @@ class AnsiParser(
             val ch = paramBuffer[i]
             when {
                 ch in '0'..'9' -> {
-                    currentVal = if (currentVal < 0) (ch - '0') else (currentVal * 10 + (ch - '0'))
+                    val digit = ch - '0'
+                    currentVal = if (currentVal < 0) {
+                        digit
+                    } else {
+                        (currentVal * 10 + digit).coerceAtMost(65535)
+                    }
                 }
                 ch == ';' || ch == ':' -> {
                     if (csiParamCount < csiParams.size) {
@@ -311,6 +342,8 @@ class AnsiParser(
         }
     }
 
+    internal fun getLastParsedCsiParams(): IntArray = csiParams.copyOf(csiParamCount)
+
     private fun getParamOrDefault(index: Int, defaultVal: Int): Int {
         if (index >= csiParamCount) return defaultVal
         val v = csiParams[index]
@@ -320,13 +353,92 @@ class AnsiParser(
     private fun executeCsi(cmd: Char) {
         val len = paramBuffer.length
         val firstChar = if (len > 0) paramBuffer[0] else '\u0000'
-        val isPrivate = firstChar == '?'
-        val startIdx = if (isPrivate) 1 else 0
-        val effectiveEnd = if (len > 0 && paramBuffer[len - 1] == ' ') len - 1 else len
+        val privatePrefix = if (firstChar == '?' || firstChar == '>' || firstChar == '<' || firstChar == '=') {
+            firstChar
+        } else {
+            '\u0000'
+        }
+        val isPrivate = privatePrefix == '?'
+        val startIdx = if (privatePrefix != '\u0000') 1 else 0
+
+        // Split ECMA-48 parameter bytes (0x30..0x3F) from trailing intermediate bytes (0x20..0x2F)
+        var effectiveEnd = startIdx
+        while (effectiveEnd < len && paramBuffer[effectiveEnd] in '\u0030'..'\u003f') {
+            effectiveEnd++
+        }
+        val intermediate = if (effectiveEnd < len) {
+            paramBuffer.substring(effectiveEnd, len)
+        } else {
+            ""
+        }
+
+        // Handle sequences distinguished by intermediate bytes ($, !, ") first
+        if (intermediate.isNotEmpty()) {
+            when (cmd) {
+                'p' -> {
+                    when (intermediate) {
+                        "$" -> {
+                            // DECRQM (Request Mode): `CSI ? Ps $ p` or `CSI Ps $ p`
+                            parseCsiParams(startIdx, effectiveEnd)
+                            val mode = if (csiParamCount > 0) csiParams[0] else 0
+                            if (privatePrefix == '?') {
+                                val pm = queryDecPrivateMode(mode)
+                                onResponseNeeded?.invoke("\u001b[?$mode;$pm\$y".toByteArray(Charsets.UTF_8))
+                            } else if (privatePrefix == '\u0000') {
+                                val pm = queryAnsiStandardMode(mode)
+                                onResponseNeeded?.invoke("\u001b[$mode;$pm\$y".toByteArray(Charsets.UTF_8))
+                            }
+                        }
+                        "!" -> {
+                            // DECSTR (Soft Terminal Reset): `CSI ! p`
+                            if (privatePrefix == '\u0000') {
+                                resetSgr()
+                                buffer.softReset()
+                            }
+                        }
+                    }
+                }
+                'q' -> {
+                    if (intermediate == " " && privatePrefix == '\u0000') {
+                        // DECSCUSR (`CSI Ps SP q` — Set Cursor Style)
+                        parseCsiParams(startIdx, effectiveEnd)
+                        val style = if (csiParamCount > 0) csiParams[0] else 2
+                        buffer.cursorStyle = when (style) {
+                            0, 1, 2 -> CursorStyle.BLOCK
+                            3, 4 -> CursorStyle.UNDERLINE
+                            5, 6 -> CursorStyle.BAR
+                            else -> CursorStyle.BLOCK
+                        }
+                    }
+                }
+            }
+            return
+        }
 
         when (cmd) {
-            'm' -> handleSgr(startIdx, effectiveEnd)
+            'm' -> {
+                when (privatePrefix) {
+                    '\u0000' -> handleSgr(startIdx, effectiveEnd)
+                    '>' -> {
+                        // xterm modifyOtherKeys (`CSI > 4 ; Pv m` / `CSI > 4 m`)
+                        parseCsiParams(startIdx, effectiveEnd)
+                        if (csiParamCount == 0 || csiParams[0] == 4) {
+                            buffer.modifyOtherKeysMode = if (csiParamCount >= 2) csiParams[1] else 0
+                        }
+                    }
+                    '?' -> {
+                        // xterm query key modifier options (`CSI ? 4 m` -> `CSI > 4 ; Pv m`)
+                        parseCsiParams(startIdx, effectiveEnd)
+                        if (csiParamCount > 0 && csiParams[0] == 4) {
+                            onResponseNeeded?.invoke(
+                                "\u001b[>4;${buffer.modifyOtherKeysMode}m".toByteArray(Charsets.UTF_8)
+                            )
+                        }
+                    }
+                }
+            }
             'H', 'f' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val row = getParamOrDefault(0, 1) - 1
                 val col = getParamOrDefault(1, 1) - 1
@@ -336,43 +448,51 @@ class AnsiParser(
                 if (buffer.cursorRow in dirty.indices) dirty[buffer.cursorRow] = true
             }
             'A' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val n = getParamOrDefault(0, 1)
                 buffer.cursorRow = (buffer.cursorRow - n).coerceAtLeast(0)
             }
             'B' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val n = getParamOrDefault(0, 1)
                 buffer.cursorRow = (buffer.cursorRow + n).coerceAtMost(buffer.rows - 1)
             }
             'C' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val n = getParamOrDefault(0, 1)
                 buffer.cursorCol = (buffer.cursorCol + n).coerceAtMost(buffer.cols - 1)
             }
             'D' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val n = getParamOrDefault(0, 1)
                 buffer.cursorCol = (buffer.cursorCol - n).coerceAtLeast(0)
             }
             'E' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val n = getParamOrDefault(0, 1)
                 buffer.cursorRow = (buffer.cursorRow + n).coerceAtMost(buffer.rows - 1)
                 buffer.cursorCol = 0
             }
             'F' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val n = getParamOrDefault(0, 1)
                 buffer.cursorRow = (buffer.cursorRow - n).coerceAtLeast(0)
                 buffer.cursorCol = 0
             }
             'G', '`' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val col = getParamOrDefault(0, 1) - 1
                 buffer.cursorCol = col.coerceIn(0, buffer.cols - 1)
             }
             'd' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val row = getParamOrDefault(0, 1) - 1
                 buffer.cursorRow = row.coerceIn(0, buffer.rows - 1)
@@ -388,18 +508,22 @@ class AnsiParser(
                 buffer.eraseLine(mode)
             }
             '@' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 buffer.insertBlankChars(getParamOrDefault(0, 1))
             }
             'P' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 buffer.deleteChars(getParamOrDefault(0, 1))
             }
             'X' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 buffer.eraseChars(getParamOrDefault(0, 1))
             }
             'L' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val count = getParamOrDefault(0, 1)
                 repeat(count) {
@@ -407,6 +531,7 @@ class AnsiParser(
                 }
             }
             'M' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val count = getParamOrDefault(0, 1)
                 repeat(count) {
@@ -414,27 +539,33 @@ class AnsiParser(
                 }
             }
             'S' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val count = getParamOrDefault(0, 1)
                 repeat(count) { buffer.scrollUp() }
             }
             'T' -> {
+                if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 val count = getParamOrDefault(0, 1)
                 repeat(count) { buffer.scrollDownRegion(0, buffer.rows - 1) }
             }
             'r' -> {
-                if (!isPrivate) {
+                if (privatePrefix == '\u0000') {
                     parseCsiParams(startIdx, effectiveEnd)
                     val top = getParamOrDefault(0, 1)
                     val bottom = if (csiParamCount >= 2 && csiParams[1] > 0) csiParams[1] else buffer.rows
                     buffer.setScrollRegion(top, bottom)
                 }
             }
-            's' -> buffer.saveCursor()
+            's' -> {
+                if (privatePrefix == '\u0000') {
+                    buffer.saveCursor()
+                }
+            }
             'u' -> {
                 // Kitty keyboard protocol progressive enhancement or restore cursor
-                when (firstChar) {
+                when (privatePrefix) {
                     '>' -> {
                         parseCsiParams(1, effectiveEnd)
                         val flags = if (csiParamCount > 0) csiParams[0] else 0
@@ -461,11 +592,13 @@ class AnsiParser(
                 }
             }
             'h' -> {
+                parseCsiParams(startIdx, effectiveEnd)
                 if (isPrivate) {
-                    parseCsiParams(startIdx, effectiveEnd)
                     for (i in 0 until csiParamCount) {
                         when (csiParams[i]) {
                             1 -> buffer.applicationCursorKeysMode = true
+                            6 -> buffer.originMode = true
+                            7 -> buffer.autoWrapMode = true
                             25 -> buffer.isCursorVisible = true
                             47, 1047 -> buffer.setAlternateBuffer(true)
                             1049 -> {
@@ -473,18 +606,30 @@ class AnsiParser(
                                 buffer.setAlternateBuffer(true)
                             }
                             1000, 1002, 1003 -> buffer.mouseTrackingMode = csiParams[i]
+                            1004 -> buffer.focusReportingMode = true
                             1006 -> buffer.sgrMouseMode = true
+                            1007 -> buffer.alternateScrollMode = true
                             2004 -> buffer.bracketedPasteMode = true
+                            2026 -> buffer.synchronizedOutputMode = true
+                        }
+                    }
+                } else if (privatePrefix == '\u0000') {
+                    for (i in 0 until csiParamCount) {
+                        when (csiParams[i]) {
+                            4 -> buffer.insertMode = true
+                            20 -> buffer.lineFeedNewLineMode = true
                         }
                     }
                 }
             }
             'l' -> {
+                parseCsiParams(startIdx, effectiveEnd)
                 if (isPrivate) {
-                    parseCsiParams(startIdx, effectiveEnd)
                     for (i in 0 until csiParamCount) {
                         when (csiParams[i]) {
                             1 -> buffer.applicationCursorKeysMode = false
+                            6 -> buffer.originMode = false
+                            7 -> buffer.autoWrapMode = false
                             25 -> buffer.isCursorVisible = false
                             47, 1047 -> buffer.setAlternateBuffer(false)
                             1049 -> {
@@ -492,15 +637,25 @@ class AnsiParser(
                                 buffer.restoreCursor()
                             }
                             1000, 1002, 1003 -> buffer.mouseTrackingMode = 0
+                            1004 -> buffer.focusReportingMode = false
                             1006 -> buffer.sgrMouseMode = false
+                            1007 -> buffer.alternateScrollMode = false
                             2004 -> buffer.bracketedPasteMode = false
+                            2026 -> buffer.synchronizedOutputMode = false
+                        }
+                    }
+                } else if (privatePrefix == '\u0000') {
+                    for (i in 0 until csiParamCount) {
+                        when (csiParams[i]) {
+                            4 -> buffer.insertMode = false
+                            20 -> buffer.lineFeedNewLineMode = false
                         }
                     }
                 }
             }
             'n' -> {
                 parseCsiParams(startIdx, effectiveEnd)
-                if (!isPrivate && csiParamCount > 0) {
+                if (privatePrefix == '\u0000' && csiParamCount > 0) {
                     when (csiParams[0]) {
                         5 -> onResponseNeeded?.invoke("\u001b[0n".toByteArray(Charsets.UTF_8))
                         6 -> {
@@ -512,22 +667,22 @@ class AnsiParser(
                 }
             }
             'c' -> {
-                when {
-                    firstChar == '>' -> {
+                when (privatePrefix) {
+                    '>' -> {
                         // Secondary Device Attributes (DA2) queried by tmux on startup (kitty issue #1241)
                         onResponseNeeded?.invoke("\u001b[>1;4000;29c".toByteArray(Charsets.UTF_8))
                     }
-                    firstChar == '\u0000' || !isPrivate -> {
+                    '\u0000' -> {
                         // Primary Device Attributes (DA1)
                         onResponseNeeded?.invoke("\u001b[?62;4c".toByteArray(Charsets.UTF_8))
                     }
                 }
             }
             'q' -> {
-                if (firstChar == '>') {
+                if (privatePrefix == '>') {
                     // XTVERSION query (`CSI > q` / `CSI > 0 q`) used by tmux & neovim to detect kitty
                     onResponseNeeded?.invoke("\u001bP>|kitty(0.49.2)\u001b\\".toByteArray(Charsets.UTF_8))
-                } else {
+                } else if (privatePrefix == '\u0000') {
                     parseCsiParams(startIdx, effectiveEnd)
                     val style = if (csiParamCount > 0) csiParams[0] else 2
                     buffer.cursorStyle = when (style) {
@@ -538,6 +693,64 @@ class AnsiParser(
                     }
                 }
             }
+            't' -> {
+                if (privatePrefix == '\u0000') {
+                    parseCsiParams(startIdx, effectiveEnd)
+                    if (csiParamCount > 0) {
+                        when (csiParams[0]) {
+                            14 -> {
+                                // XTWINOPS 14: Report text area size in pixels -> CSI 4 ; height ; width t
+                                val hPx = buffer.effectivePixelHeight
+                                val wPx = buffer.effectivePixelWidth
+                                onResponseNeeded?.invoke("\u001b[4;$hPx;${wPx}t".toByteArray(Charsets.UTF_8))
+                            }
+                            16 -> {
+                                // XTWINOPS 16: Report character cell size in pixels -> CSI 6 ; height ; width t
+                                val cellH = buffer.cellHeightPx.toInt().coerceAtLeast(1)
+                                val cellW = buffer.cellWidthPx.toInt().coerceAtLeast(1)
+                                onResponseNeeded?.invoke("\u001b[6;$cellH;${cellW}t".toByteArray(Charsets.UTF_8))
+                            }
+                            18 -> {
+                                // XTWINOPS 18: Report size of text area in characters -> CSI 8 ; rows ; cols t
+                                onResponseNeeded?.invoke("\u001b[8;${buffer.rows};${buffer.cols}t".toByteArray(Charsets.UTF_8))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns the DECRPM status value (`Pm`) for a DEC private mode (`CSI ? Ps $ p`):
+     * `0` = not recognized, `1` = set (`h`), `2` = reset (`l`).
+     */
+    private fun queryDecPrivateMode(mode: Int): Int {
+        return when (mode) {
+            1 -> if (buffer.applicationCursorKeysMode) 1 else 2
+            6 -> if (buffer.originMode) 1 else 2
+            7 -> if (buffer.autoWrapMode) 1 else 2
+            25 -> if (buffer.isCursorVisible) 1 else 2
+            47, 1047, 1049 -> if (buffer.isAlternateBuffer) 1 else 2
+            1000, 1002, 1003 -> if (buffer.mouseTrackingMode == mode) 1 else 2
+            1004 -> if (buffer.focusReportingMode) 1 else 2
+            1006 -> if (buffer.sgrMouseMode) 1 else 2
+            1007 -> if (buffer.alternateScrollMode) 1 else 2
+            2004 -> if (buffer.bracketedPasteMode) 1 else 2
+            2026 -> if (buffer.synchronizedOutputMode) 1 else 2
+            else -> 0
+        }
+    }
+
+    /**
+     * Returns the DECRPM status value (`Pm`) for an ANSI standard mode (`CSI Ps $ p`):
+     * `0` = not recognized, `1` = set (`h`), `2` = reset (`l`).
+     */
+    private fun queryAnsiStandardMode(mode: Int): Int {
+        return when (mode) {
+            4 -> if (buffer.insertMode) 1 else 2
+            20 -> if (buffer.lineFeedNewLineMode) 1 else 2
+            else -> 0
         }
     }
 
@@ -1061,7 +1274,9 @@ class AnsiParser(
                 }
             }
             key.equals("ReportCellSize", ignoreCase = true) -> {
-                onResponseNeeded?.invoke("\u001b]1337;ReportCellSize=20.0;10.0\u001b\\".toByteArray(Charsets.UTF_8))
+                val h = java.lang.String.format(java.util.Locale.US, "%.1f", buffer.cellHeightPx)
+                val w = java.lang.String.format(java.util.Locale.US, "%.1f", buffer.cellWidthPx)
+                onResponseNeeded?.invoke("\u001b]1337;ReportCellSize=$h;$w\u001b\\".toByteArray(Charsets.UTF_8))
             }
             key.equals("RequestAttention", ignoreCase = true) || key.equals("StealFocus", ignoreCase = true) -> {
                 val enabled = value.isEmpty() ||

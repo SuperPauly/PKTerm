@@ -158,9 +158,15 @@ fun KittyHardwareCanvas(
         val canvasWidth = size.width
         val canvasHeight = size.height
 
-        // Auto-calculate available columns and rows
+        // Auto-calculate available columns and rows and sync live cell/pixel metrics
         val availableCols = (canvasWidth / cellWidth).toInt().coerceAtLeast(20)
         val availableRows = (canvasHeight / cellHeight).toInt().coerceAtLeast(10)
+        buffer.updateCellMetrics(
+            cellWidthPx = cellWidth,
+            cellHeightPx = cellHeight,
+            pixelWidth = canvasWidth.toInt(),
+            pixelHeight = canvasHeight.toInt()
+        )
 
         if (buffer.cols != availableCols || buffer.rows != availableRows) {
             if (buffer.resize(availableCols, availableRows)) {

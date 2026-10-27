@@ -51,7 +51,7 @@ class Phase1PtyStdinTermTest {
 
         // Wait briefly for Dispatchers.Default collector to drain all 1,500 chunks
         var attempts = 0
-        while (receivedFromStdinFlow.sumOf { it.size } < expectedBuilder.size() && attempts < 100) {
+        while (synchronized(receivedFromStdinFlow) { receivedFromStdinFlow.sumOf { it.size } } < expectedBuilder.size() && attempts < 100) {
             delay(10)
             attempts++
         }

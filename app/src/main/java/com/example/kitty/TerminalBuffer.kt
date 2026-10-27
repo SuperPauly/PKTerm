@@ -221,6 +221,72 @@ class TerminalBuffer(
     var bracketedPasteMode: Boolean = false
     var mouseTrackingMode: Int = 0
     var sgrMouseMode: Boolean = false
+    var originMode: Boolean = false
+    var autoWrapMode: Boolean = true
+    var insertMode: Boolean = false
+    var lineFeedNewLineMode: Boolean = false
+    var focusReportingMode: Boolean = false
+    var alternateScrollMode: Boolean = false
+    var synchronizedOutputMode: Boolean = false
+    var modifyOtherKeysMode: Int = 0
+
+    // Dynamically tracked cell & viewport pixel dimensions for XTWINOPS (CSI 14/16/18 t) and OSC 1337 ReportCellSize
+    @Volatile
+    var cellWidthPx: Float = 10.0f
+        private set
+
+    @Volatile
+    var cellHeightPx: Float = 20.0f
+        private set
+
+    @Volatile
+    var pixelWidth: Int = 0
+        private set
+
+    @Volatile
+    var pixelHeight: Int = 0
+        private set
+
+    val effectivePixelWidth: Int
+        get() = if (pixelWidth > 0) pixelWidth else (cols * cellWidthPx).toInt().coerceAtLeast(1)
+
+    val effectivePixelHeight: Int
+        get() = if (pixelHeight > 0) pixelHeight else (rows * cellHeightPx).toInt().coerceAtLeast(1)
+
+    fun updateCellMetrics(
+        cellWidthPx: Float,
+        cellHeightPx: Float,
+        pixelWidth: Int = this.pixelWidth,
+        pixelHeight: Int = this.pixelHeight
+    ) {
+        if (cellWidthPx > 0f) this.cellWidthPx = cellWidthPx
+        if (cellHeightPx > 0f) this.cellHeightPx = cellHeightPx
+        if (pixelWidth > 0) this.pixelWidth = pixelWidth
+        if (pixelHeight > 0) this.pixelHeight = pixelHeight
+    }
+
+    /**
+     * Soft Terminal Reset (`DECSTR` - `CSI ! p`).
+     * Resets terminal modes, scroll margins, and cursor state without clearing the screen grid
+     * or dropping active OSC 7501 tasks.
+     */
+    @Synchronized
+    fun softReset() {
+        isCursorVisible = true
+        cursorStyle = CursorStyle.BLOCK
+        originMode = false
+        autoWrapMode = true
+        insertMode = false
+        applicationCursorKeysMode = false
+        modifyOtherKeysMode = 0
+        scrollTop = 0
+        scrollBottom = (rows - 1).coerceAtLeast(0)
+        cursorCol = 0
+        cursorRow = 0
+        savedCursorCol = 0
+        savedCursorRow = 0
+        markAllDirty()
+    }
 
     // Rich OSC protocol state (OSC 7501, 3008, 21337, 1337, 133, 99, 88, 52, 9;4)
     val oscState = TerminalOscState()
