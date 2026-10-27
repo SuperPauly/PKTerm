@@ -33,6 +33,105 @@ Findings come from a code read; nothing was run on a device. Verify each fix wit
    - Save and restore SGR and charset with the cursor.
 10. **Stdin backpressure.** `DROP_OLDEST` with 512 slots can drop keystrokes. Use a suspending or unbounded queue for stdin. (`SshClientManager`, `TerminalStdinFlow`)
 
+### OSC 8 and OSC 9 family: current state and correct behavior
+
+Current state (`AnsiParser.executeOsc` and `handleOsc9`):
+- **OSC 8:** only fires a notification when a link opens with an http(s) URI. The link is never stored on cells, never closed, and is not rendered or tappable.
+- **OSC 9:** only `9;4;...` is recognized. Every other form is posted as a desktop notification with the raw text. A prompt that emits `ESC]9;9;"/home/me"ESC\` (common for Windows Terminal and ConEmu cwd tracking) raises a notification on every prompt, and `9;11;"comment"` notifies too. `9;4` with no `;` also falls through to a notification.
+
+Dispatch rules for OSC 9:
+1. If the payload is `<N>` or `<N>;<args>` with N an integer from 1 to 12, treat it as a ConEmu command. Anything else is an iTerm2-style notification (`OSC 9 ; message`).
+2. Arguments may be double-quoted. Split on `;` outside quotes, strip the quotes, strip control characters and cap the length.
+3. Remote output is untrusted. Give each command an allow / ask / ignore setting in Settings, following the existing OSC 52 and OSC 88 toggles.
+
+| Sequence | Correct behavior | Default |
+|---|---|---|
+| `OSC 8 ; params ; URI ST` Hyperlink | Starts a link on the cells written after it. `OSC 8 ; ; ST` ends it. An `id=` param groups segments into one link. Store a per-cell link id plus an interned URI table. Keep links when rows scroll into scrollback, and reset on RIS and per screen (primary or alt). Underline link cells. Tap (48dp target) opens a confirm dialog showing the real URL, because display text can differ from the target. Allow http, https and mailto. Block file, intent, content and javascript. Cap URI length. Do not notify. | allow |
+| `OSC 9 ; message` Desktop notification | Android notification, only when the app is unfocused (in-app banner when focused). Sanitize, truncate, rate-limit and dedupe so hostile output cannot spam. Respect the Pop-up, Vibrate and Sound settings. Tap focuses the originating tab. | allow |
+| `9;1;ms` Sleep | Parse and clamp (ConEmu documents a maximum; verify). Never `Thread.sleep` in the parser: `processBytes` is `@Synchronized` and holds the buffer lock, so it would freeze rendering. If honored, pause the reader coroutine instead, with a visible indicator. | ignore |
+| `9;2;"text"` Message box | In-app dialog (not a system dialog). Truncated text, one at a time, queued and limited. Falls back to a notification when backgrounded. | ask |
+| `9;3;"text"` Tab title | Sets the tab title. Sanitized and length-capped. Empty restores the default. Share the rules with OSC 0/2. | allow |
+| `9;4;state;pct` Progress | Already handled. Fix: accept `9;4` with no args, states 0-4 (remove, normal, error, indeterminate, paused), clamp 0-100, ignore pct for 0 and 3, never fall through to a notification, and clear on disconnect. | allow |
+| `9;5` Wait for a key | Do not block the parser. Show a visible "Press Enter, Space or Esc to continue" banner and hold the output queue until the key, a timeout or a tap-dismiss. | ask |
+| `9;6;"macro"` Run a macro | ConEmu GuiMacro has no Android equivalent. Optionally map to the app's saved macros by name, only for macros the user marked "allow remote trigger", with a confirmation. Never executes arbitrary text. | ignore |
+| `9;7;"cmd"` Run a process | Never run locally. Never auto-forward to a remote exec channel: a `cat` of a hostile file would become command execution. Ignore and record "blocked" in the Status inspector. | always blocked |
+| `9;8;"var"` Environment variable | ConEmu echoes a variable into the console. Ignore, and never read the app's environment. | ignore |
+| `9;9;"path"` Working directory | Strip quotes, accept POSIX and Windows paths, and apply the same state update as OSC 7 (`setCurrentDir1337`, `onCwdChanged`). Display-only until validated. | allow |
+| `9;10;mode` xterm emulation | The app is always xterm-compatible. Accept the documented modes as a no-op and ignore unknown values. | allow (no-op) |
+| `9;11;"text"` Comment | Ignore silently: no notification and no transcript noise. | allow |
+| `9;12` Prompt start | Same as `OSC 133;A` (`onOsc133PromptStart(absRow)`). Dedupe when both arrive on the same row. | allow |
+
+Tests, in `OscProtocolsTest`:
+- One test per row, plus negatives: `9;9;"/x"` and `9;11;"x"` must not notify; `9;6`, `9;7` and `9;8` change no state and spawn nothing; a quoted `;` stays inside its argument; overlong arguments are capped.
+- OSC 8: open and close, `id=` grouping, a link surviving scroll into scrollback, and blocked schemes.
+- `9;1` must not block `processBytes`.
+
+Argument formats follow ConEmu's AnsiEscapeCodes page. I could not fetch it in this session, so verify the value ranges (the `9;1` maximum, the `9;10` modes, the keys `9;5` accepts) when implementing.
+
+### OSC 7501 Program Status: current state vs the spec
+
+Source note: `control-codes.page` and `superlogical.com` are not reachable from the sandbox I worked in. The rules below come from Ghostty's reference parser (`src/terminal/osc/parsers/program_status.zig`, which cites the spec) and psmux's `docs/program-status.md` (spec revision 0.4), plus Mitchell Hashimoto's announcement. Re-check against the live spec before implementing.
+
+`handleOsc7501` and `update7501Task` already cover the happy path: states, per-tab records, header display and a blocked notification. The gaps:
+
+| Spec rule | PKTerm today | Fix |
+|---|---|---|
+| **Support query.** Body `?` gets a reply `OSC 7501 ; ?:states=idle,working,done,blocked,error:kinds=permission,question,auth ST`, ended with the same terminator as the query and sent before the DA1 reply. | Not implemented. `?` is parsed as a state named `?` and dropped. Programs that probe first (OpenTUI sends `7501;?` at startup) conclude the terminal is unsupported and never report. | Reply from `executeOsc` through `onResponseNeeded` (the DA1 path, so ordering holds). Pass the terminator (BEL or ST) into `executeOsc`. |
+| **Pairs.** `key=value` joined by `:` only. A malformed or unknown pair is skipped, the last duplicate wins, and a missing or unknown `state` discards the report. | Also splits on `;` and takes a bare token as the state. | Split on `:` only. |
+| **Limits.** Any violation discards the whole report: body 4096 minus framing, key 16, `app` 32, `id` 128 (segment 32, depth 8), `title` 256 base64 or 192 decoded, `msg` 2732 base64 or 2048 decoded. | None enforced. `handleOsc` silently truncates at 8192 chars and still executes the truncated payload. | Validate before mutating state. Discard oversize 7501 instead of truncating. |
+| **`msg` and `title`.** Base64 with optional padding, decoding to valid UTF-8 with no control characters. Invalid means the whole report is discarded. | `decodeBase64OrPlain` treats unpadded base64 as plain text (`UGxhbg` is shown as "UGxhbg"), accepts non-base64 as plain text, and lets ESC, tab, CR and LF through. | Strict decoder. Rejecting control characters also removes an escape-sequence injection route into notification text. |
+| **`app`.** A plain name from `[A-Za-z0-9_.+-]`, not base64. A record without `app` inherits it from its nearest ancestor. | Run through the base64 decoder, so a name that happens to be valid base64 can be mangled. No charset check, no inheritance. | Plain name, validated, with inheritance. |
+| **`id`.** Names joined by single `/` (`deploy/us-east` is a child of `deploy`). The root record has no id. An invalid id discards the report, because falling back to the root would make `state=clear` wipe everything. `clear` removes the addressed record and all descendants, or every record with no id. | Any string accepted. A blank id is stored under the key `"default"`, which collides with `id=default`. `clear` removes only the exact id. | Validate ids, use `""` as the root key, remove descendants on clear. |
+| **`kind` and `progress`.** `kind` is read only with `blocked` and only as `permission`, `question` or `auth` (otherwise null). `progress` is read only with `working` or `blocked`, as a whole number 0-100. Out of range means indeterminate (null), not clamped. | `kind` accepted with any state and any value. `progress` goes through `toIntOrNull` (accepts `-5` and `+5`) and is clamped. | Follow the spec reads. Null progress renders as an indeterminate bar. |
+| **Replace semantics.** Each report replaces its record completely. | Done: a fresh `Osc7501TaskStatus` per report. | None. |
+| **Lifetime.** RIS clears all records. Soft reset and alt-screen switches keep them. `OSC 133;A` drops idle, working and blocked records. Process exit drops working and blocked records. `done` and `error` survive and stay unseen until the user looks at the tab. An identical re-report does not mark a seen result unseen. Cap the records per tab (psmux: 64, evict least recently updated). | `clearAll7501Tasks()` has no callers, so nothing is ever cleared: not on RIS, disconnect, a new prompt or viewing the tab. No cap, no seen flag. A killed agent leaves `working` in the header and the command menu forever. | Wire the lifecycle events above. Add a `seen` flag set when the tab becomes active. Add the record cap. |
+| **Presentation** is up to the terminal. | Header and command menu show the primary task, ordered blocked, error, working, done, idle. | Reference order (psmux): blocked, unseen error, unseen done, working, then idle and seen results. `done` means an unseen result, so it should outrank `working`. |
+| **Notifications** are not part of the protocol. | A notification on every blocked, error or done report, including identical repeats and while the tab is focused. | Notify on transitions into blocked, error or done only. Skip when the tab is focused and the app is foregrounded. Rate-limit. Use a high-importance channel for `blocked` with Approve, Deny and Reply actions (Tier 2). |
+| **Multiplexers.** Programs must not wrap 7501 in tmux or Screen passthrough, because the outer terminal cannot tell panes apart or see the program exit. | Not applicable to the emulator. | Document that agents running inside a remote tmux that does not implement 7501 are invisible to the app. |
+
+Tests, in `OscProtocolsTest`:
+- `ESC]7501;?ESC\` then `ESC[c` yields the 7501 reply before the DA1 reply, and BEL-terminated queries get a BEL-terminated reply.
+- Unpadded base64 decodes. ESC, LF or invalid base64 in `msg` discards the report. An oversize body is discarded, not truncated.
+- An invalid id discards the report and leaves existing records untouched (including a `clear` with a bad id). `clear` with an id removes descendants. `app` inherits from the nearest ancestor.
+- `kind` without `blocked` reads as null. `progress=101` reads as null. `progress` on `done` reads as null.
+- Lifecycle: RIS clears all, `133;A` drops working and keeps done, disconnect drops working and blocked.
+- An identical blocked report notifies once.
+
+Also, a tab-strip badge and a cross-tab "agent inbox" (every tab's records, blocked first) are the natural use of `tasks7501` for the Agent Design Environment (Tier 4).
+
+### DEC mode 2034 Semantic Block Query (SBQUERY)
+
+Source: Contour's `docs/vt-extensions/semantic-block-query.md` at commit `24072f8`, read directly. It lets a program in the shell ask the terminal for structured command history as JSON. It builds on OSC 133, so it only works when the remote shell emits `A`, `B`, `C` and `D`.
+
+- **Who the consumer is:** for PKTerm the client is a remote program (for example an agent running over SSH) that reads the reply from its own stdin. PKTerm's own UI should read the block store directly, as Contour's accessibility code does, and not go through the protocol.
+- **Protocol:**
+  - `CSI ? 2034 h` enables the mode and replies `ESC P > 2034 ; 1 b T1;T2;T3;T4 ESC \`. The token is four decimal parts, each 0 to 65534, from a `SecureRandom`.
+  - `CSI ? 2034 l` and RIS disable it and invalidate the token.
+  - `CSI ? 2034 $ p` (DECRQM) answers `CSI ? 2034 ; Ps $ y` with 1 set or 2 reset.
+  - `CSI > Ps ; Pn ; T1 ; T2 ; T3 ; T4 b` queries. `Ps` 0 or omitted means 1 (last completed block), 2 is the last `Pn` completed blocks (default 1), 3 is the in-progress command. Any other `Ps` is answered `DCS > 0 b ST`.
+  - Reply `ESC P > 1 b {json} ESC \` on success, `> 0 b` for mode off, no data or unknown `Ps`, `> 2 b` for a missing token, `> 3 b` for a wrong token (a part of 65535 or more also fails).
+  - JSON: `{"version":1,"blocks":[{"command","prompt","output","exitCode","finished","outputLineCount"}]}`. `exitCode` is -1 when unknown, `command` is cut at 4096 bytes on a character boundary and ends in `…`, and controls such as ESC are escaped (`\u001b`) so a raw ST never appears in the payload.
+  - Visibility: only blocks whose command had not started when the mode was enabled (the current prompt and later) are reported. Disabling hides everything started so far, even if the mode is enabled again. A block superseded by a newer prompt without `D` (a nested shell) is not reported.
+
+What is missing today (nothing from this spec exists):
+- DECRQM and any `$` intermediate byte (already a Tier 1 item: `CSI ? 2034 $ p` leaks a literal `p`). `executeCsi` has no `b` handler, and mode 2034 is not in the DECSET table.
+- **CSI numbers overflow.** `parseCsiParams` does `currentVal * 10 + digit` with no clamp. The spec requires anything above 65535 to read as 65535, and the token check depends on it. Clamp at 65535.
+- **No block store.** `ScrollbackMark` keeps only `absRow`, `label`, `exitCode` and a timestamp, capped at 100. `handleOsc133` ignores `B` and `C` rows, ignores the parameters on `C` (`cmdline_url=`, `cmdline=`), and never records where output ends. `D` without an exit code is stored as `0` (the wire needs -1), and `onOsc133CommandFinished` writes the exit code onto whatever mark is last. OSC 3008 `end=` does not finish a block. Rows drift once the ring is full (see the Tier 2 prerequisites).
+
+Design:
+1. Add a `CommandBlock` store next to the marks: `id`, prompt start row (`A`), command start (`B`), output start (`C`), output end (`D`), `cmdline`, `exitCode?`, `finished`, timestamps. Use monotonic rows (the same prerequisite as the Copy output sheet). Cap at a few hundred and drop the oldest. `D` or 3008 `end=` finishes the block.
+2. Reuse the pure `extractText(buffer, rowRange)` planned for the Copy output sheet. `prompt` is the lines from `A` to the `C` row. `output` is the lines from `C` to `D`, or to the cursor row while running. `command` is the `C` cmdline, else the text typed between `B` and `C`. Rows already out of scrollback give empty strings.
+3. Keep the protocol state per tab: mode flag, token, and a "visible from block id" watermark moved on enable, disable and RIS. Compare tokens in constant time.
+4. Write the JSON escaper by hand (a few lines). That keeps the emulator unit-testable without Robolectric or `org.json` stubs.
+
+Security, which matters more here than on a desktop terminal:
+- Block output can include secrets that earlier commands printed. Gate the mode behind a Settings toggle like the OSC 52 and OSC 88 ones (suggest default off, or ask once per host) and show an indicator while it is enabled.
+- Unauthenticated or disabled queries get only the fixed `DCS > N b ST` error, never data.
+- Replies go through `onResponseNeeded` to `sendBytes`, which uses `tryEmit` on the `DROP_OLDEST` flow. A reply can be dropped under load, and the DECSET token reply is lost silently. Fix Tier 1 item 10 first, or send replies on a path that suspends.
+- tmux and Screen may swallow the DCS token reply (the spec says so), so the mode is unusable inside a multiplexer that does not forward it.
+
+Tests: DECRQM before and after enable. Token lifecycle (enable, query ok, disable, query `> 0`, re-enable gives a new token and the old one gives `> 3`). Missing token gives `> 2`, a part of 65535 or more gives `> 3`, and a 20-digit parameter does not overflow. `Ps` 0, 1, 2 with `Pn`, 3, and an unknown `Ps`. A block started before enable is never reported. A nested-shell block without `D` is not reported. `exitCode` is -1 when `D` has no code. A cmdline over 4096 bytes is cut with `…`. ESC in output is escaped in the JSON. The reply for a 100-line output is not dropped.
+
 ## Tier 2: Input and interaction (touch first, then keyboard and mouse)
 
 Touch is the primary input on Android. Hardware keyboard and mouse are secondary and should map onto the same actions.
@@ -92,7 +191,7 @@ Touch is the primary input on Android. Hardware keyboard and mouse are secondary
 - Take a snapshot on open. Do not refresh live, because that destroys the selection (the current transcript sheet reloads every second). Show a "N new lines - Refresh" chip instead.
 - Scope chips: **Last command output** (OSC 133 C to D marks), Visible screen, Last N lines, Everything. Default to the last command when marks exist.
 - Selection: tap a start line and an end line (large touch targets), with Copy selected, Copy all and Copy last N. For character precision use an `AndroidView` `TextView` with `setTextIsSelectable(true)`. Compose `SelectionContainer` does not select across lazy items and is slow on 10k lines.
-- Options: wrap toggle, line numbers, strip prompt, redact obvious secrets before copy. Reuse Share, Save and Export from `SessionTranscriptSheet`.
+- Options: wrap toggle, line numbers, strip prompt, redact obvious secrets before copy. For OSC 8 links, offer copying the link text or the URL. Reuse Share, Save and Export from `SessionTranscriptSheet`.
 
 **stdin and stderr limits.**
 - stdin: the remote PTY echoes typed commands, so they are already in the text. Do not record raw keystrokes: that would capture passwords, sudo prompts and tokens typed with echo off. Offer a "Commands only" filter from OSC 133 B to C instead.
@@ -124,7 +223,7 @@ Touch is the primary input on Android. Hardware keyboard and mouse are secondary
 
 ## Tier 4: Agent Design Environment features
 
-- **Agent status:** build on OSC 7501/133/99/9.
+- **Agent status:** build on OSC 7501/133/99/9 (see the OSC 7501 and DEC mode 2034 sections above).
   - Per-session dashboard.
   - Notification actions (Approve, Deny, Reply via `RemoteInput`) that inject keystrokes.
 - **Networking:**
