@@ -241,12 +241,12 @@ class AnsiParser(
                 state = State.NORMAL
             }
             'D' -> {
-                buffer.newLine()
+                buffer.index()
                 state = State.NORMAL
             }
             'E' -> {
                 buffer.cursorCol = 0
-                buffer.newLine()
+                buffer.index()
                 state = State.NORMAL
             }
             'M' -> {
@@ -525,30 +525,22 @@ class AnsiParser(
             'L' -> {
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
-                val count = getParamOrDefault(0, 1)
-                repeat(count) {
-                    buffer.scrollDownRegion(buffer.cursorRow, buffer.rows - 1)
-                }
+                buffer.insertLines(getParamOrDefault(0, 1))
             }
             'M' -> {
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
-                val count = getParamOrDefault(0, 1)
-                repeat(count) {
-                    buffer.scrollUpRegion(buffer.cursorRow, buffer.rows - 1)
-                }
+                buffer.deleteLines(getParamOrDefault(0, 1))
             }
             'S' -> {
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
-                val count = getParamOrDefault(0, 1)
-                repeat(count) { buffer.scrollUp() }
+                buffer.scrollUp(getParamOrDefault(0, 1))
             }
             'T' -> {
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
-                val count = getParamOrDefault(0, 1)
-                repeat(count) { buffer.scrollDownRegion(0, buffer.rows - 1) }
+                buffer.scrollDown(getParamOrDefault(0, 1))
             }
             'r' -> {
                 if (privatePrefix == '\u0000') {

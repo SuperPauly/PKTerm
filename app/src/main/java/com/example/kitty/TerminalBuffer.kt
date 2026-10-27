@@ -487,7 +487,7 @@ class TerminalBuffer(
                 cursorCol = 0
                 return
             }
-            '\n' -> {
+            '\n', '\u000b', '\u000c' -> {
                 newLine()
                 return
             }
@@ -509,7 +509,7 @@ class TerminalBuffer(
 
         if (cursorCol >= cols) {
             cursorCol = 0
-            newLine()
+            index()
         }
 
         val screen = activeScreen()
@@ -531,12 +531,32 @@ class TerminalBuffer(
         }
     }
 
+    /**
+     * Line Feed (`LF` / `VT` / `FF`). Preserves [cursorCol] unless [lineFeedNewLineMode] (`LNM`,
+     * ANSI mode 20) is explicitly enabled.
+     */
     @Synchronized
     fun newLine() {
-        cursorCol = 0
-        val effectiveBottom = scrollBottom.coerceIn(0, rows - 1)
+        if (lineFeedNewLineMode) {
+            cursorCol = 0
+        }
+        index()
+    }
+
+    /**
+     * Index (`ESC D` / `IND`): moves the cursor down one line in the same column, scrolling
+     * `[scrollTop, scrollBottom]` up if at [scrollBottom]. Never modifies [cursorCol].
+     */
+    @Synchronized
+    fun index() {
+        val effectiveTop = scrollTop.coerceIn(0, rows - 1)
+        val effectiveBottom = scrollBottom.coerceIn(effectiveTop, rows - 1)
         if (cursorRow == effectiveBottom) {
-            scrollUpRegion(scrollTop.coerceIn(0, effectiveBottom), effectiveBottom)
+            scrollUpRegion(
+                top = effectiveTop,
+                bottom = effectiveBottom,
+                pushToScrollback = (effectiveTop == 0 && effectiveBottom == rows - 1)
+            )
         } else if (cursorRow < rows - 1) {
             cursorRow++
             val currentDirty = dirtyRows
@@ -550,8 +570,9 @@ class TerminalBuffer(
     @Synchronized
     fun reverseIndex() {
         val effectiveTop = scrollTop.coerceIn(0, rows - 1)
+        val effectiveBottom = scrollBottom.coerceIn(effectiveTop, rows - 1)
         if (cursorRow == effectiveTop) {
-            scrollDownRegion(effectiveTop, scrollBottom.coerceIn(effectiveTop, rows - 1))
+            scrollDownRegion(effectiveTop, effectiveBottom)
         } else if (cursorRow > 0) {
             cursorRow--
             markDirty(cursorRow)
@@ -559,8 +580,54 @@ class TerminalBuffer(
     }
 
     @Synchronized
-    fun scrollUp() {
-        scrollUpRegion(0, rows - 1)
+    fun scrollUp(count: Int = 1) {
+        val effectiveTop = scrollTop.coerceIn(0, rows - 1)
+        val effectiveBottom = scrollBottom.coerceIn(effectiveTop, rows - 1)
+        val n = count.coerceIn(1, (effectiveBottom - effectiveTop + 1).coerceAtLeast(1))
+        val push = (effectiveTop == 0 && effectiveBottom == rows - 1)
+        repeat(n) {
+            scrollUpRegion(effectiveTop, effectiveBottom, pushToScrollback = push)
+        }
+    }
+
+    @Synchronized
+    fun scrollDown(count: Int = 1) {
+        val effectiveTop = scrollTop.coerceIn(0, rows - 1)
+        val effectiveBottom = scrollBottom.coerceIn(effectiveTop, rows - 1)
+        val n = count.coerceIn(1, (effectiveBottom - effectiveTop + 1).coerceAtLeast(1))
+        repeat(n) {
+            scrollDownRegion(effectiveTop, effectiveBottom)
+        }
+    }
+
+    /**
+     * Insert [count] blank lines at [cursorRow] (`CSI Ps L` / `IL`), shifting lines in
+     * `[cursorRow, scrollBottom]` down. Ignored if [cursorRow] is outside `[scrollTop, scrollBottom]`.
+     */
+    @Synchronized
+    fun insertLines(count: Int = 1) {
+        val effectiveTop = scrollTop.coerceIn(0, rows - 1)
+        val effectiveBottom = scrollBottom.coerceIn(effectiveTop, rows - 1)
+        if (cursorRow !in effectiveTop..effectiveBottom) return
+        val n = count.coerceIn(1, effectiveBottom - cursorRow + 1)
+        repeat(n) {
+            scrollDownRegion(cursorRow, effectiveBottom)
+        }
+    }
+
+    /**
+     * Delete [count] lines at [cursorRow] (`CSI Ps M` / `DL`), shifting lines in
+     * `[cursorRow, scrollBottom]` up. Ignored if [cursorRow] is outside `[scrollTop, scrollBottom]`.
+     */
+    @Synchronized
+    fun deleteLines(count: Int = 1) {
+        val effectiveTop = scrollTop.coerceIn(0, rows - 1)
+        val effectiveBottom = scrollBottom.coerceIn(effectiveTop, rows - 1)
+        if (cursorRow !in effectiveTop..effectiveBottom) return
+        val n = count.coerceIn(1, effectiveBottom - cursorRow + 1)
+        repeat(n) {
+            scrollUpRegion(cursorRow, effectiveBottom, pushToScrollback = false)
+        }
     }
 
     /**
@@ -568,9 +635,18 @@ class TerminalBuffer(
      * of pre-allocated primitive [CharArray]/[IntArray] rows.
      */
     @Synchronized
-    fun scrollUpRegion(top: Int, bottom: Int) {
+    fun scrollUpRegion(
+        top: Int,
+        bottom: Int,
+        pushToScrollback: Boolean = (top == 0 && bottom == rows - 1)
+    ) {
         val screen = activeScreen()
-        if (top < 0 || bottom >= rows || top >= bottom) return
+        if (top < 0 || bottom >= rows || top > bottom) return
+        if (top == bottom) {
+            screen[top].clear()
+            markDirty(top)
+            return
+        }
 
         val evictedRow = screen[top]
 
@@ -579,7 +655,7 @@ class TerminalBuffer(
             screen[r] = screen[r + 1]
         }
 
-        if (!isAlternateBuffer && top == 0 && maxScrollback > 0) {
+        if (pushToScrollback && !isAlternateBuffer && top == 0 && maxScrollback > 0) {
             if (scrollbackSize < ringCapacity) {
                 val tailIdx = (scrollbackHead + scrollbackSize) % ringCapacity
                 val recycled = scrollbackRing[tailIdx]
@@ -622,7 +698,12 @@ class TerminalBuffer(
     @Synchronized
     fun scrollDownRegion(top: Int, bottom: Int) {
         val screen = activeScreen()
-        if (top < 0 || bottom >= rows || top >= bottom) return
+        if (top < 0 || bottom >= rows || top > bottom) return
+        if (top == bottom) {
+            screen[top].clear()
+            markDirty(top)
+            return
+        }
 
         val evictedBottom = screen[bottom]
         for (r in bottom downTo top + 1) {

@@ -72,17 +72,17 @@ Prevents private sequences like `CSI > 4;2 m` (`modifyOtherKeys`) from corruptin
 
 ---
 
-## Phase 3: Cursor Movement (`LF`/`IND` vs `CR`) & Scroll Region Boundaries (`IL`/`DL`/`SU`/`SD`) `[PENDING]`
+## Phase 3: Cursor Movement (`LF`/`IND` vs `CR`) & Scroll Region Boundaries (`IL`/`DL`/`SU`/`SD`) `[COMPLETED]`
 
 Fixes broken layout rendering in `vim` splits, `tmux`, and `htop`.
 
 ### Tasks
-- [ ] **`LF` and `ESC D` (`IND`) column preservation (`TerminalBuffer.kt` `newLine`):** Keep `cursorCol` unchanged on `LF` (`\n`), `VT`, `FF`, and `ESC D` (`IND`) unless LNM (Line Feed/New Line Mode) is explicitly enabled; only `CR` (`\r`) and `NEL` (`ESC E`) reset `cursorCol = 0`.
-- [ ] **Scroll region enforcement (`TerminalBuffer.kt`):** Update `IL` (`CSI L`), `DL` (`CSI M`), `SU` (`CSI S`), and `SD` (`CSI T`) to respect `[scrollTop, scrollBottom]` (`DECSTBM`) rather than hardcoding `rows - 1`, and ignore `IL`/`DL` when the cursor is outside the active scroll region.
+- [x] **`LF` and `ESC D` (`IND`) column preservation (`TerminalBuffer.kt` `newLine`):** Keep `cursorCol` unchanged on `LF` (`\n`), `VT`, `FF`, and `ESC D` (`IND`) unless LNM (Line Feed/New Line Mode) is explicitly enabled; only `CR` (`\r`) and `NEL` (`ESC E`) reset `cursorCol = 0`.
+- [x] **Scroll region enforcement (`TerminalBuffer.kt`):** Update `IL` (`CSI L`), `DL` (`CSI M`), `SU` (`CSI S`), and `SD` (`CSI T`) to respect `[scrollTop, scrollBottom]` (`DECSTBM`) rather than hardcoding `rows - 1`, and ignore `IL`/`DL` when the cursor is outside the active scroll region.
 
 ### Verification & Tests
-- [ ] Unit test: Writing `"abc\ndef"` without `\r` places `'d'` at column 3 on row 1 (`cursorCol == 3`).
-- [ ] Unit test: Setting `DECSTBM` (`ESC[2;5r`) and executing `IL`, `DL`, `SU`, `SD` leaves row 0 and rows `>= 5` untouched.
+- [x] Unit test: Writing `"abc\ndef"` without `\r` places `'d'` at column 3 on row 1 (`cursorCol == 3`).
+- [x] Unit test: Setting `DECSTBM` (`ESC[2;5r`) and executing `IL`, `DL`, `SU`, `SD` leaves row 0 and rows `>= 5` untouched.
 
 ---
 
