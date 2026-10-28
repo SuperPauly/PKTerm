@@ -72,6 +72,59 @@ data class Osc21337Status(
 }
 
 /**
+ * Per-command security policy for untrusted remote OSC sequences.
+ */
+enum class OscCommandPolicy(val wireName: String) {
+    ALLOW("allow"),
+    ASK("ask"),
+    IGNORE("ignore"),
+    BLOCKED("blocked");
+
+    companion object {
+        fun fromWire(value: String?, default: OscCommandPolicy): OscCommandPolicy {
+            if (value.isNullOrBlank()) return default
+            return entries.firstOrNull { it.wireName.equals(value.trim(), ignoreCase = true) } ?: default
+        }
+    }
+}
+
+/**
+ * Configurable security policies for OSC 9 (iTerm2 notification + ConEmu `9;1`–`9;12`).
+ * Defaults follow the Phase 9 security specification table.
+ */
+data class Osc9PolicyConfig(
+    val desktopNotification: OscCommandPolicy = OscCommandPolicy.ALLOW,
+    val sleep9_1: OscCommandPolicy = OscCommandPolicy.IGNORE,
+    val messageBox9_2: OscCommandPolicy = OscCommandPolicy.ASK,
+    val tabTitle9_3: OscCommandPolicy = OscCommandPolicy.ALLOW,
+    val progress9_4: OscCommandPolicy = OscCommandPolicy.ALLOW,
+    val waitKey9_5: OscCommandPolicy = OscCommandPolicy.ASK,
+    val runMacro9_6: OscCommandPolicy = OscCommandPolicy.IGNORE,
+    val runProcess9_7: OscCommandPolicy = OscCommandPolicy.BLOCKED,
+    val envVar9_8: OscCommandPolicy = OscCommandPolicy.IGNORE,
+    val cwd9_9: OscCommandPolicy = OscCommandPolicy.ALLOW,
+    val xtermEmulation9_10: OscCommandPolicy = OscCommandPolicy.ALLOW,
+    val comment9_11: OscCommandPolicy = OscCommandPolicy.ALLOW,
+    val promptStart9_12: OscCommandPolicy = OscCommandPolicy.ALLOW
+) {
+    /** `9;7` ("Run a process") is permanently blocked regardless of caller input. */
+    val effectiveRunProcess9_7: OscCommandPolicy
+        get() = OscCommandPolicy.BLOCKED
+
+    /** `9;8` ("Environment variable") is permanently ignored regardless of caller input. */
+    val effectiveEnvVar9_8: OscCommandPolicy
+        get() = OscCommandPolicy.IGNORE
+}
+
+/**
+ * Parsed representation of an `OSC 9` payload.
+ */
+sealed interface ParsedOsc9 {
+    data class ConEmuCommand(val subcommand: Int, val args: List<String>) : ParsedOsc9
+    data class DesktopNotification(val message: String) : ParsedOsc9
+}
+
+/**
  * ConEmu / iTerm2 Progress Bar state (OSC 9;4;<state>;<progress>).
  */
 enum class Osc9ProgressMode(val code: Int) {
@@ -84,12 +137,62 @@ enum class Osc9ProgressMode(val code: Int) {
     companion object {
         fun fromCode(code: Int): Osc9ProgressMode =
             entries.firstOrNull { it.code == code } ?: HIDDEN
+
+        fun fromCodeOrNull(code: Int): Osc9ProgressMode? =
+            entries.firstOrNull { it.code == code }
     }
 }
 
 data class Osc9ProgressState(
     val mode: Osc9ProgressMode = Osc9ProgressMode.HIDDEN,
     val progress: Int = 0 // 0..100
+)
+
+/**
+ * ConEmu `OSC 9;1;ms` non-blocking reader pause request (clamped to `0..10000` ms).
+ */
+data class Osc9SleepState(
+    val durationMs: Int,
+    val requiresConfirmation: Boolean = false,
+    val requestedAtMs: Long = System.currentTimeMillis()
+)
+
+/**
+ * ConEmu `OSC 9;2;"text"` queued in-app modal message box request.
+ */
+data class Osc9MessageBoxRequest(
+    val id: Long = System.nanoTime(),
+    val text: String,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+/**
+ * ConEmu `OSC 9;5` non-blocking wait-for-key state.
+ */
+data class Osc9WaitKeyState(
+    val active: Boolean = false,
+    val message: String = "Press Enter, Space or Esc to continue",
+    val requestedAtMs: Long = System.currentTimeMillis()
+)
+
+/**
+ * ConEmu `OSC 9;6;"macro"` confirmation request for a user-saved macro marked `allowRemoteTrigger`.
+ */
+data class Osc9MacroRequest(
+    val id: Long = System.nanoTime(),
+    val macroName: String,
+    val macroId: String? = null,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+/**
+ * Audit record for blocked ConEmu commands (such as `OSC 9;7;"cmd"`).
+ */
+data class Osc9BlockedCommand(
+    val subcommand: Int = 7,
+    val command: String,
+    val status: String = "blocked",
+    val timestampMs: Long = System.currentTimeMillis()
 )
 
 /**
@@ -172,6 +275,13 @@ data class OscSessionSnapshot(
     val lastClosedContext3008: Osc3008ContextEntry? = null,
     val status21337: Osc21337Status = Osc21337Status(),
     val progress9: Osc9ProgressState = Osc9ProgressState(),
+    val sleep9: Osc9SleepState? = null,
+    val messageBoxQueue9: List<Osc9MessageBoxRequest> = emptyList(),
+    val tabTitle9: String? = null,
+    val waitKey9: Osc9WaitKeyState = Osc9WaitKeyState(),
+    val pendingMacro9_6: Osc9MacroRequest? = null,
+    val blockedCommands9_7: List<Osc9BlockedCommand> = emptyList(),
+    val xtermEmulationMode9_10: Int? = null,
     val resumeSpec88: Osc88ResumeSpec? = null,
     val prompt133: Osc133PromptState = Osc133PromptState(),
     val userVars1337: Map<String, String> = emptyMap(),
@@ -217,6 +327,14 @@ data class OscSessionSnapshot(
 class TerminalOscState {
     private val _snapshot = MutableStateFlow(OscSessionSnapshot())
     val snapshot: StateFlow<OscSessionSnapshot> = _snapshot.asStateFlow()
+
+    @Volatile
+    var osc9PolicyConfig: Osc9PolicyConfig = Osc9PolicyConfig()
+
+    // Rate-limiting & deduplication state for untrusted OSC 9 desktop notifications
+    private var lastOsc9NotificationMessage: String = ""
+    private var lastOsc9NotificationAtMs: Long = 0L
+    private val osc9RecentNotificationTimestamps = ArrayDeque<Long>()
 
     // In-flight Kitty OSC 99 chunks keyed by notification ID
     private val osc99Drafts = mutableMapOf<String, Osc99Draft>()
@@ -362,14 +480,164 @@ class TerminalOscState {
     }
 
     fun updateProgress9(mode: Osc9ProgressMode, progress: Int = 0) {
+        val effectiveProgress = when (mode) {
+            Osc9ProgressMode.HIDDEN, Osc9ProgressMode.INDETERMINATE -> 0
+            else -> progress.coerceIn(0, 100)
+        }
         _snapshot.update { current ->
             current.copy(
                 progress9 = Osc9ProgressState(
                     mode = mode,
-                    progress = progress.coerceIn(0, 100)
+                    progress = effectiveProgress
                 )
             )
         }
+    }
+
+    fun requestSleep9(durationMs: Int, requiresConfirmation: Boolean = false) {
+        val clamped = durationMs.coerceIn(0, MAX_OSC9_SLEEP_MS)
+        if (clamped <= 0) {
+            _snapshot.update { it.copy(sleep9 = null) }
+            return
+        }
+        _snapshot.update { current ->
+            current.copy(
+                sleep9 = Osc9SleepState(
+                    durationMs = clamped,
+                    requiresConfirmation = requiresConfirmation
+                )
+            )
+        }
+    }
+
+    fun clearSleep9() {
+        _snapshot.update { it.copy(sleep9 = null) }
+    }
+
+    fun enqueueMessageBox9(rawText: String): Osc9MessageBoxRequest? {
+        val cleaned = sanitizeOscText(rawText, MAX_OSC9_ARG_LENGTH).trim()
+        if (cleaned.isEmpty()) return null
+        val req = Osc9MessageBoxRequest(text = cleaned)
+        _snapshot.update { current ->
+            val updatedQueue = (current.messageBoxQueue9 + req).takeLast(MAX_MESSAGE_BOX_QUEUE)
+            current.copy(messageBoxQueue9 = updatedQueue)
+        }
+        return req
+    }
+
+    fun dismissNextMessageBox9() {
+        _snapshot.update { current ->
+            if (current.messageBoxQueue9.isEmpty()) {
+                current
+            } else {
+                current.copy(messageBoxQueue9 = current.messageBoxQueue9.drop(1))
+            }
+        }
+    }
+
+    fun clearMessageBoxes9() {
+        _snapshot.update { it.copy(messageBoxQueue9 = emptyList()) }
+    }
+
+    fun setTabTitle9(sanitizedTitle: String) {
+        _snapshot.update { current ->
+            current.copy(tabTitle9 = sanitizedTitle)
+        }
+    }
+
+    fun setWaitKey9(active: Boolean, message: String = "Press Enter, Space or Esc to continue") {
+        _snapshot.update { current ->
+            current.copy(
+                waitKey9 = Osc9WaitKeyState(
+                    active = active,
+                    message = message
+                )
+            )
+        }
+    }
+
+    fun clearWaitKey9() {
+        _snapshot.update { current ->
+            if (!current.waitKey9.active) current
+            else current.copy(waitKey9 = Osc9WaitKeyState(active = false))
+        }
+    }
+
+    fun requestMacro9_6(macroName: String, macroId: String? = null): Osc9MacroRequest? {
+        val cleaned = sanitizeOscText(macroName, MAX_OSC9_ARG_LENGTH).trim()
+        if (cleaned.isEmpty()) return null
+        val req = Osc9MacroRequest(macroName = cleaned, macroId = macroId)
+        _snapshot.update { current ->
+            current.copy(pendingMacro9_6 = req)
+        }
+        return req
+    }
+
+    fun consumeMacro9_6(): Osc9MacroRequest? {
+        val pending = _snapshot.value.pendingMacro9_6
+        _snapshot.update { it.copy(pendingMacro9_6 = null) }
+        return pending
+    }
+
+    fun recordBlockedCommand9_7(rawCommand: String): Osc9BlockedCommand {
+        val cleaned = sanitizeOscText(rawCommand, MAX_OSC9_ARG_LENGTH).trim()
+        val entry = Osc9BlockedCommand(
+            subcommand = 7,
+            command = cleaned,
+            status = "blocked"
+        )
+        _snapshot.update { current ->
+            val updated = (current.blockedCommands9_7 + entry).takeLast(MAX_BLOCKED_COMMANDS_HISTORY)
+            current.copy(blockedCommands9_7 = updated)
+        }
+        return entry
+    }
+
+    fun setXtermEmulationMode9_10(mode: Int) {
+        _snapshot.update { current ->
+            current.copy(xtermEmulationMode9_10 = mode)
+        }
+    }
+
+    /**
+     * Clears transient session-scoped OSC 9 state (progress bar `9;4`, reader pause `9;1`,
+     * wait-for-key `9;5`) when an SSH session disconnects.
+     */
+    fun onSessionDisconnected() {
+        _snapshot.update { current ->
+            current.copy(
+                progress9 = Osc9ProgressState(Osc9ProgressMode.HIDDEN, 0),
+                sleep9 = null,
+                waitKey9 = Osc9WaitKeyState(active = false)
+            )
+        }
+    }
+
+    /**
+     * Deduplicates and rate-limits untrusted `OSC 9 ; message` notifications so hostile output
+     * cannot spam the user.
+     */
+    @Synchronized
+    fun shouldDispatchOsc9Notification(
+        message: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (message.isBlank()) return false
+        if (message == lastOsc9NotificationMessage && (nowMs - lastOsc9NotificationAtMs) < OSC9_DEDUPE_WINDOW_MS) {
+            return false
+        }
+        while (osc9RecentNotificationTimestamps.isNotEmpty() &&
+            (nowMs - osc9RecentNotificationTimestamps.first()) >= OSC9_RATE_LIMIT_WINDOW_MS
+        ) {
+            osc9RecentNotificationTimestamps.removeFirst()
+        }
+        if (osc9RecentNotificationTimestamps.size >= OSC9_RATE_LIMIT_MAX_BURST) {
+            return false
+        }
+        lastOsc9NotificationMessage = message
+        lastOsc9NotificationAtMs = nowMs
+        osc9RecentNotificationTimestamps.addLast(nowMs)
+        return true
     }
 
     fun armResume88(spec: Osc88ResumeSpec) {
@@ -398,7 +666,12 @@ class TerminalOscState {
 
     fun onOsc133PromptStart(absRow: Int, label: String = "Prompt") {
         _snapshot.update { current ->
-            val nextMarks = (current.marks + ScrollbackMark(absRow = absRow, label = label)).takeLast(100)
+            val lastMark = current.marks.lastOrNull()
+            val nextMarks = if (lastMark != null && lastMark.absRow == absRow) {
+                current.marks
+            } else {
+                (current.marks + ScrollbackMark(absRow = absRow, label = label)).takeLast(100)
+            }
             current.copy(
                 prompt133 = current.prompt133.copy(phase = Osc133Phase.PROMPT_START),
                 marks = nextMarks
@@ -588,6 +861,146 @@ class TerminalOscState {
     }
 
     companion object {
+        const val MAX_OSC9_ARG_LENGTH = 512
+        const val MAX_TAB_TITLE_LENGTH = 160
+        const val MAX_OSC9_SLEEP_MS = 10000
+        const val MAX_MESSAGE_BOX_QUEUE = 8
+        const val MAX_BLOCKED_COMMANDS_HISTORY = 32
+        const val OSC9_DEDUPE_WINDOW_MS = 2000L
+        const val OSC9_RATE_LIMIT_WINDOW_MS = 5000L
+        const val OSC9_RATE_LIMIT_MAX_BURST = 5
+
+        /**
+         * Strips C0/C1 control characters (`< 0x20`, `0x7F`, `0x80..0x9F`) and truncates to [maxLength].
+         */
+        fun sanitizeOscText(raw: String, maxLength: Int = MAX_OSC9_ARG_LENGTH): String {
+            if (raw.isEmpty()) return ""
+            val sb = StringBuilder(minOf(raw.length, maxLength))
+            for (ch in raw) {
+                val code = ch.code
+                if (code < 0x20 || code == 0x7F || code in 0x80..0x9F) {
+                    continue
+                }
+                sb.append(ch)
+                if (sb.length >= maxLength) break
+            }
+            return sb.toString()
+        }
+
+        /**
+         * Shared sanitization and length-capping rule for `OSC 0`, `OSC 2`, and `OSC 9;3` tab titles.
+         * An empty result restores the tab's default title.
+         */
+        fun sanitizeTabTitle(raw: String, maxLength: Int = MAX_TAB_TITLE_LENGTH): String {
+            return sanitizeOscText(raw, maxLength).trim()
+        }
+
+        /**
+         * Validates that a `9;9;"path"` working directory looks like a POSIX (`/`, `~`, `.`) or
+         * Windows (`C:\`, `C:/`, `\\server\share`) path.
+         */
+        fun isValidOsc9Path(path: String): Boolean {
+            if (path.isBlank()) return false
+            if (path.startsWith("/") || path.startsWith("~") || path.startsWith("./") || path.startsWith("../") || path == "." || path == "..") {
+                return true
+            }
+            if (path.startsWith("\\\\")) {
+                return path.length >= 3
+            }
+            if (path.length >= 2 && path[0].isLetter() && path[1] == ':') {
+                return path.length == 2 || path[2] == '\\' || path[2] == '/'
+            }
+            return false
+        }
+
+        /**
+         * Quote-aware `OSC 9` dispatcher and argument tokenizer:
+         * 1. If the payload is `<N>` or `<N>;<args>` where `<N>` is an unquoted integer in `1..12`,
+         *    returns [ParsedOsc9.ConEmuCommand].
+         * 2. Anything else is treated as an iTerm2-style [ParsedOsc9.DesktopNotification].
+         * 3. Arguments may be double-quoted; `;` inside double quotes stays inside its argument,
+         *    surrounding quotes and control characters are stripped, and each argument is capped at [MAX_OSC9_ARG_LENGTH].
+         */
+        fun parseOsc9Payload(rawPayload: String): ParsedOsc9 {
+            val trimmedLead = rawPayload.trimStart()
+            var idx = 0
+            while (idx < trimmedLead.length && trimmedLead[idx].isDigit()) {
+                idx++
+            }
+            if (idx in 1..2) {
+                var afterDigits = idx
+                while (afterDigits < trimmedLead.length && (trimmedLead[afterDigits] == ' ' || trimmedLead[afterDigits] == '\t')) {
+                    afterDigits++
+                }
+                val isEndOrSemi = afterDigits == trimmedLead.length || trimmedLead[afterDigits] == ';'
+                if (isEndOrSemi) {
+                    val cmdNum = trimmedLead.substring(0, idx).toIntOrNull()
+                    if (cmdNum != null && cmdNum in 1..12) {
+                        val args = if (afterDigits < trimmedLead.length && trimmedLead[afterDigits] == ';') {
+                            parseQuotedSemicolonArgs(trimmedLead.substring(afterDigits + 1))
+                        } else {
+                            emptyList()
+                        }
+                        return ParsedOsc9.ConEmuCommand(subcommand = cmdNum, args = args)
+                    }
+                }
+            }
+            val unquoted = unquoteAndSanitizeArg(rawPayload)
+            return ParsedOsc9.DesktopNotification(message = unquoted.trim())
+        }
+
+        /**
+         * Splits [input] on `;` outside double quotes (`"`), unquotes each token, strips C0/C1
+         * control characters, and caps each argument at [MAX_OSC9_ARG_LENGTH].
+         */
+        fun parseQuotedSemicolonArgs(input: String): List<String> {
+            val result = ArrayList<String>(4)
+            val current = StringBuilder()
+            var inQuotes = false
+            var i = 0
+            while (i < input.length) {
+                val c = input[i]
+                when {
+                    c == '"' -> {
+                        if (inQuotes && i + 1 < input.length && input[i + 1] == '"') {
+                            // Escaped double-quote `""` inside quoted string
+                            current.append('"')
+                            i += 2
+                            continue
+                        }
+                        inQuotes = !inQuotes
+                        current.append(c)
+                    }
+                    c == '\\' && inQuotes && i + 1 < input.length && input[i + 1] == '"' -> {
+                        // Escaped `\"` inside quoted string
+                        current.append('"')
+                        i += 2
+                        continue
+                    }
+                    c == ';' && !inQuotes -> {
+                        result.add(unquoteAndSanitizeArg(current.toString()))
+                        current.setLength(0)
+                    }
+                    else -> {
+                        current.append(c)
+                    }
+                }
+                i++
+            }
+            result.add(unquoteAndSanitizeArg(current.toString()))
+            return result
+        }
+
+        private fun unquoteAndSanitizeArg(rawArg: String): String {
+            val trimmed = rawArg.trim()
+            val unquoted = if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+                trimmed.substring(1, trimmed.length - 1)
+            } else {
+                trimmed
+            }
+            return sanitizeOscText(unquoted, MAX_OSC9_ARG_LENGTH)
+        }
+
         fun decodeBase64OrPlain(input: String): String {
             val trimmed = input.trim()
             if (trimmed.isEmpty()) return ""

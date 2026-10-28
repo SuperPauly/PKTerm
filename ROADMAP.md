@@ -157,7 +157,7 @@ Fixes resize out of `DrawScope`, adds line reflow on column changes, and builds 
 
 ---
 
-## Phase 8: OSC 8 Hyperlinks (Per-Cell Storage, Scrollback Survival, Underline & Confirm Dialog) `[PENDING]`
+## Phase 8: OSC 8 Hyperlinks (Per-Cell Storage, Scrollback Survival, Underline & Confirm Dialog) `[COMPLETED]`
 
 Replaces the legacy OSC 8 notification behavior with real per-cell tappable hyperlinks and scheme validation.
 
@@ -167,21 +167,21 @@ Replaces the legacy OSC 8 notification behavior with real per-cell tappable hype
 | `OSC 8 ; params ; URI ST` Hyperlink | Starts a link on the cells written after it. `OSC 8 ; ; ST` ends it. An `id=` param groups segments into one link. Store a per-cell link id plus an interned URI table. Keep links when rows scroll into scrollback, and reset on RIS and per screen (primary or alt). Underline link cells. Tap (48dp target) opens a confirm dialog showing the real URL, because display text can differ from the target. Allow `http`, `https` and `mailto`. Block `file`, `intent`, `content` and `javascript`. Cap URI length. Do not notify. | allow |
 
 ### Tasks
-- [ ] **Interned link table & cell storage (`TerminalBuffer.kt`, `AnsiParser.kt`):**
+- [x] **Interned link table & cell storage (`TerminalBuffer.kt`, `AnsiParser.kt`):**
   - Parse `OSC 8 ; params ; URI ST` (supporting `id=` grouping) and `OSC 8 ; ; ST` (close link).
   - Validate scheme (`http`, `https`, `mailto` only; block `file`, `intent`, `content`, `javascript`; cap URI length at 2,048 chars).
   - Store `hyperlinkId: Int` on cells and retain referenced URIs when rows scroll into scrollback; clear on `RIS` and separate primary vs. alternate screen active link state.
   - Remove the desktop notification on OSC 8 open.
-- [ ] **Rendering & Tap Confirmation (`KittyHardwareCanvas.kt`, `TerminalScreen.kt`):**
+- [x] **Rendering & Tap Confirmation (`KittyHardwareCanvas.kt`, `TerminalScreen.kt`):**
   - Render dashed/dotted underline on cells with `hyperlinkId != 0`.
   - On tap, open a confirmation dialog displaying both the visible text and the full target URI before opening via `Intent.ACTION_VIEW`.
 
 ### Verification & Tests
-- [ ] Unit test (`OscProtocolsTest`): `OSC 8` open and close assigns link IDs to written cells and stops after `OSC 8 ; ; ST`, preserves `id=` grouping, survives scrolling into scrollback, blocks `javascript:` / `file:` / `intent:` schemes, and emits zero notifications.
+- [x] Unit test (`OscProtocolsTest`): `OSC 8` open and close assigns link IDs to written cells and stops after `OSC 8 ; ; ST`, preserves `id=` grouping, survives scrolling into scrollback, blocks `javascript:` / `file:` / `intent:` schemes, and emits zero notifications.
 
 ---
 
-## Phase 9: OSC 9 ConEmu (`9;1`–`9;12`) vs iTerm2 Notification Dispatch & Security Policies `[PENDING]`
+## Phase 9: OSC 9 ConEmu (`9;1`–`9;12`) vs iTerm2 Notification Dispatch & Security Policies `[COMPLETED]`
 
 Fixes false notifications on `OSC 9;9` (cwd) and `OSC 9;11` (comment) and implements full ConEmu `9;1..9;12` dispatch with user security settings.
 
@@ -208,11 +208,11 @@ Dispatch rules for OSC 9:
 | `9;12` Prompt start | Same as `OSC 133;A` (`onOsc133PromptStart(absRow)`). Dedupe when both arrive on the same row. | allow |
 
 ### Tasks
-- [ ] **Quote-aware OSC 9 parser (`AnsiParser.kt`, `TerminalOscState.kt`):** Implement quote-aware `;` splitting, control-character stripping, length capping, and `1..12` ConEmu subcommand routing vs. iTerm2 notification fallback.
-- [ ] **Subcommand handlers & Settings policies:** Implement `9;1` through `9;12` according to the table above, including `9;4` no-arg reset, `9;9` CWD tracking without notifications, `9;11` silent comment, `9;12` deduplicated prompt start, and `9;7` permanent block recording.
+- [x] **Quote-aware OSC 9 parser (`AnsiParser.kt`, `TerminalOscState.kt`):** Implement quote-aware `;` splitting, control-character stripping, length capping, and `1..12` ConEmu subcommand routing vs. iTerm2 notification fallback.
+- [x] **Subcommand handlers & Settings policies:** Implement `9;1` through `9;12` according to the table above, including `9;4` no-arg reset, `9;9` CWD tracking without notifications, `9;11` silent comment, `9;12` deduplicated prompt start, and `9;7` permanent block recording.
 
 ### Verification & Tests
-- [ ] Unit tests (`OscProtocolsTest`): One test per table row (`9;1` through `9;12` + `OSC 9 ; msg`), plus negatives: `9;9;"/x"`, `9;4` (no args), and `9;11;"x"` must never trigger notifications; `9;6`, `9;7`, and `9;8` spawn nothing; quoted `;` stays inside its argument; overlong arguments are capped; `9;1` never blocks `processBytes`.
+- [x] Unit tests (`OscProtocolsTest`): One test per table row (`9;1` through `9;12` + `OSC 9 ; msg`), plus negatives: `9;9;"/x"`, `9;4` (no args), and `9;11;"x"` must never trigger notifications; `9;6`, `9;7`, and `9;8` spawn nothing; quoted `;` stays inside its argument; overlong arguments are capped; `9;1` never blocks `processBytes`.
 
 ---
 

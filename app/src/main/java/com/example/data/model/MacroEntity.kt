@@ -49,6 +49,7 @@ data class MacroEntity(
     val stepsJson: String,
     val colorHex: String = "#38BDF8",
     val addedToKeybar: Boolean = true,
+    val allowRemoteTrigger: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 ) {
     fun parseSteps(): List<MacroStep> {

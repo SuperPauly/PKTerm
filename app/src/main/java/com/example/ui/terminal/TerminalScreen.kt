@@ -79,6 +79,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import android.content.Intent
+import android.net.Uri
 import com.example.data.db.AppDatabase
 import com.example.data.model.MacroStepType
 import com.example.data.model.MacroEntity
@@ -87,6 +89,8 @@ import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
 import com.example.kitty.OscSessionSnapshot
+import com.example.kitty.ResolvedHyperlink
+import com.example.kitty.TerminalBuffer
 import com.example.ui.components.CustomizeKeybarSheet
 import com.example.ui.components.KeyType
 import com.example.ui.components.KeybarDefaults
@@ -173,6 +177,16 @@ fun TerminalScreen(
     val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
     val latestInAppAlert by TerminalNotificationManager.latestInAppAlert.collectAsState()
 
+    // Synchronize OSC 9 policies & remote macro lookup across tabs
+    LaunchedEffect(tabs, notificationConfig.osc9PolicyConfig, allMacros) {
+        tabs.forEach { tab ->
+            tab.buffer.oscState.osc9PolicyConfig = notificationConfig.osc9PolicyConfig
+            tab.parser.onRemoteMacroLookup = { macroName ->
+                allMacros.find { it.allowRemoteTrigger && it.name.equals(macroName, ignoreCase = true) }?.id
+            }
+        }
+    }
+
     val activeTypeface = remember(typographyConfig.fontId) {
         TerminalFontManager.getTypeface(context, typographyConfig.fontId)
     }
@@ -185,6 +199,7 @@ fun TerminalScreen(
     var showTranscriptSheet by remember { mutableStateOf(false) }
     var showCommandMenuOverlay by remember { mutableStateOf(false) }
     var commandMenuInitialTab by remember { mutableIntStateOf(0) }
+    var pendingHyperlinkConfirmation by remember { mutableStateOf<ResolvedHyperlink?>(null) }
 
     val fallbackOscFlow = remember { MutableStateFlow(OscSessionSnapshot()) }
     val oscSnapshot by (activeTab?.buffer?.oscState?.snapshot ?: fallbackOscFlow).collectAsState()
@@ -612,7 +627,151 @@ fun TerminalScreen(
             }
         }
 
-        // In-App OSC Notification Popup Banner (OSC 9, 99, 777, 52, 8, 7501, 133)
+        // ConEmu OSC 9;1 Sleep Indicator Banner (when honored by policy)
+        val sleep9 = oscSnapshot.sleep9
+        if (sleep9 != null && sleep9.durationMs > 0) {
+            Surface(
+                color = Color(0xFF1E293B),
+                border = BorderStroke(1.dp, Color(0xFF38BDF8)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .testTag("osc9_sleep_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Paused (${sleep9.durationMs} ms) — OSC 9;1",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFBAE6FD)
+                    )
+                    TextButton(
+                        onClick = { activeTab?.buffer?.oscState?.clearSleep9() },
+                        modifier = Modifier.testTag("osc9_sleep_skip_button")
+                    ) {
+                        Text("Skip", fontSize = 11.sp, color = Color(0xFF38BDF8))
+                    }
+                }
+            }
+        }
+
+        // ConEmu OSC 9;5 Wait for Key Non-Blocking Banner
+        val waitKey9 = oscSnapshot.waitKey9
+        if (waitKey9.active) {
+            Surface(
+                color = Color(0xFF451A03),
+                border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .testTag("osc9_wait_key_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Waiting for Key (OSC 9;5)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = waitKey9.message,
+                            fontSize = 11.sp,
+                            color = Color(0xFFFDE68A)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = { activeTab?.buffer?.oscState?.clearWaitKey9() },
+                            modifier = Modifier.testTag("osc9_wait_key_dismiss_button")
+                        ) {
+                            Text("Dismiss", fontSize = 11.sp, color = Color(0xFFFDE68A))
+                        }
+                        Button(
+                            onClick = {
+                                activeTab?.buffer?.oscState?.clearWaitKey9()
+                                sessionManager.sendKeyToActiveTab(KittyProtocol.KEY_ENTER)
+                            },
+                            modifier = Modifier.testTag("osc9_wait_key_continue_button")
+                        ) {
+                            Text("Continue", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // ConEmu OSC 9;6 Remote Macro Confirmation Banner
+        oscSnapshot.pendingMacro9_6?.let { macroReq ->
+            Surface(
+                color = Color(0xFF1E1B4B),
+                border = BorderStroke(1.dp, Color(0xFF38BDF8)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .testTag("osc9_macro_prompt_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Remote Macro Request (OSC 9;6)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Run saved macro \"${macroReq.macroName}\"?",
+                            fontSize = 11.sp,
+                            color = Color(0xFFBAE6FD)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = { activeTab?.buffer?.oscState?.consumeMacro9_6() },
+                            modifier = Modifier.testTag("osc9_macro_deny_button")
+                        ) {
+                            Text("Ignore", fontSize = 11.sp, color = Color(0xFFF87171))
+                        }
+                        Button(
+                            onClick = {
+                                val req = activeTab?.buffer?.oscState?.consumeMacro9_6()
+                                val targetMacroId = req?.macroId
+                                    ?: allMacros.find { it.allowRemoteTrigger && it.name.equals(macroReq.macroName, ignoreCase = true) }?.id
+                                if (targetMacroId != null) {
+                                    executeMacro(targetMacroId)
+                                }
+                            },
+                            modifier = Modifier.testTag("osc9_macro_run_button")
+                        ) {
+                            Text("Run Macro", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // In-App OSC Notification Popup Banner (OSC 9, 99, 777, 52, 7501, 133)
         latestInAppAlert?.let { alert ->
             Surface(
                 color = Color(0xFF0F172A),
@@ -856,6 +1015,9 @@ fun TerminalScreen(
                     onAlternateScreenScroll = { linesDelta, col, row ->
                         sessionManager.sendAlternateScreenScrollToActiveTab(linesDelta, col, row)
                     },
+                    onHyperlinkTapped = { resolvedLink ->
+                        pendingHyperlinkConfirmation = resolvedLink
+                    },
                     onTap = {
                         runCatching { focusRequester.requestFocus() }
                         keyboardController?.show()
@@ -936,6 +1098,108 @@ fun TerminalScreen(
             onOpenCustomize = {
                 showCustomizeKeybarSheet = true
             }
+        )
+    }
+
+    // OSC 8 Hyperlink Target Verification Dialog
+    pendingHyperlinkConfirmation?.let { link ->
+        AlertDialog(
+            onDismissRequest = { pendingHyperlinkConfirmation = null },
+            title = { Text("Open Terminal Link (OSC 8)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (link.displayText.isNotBlank() && link.displayText != link.uri) {
+                        Text(
+                            text = "Visible Text: ${link.displayText}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = "Target URL:",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = link.uri,
+                            fontSize = 12.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val targetUri = link.uri
+                        pendingHyperlinkConfirmation = null
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUri)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }
+                    },
+                    modifier = Modifier.testTag("osc8_hyperlink_open_button")
+                ) {
+                    Text("Open Link")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingHyperlinkConfirmation = null },
+                    modifier = Modifier.testTag("osc8_hyperlink_cancel_button")
+                ) {
+                    Text("Cancel")
+                }
+            },
+            modifier = Modifier.testTag("osc8_hyperlink_confirm_dialog")
+        )
+    }
+
+    // ConEmu OSC 9;2 In-App Queued Message Box Dialog
+    oscSnapshot.messageBoxQueue9.firstOrNull()?.let { msgBox ->
+        AlertDialog(
+            onDismissRequest = { activeTab?.buffer?.oscState?.dismissNextMessageBox9() },
+            title = {
+                val queueBadge = if (oscSnapshot.messageBoxQueue9.size > 1) {
+                    " (1 of ${oscSnapshot.messageBoxQueue9.size})"
+                } else {
+                    ""
+                }
+                Text("Terminal Message (OSC 9;2)$queueBadge")
+            },
+            text = {
+                Text(
+                    text = msgBox.text,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { activeTab?.buffer?.oscState?.dismissNextMessageBox9() },
+                    modifier = Modifier.testTag("osc9_message_box_ok_button")
+                ) {
+                    Text("OK")
+                }
+            },
+            dismissButton = if (oscSnapshot.messageBoxQueue9.size > 1) {
+                {
+                    TextButton(
+                        onClick = { activeTab?.buffer?.oscState?.clearMessageBoxes9() },
+                        modifier = Modifier.testTag("osc9_message_box_dismiss_all_button")
+                    ) {
+                        Text("Dismiss All")
+                    }
+                }
+            } else null,
+            modifier = Modifier.testTag("osc9_message_box_dialog")
         )
     }
 

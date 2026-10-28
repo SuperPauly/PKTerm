@@ -902,6 +902,40 @@ private fun OscStatusInspectorSection(
             }
         }
 
+        // 5b. Blocked Remote Commands (ConEmu OSC 9;7 Security Audit)
+        item {
+            Surface(
+                color = Color(0xFF1E293B),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(
+                        text = "Blocked Commands (OSC 9;7 — Always Blocked)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = Color(0xFFEF4444)
+                    )
+                    if (oscSnapshot.blockedCommands9_7.isEmpty()) {
+                        Text(
+                            text = "No remote OSC 9;7 process execution attempts recorded.",
+                            fontSize = 11.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                    } else {
+                        oscSnapshot.blockedCommands9_7.takeLast(5).forEach { blocked ->
+                            Text(
+                                text = "Blocked: ${blocked.command}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = Color(0xFFFCA5A5)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // 6. 1-Tap Live OSC Protocol Simulators for testing
         item {
             Surface(

@@ -14,6 +14,8 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
+import com.example.kitty.Osc9PolicyConfig
+import com.example.kitty.OscCommandPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +27,6 @@ import java.util.concurrent.atomic.AtomicInteger
  * - OSC 99 (`ESC ] 99 ; metadata ; payload ST` - Kitty notification protocol)
  * - OSC 777 (`ESC ] 777 ; notify ; title ; body ST`)
  * - OSC 52 (`ESC ] 52 ; c ; base64 ST` - Clipboard sync with optional notification)
- * - OSC 8 (`ESC ] 8 ; params ; uri ST` - Hyperlink detection)
  */
 enum class OscAlertCategory(val channelId: String, val displayName: String) {
     LONG_RUNNING_TASK_COMPLETION(
@@ -49,13 +50,14 @@ data class TerminalOscNotification(
     val uri: String? = null,
     val clipboardText: String? = null,
     val sessionTitle: String? = null,
+    val tabId: String? = null,
     val isErrorState: Boolean = false,
     val isTaskCompletion: Boolean = false,
     val timestamp: Long = System.currentTimeMillis()
 )
 
 /**
- * User-configurable settings for terminal notifications, sounds, and Ctrl+P shortcut.
+ * User-configurable settings for terminal notifications, sounds, OSC 9 policies, and Ctrl+P shortcut.
  * Users can enable Pop-up, Vibrate, and Sound individually or in any combination of all three.
  */
 data class TerminalNotificationConfig(
@@ -67,10 +69,11 @@ data class TerminalNotificationConfig(
     val bellFrequencyHz: Int = 880,
     val osc52ClipboardNotifications: Boolean = true,
     val osc52ReadPromptEnabled: Boolean = true,
-    val osc8HyperlinkNotifications: Boolean = true,
+    val osc8HyperlinkNotifications: Boolean = false,
     val osc7501Notifications: Boolean = true,
     val osc133Notifications: Boolean = true,
     val osc88ResumePromptEnabled: Boolean = true,
+    val osc9PolicyConfig: Osc9PolicyConfig = Osc9PolicyConfig(),
     val commandMenuShortcutKey: String = "P",
     val commandMenuRequiresCtrl: Boolean = true
 )
@@ -89,6 +92,17 @@ object TerminalNotificationManager {
     private const val KEY_OSC7501_NOTIF = "osc7501_status_notif"
     private const val KEY_OSC133_NOTIF = "osc133_command_notif"
     private const val KEY_OSC88_PROMPT = "osc88_resume_prompt"
+    private const val KEY_OSC9_NOTIF_POLICY = "osc9_policy_notif"
+    private const val KEY_OSC9_1_POLICY = "osc9_policy_sleep_1"
+    private const val KEY_OSC9_2_POLICY = "osc9_policy_msgbox_2"
+    private const val KEY_OSC9_3_POLICY = "osc9_policy_title_3"
+    private const val KEY_OSC9_4_POLICY = "osc9_policy_progress_4"
+    private const val KEY_OSC9_5_POLICY = "osc9_policy_waitkey_5"
+    private const val KEY_OSC9_6_POLICY = "osc9_policy_macro_6"
+    private const val KEY_OSC9_9_POLICY = "osc9_policy_cwd_9"
+    private const val KEY_OSC9_10_POLICY = "osc9_policy_xterm_10"
+    private const val KEY_OSC9_11_POLICY = "osc9_policy_comment_11"
+    private const val KEY_OSC9_12_POLICY = "osc9_policy_prompt_12"
     private const val KEY_CMD_SHORTCUT_KEY = "cmd_menu_shortcut_key"
     private const val KEY_CMD_SHORTCUT_CTRL = "cmd_menu_shortcut_ctrl"
     private const val KEY_INIT_NOTIF_PERM_REQUESTED = "init_session_notif_perm_requested"
@@ -153,8 +167,14 @@ object TerminalNotificationManager {
             .apply()
     }
 
+    private fun parsePolicyPref(raw: String?, default: OscCommandPolicy): OscCommandPolicy {
+        if (raw.isNullOrBlank()) return default
+        return OscCommandPolicy.entries.find { it.name.equals(raw, ignoreCase = true) } ?: default
+    }
+
     fun init(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val defaultOsc9 = Osc9PolicyConfig()
         _configFlow.value = TerminalNotificationConfig(
             popupEnabled = prefs.getBoolean(KEY_POPUP, true),
             vibrateEnabled = prefs.getBoolean(KEY_VIBRATE, true),
@@ -164,10 +184,23 @@ object TerminalNotificationManager {
             bellFrequencyHz = prefs.getInt(KEY_BELL_FREQ, 880).coerceIn(300, 2400),
             osc52ClipboardNotifications = prefs.getBoolean(KEY_OSC52_NOTIF, true),
             osc52ReadPromptEnabled = prefs.getBoolean(KEY_OSC52_READ_PROMPT, true),
-            osc8HyperlinkNotifications = prefs.getBoolean(KEY_OSC8_NOTIF, true),
+            osc8HyperlinkNotifications = prefs.getBoolean(KEY_OSC8_NOTIF, false),
             osc7501Notifications = prefs.getBoolean(KEY_OSC7501_NOTIF, true),
             osc133Notifications = prefs.getBoolean(KEY_OSC133_NOTIF, true),
             osc88ResumePromptEnabled = prefs.getBoolean(KEY_OSC88_PROMPT, true),
+            osc9PolicyConfig = Osc9PolicyConfig(
+                desktopNotification = parsePolicyPref(prefs.getString(KEY_OSC9_NOTIF_POLICY, null), defaultOsc9.desktopNotification),
+                sleep9_1 = parsePolicyPref(prefs.getString(KEY_OSC9_1_POLICY, null), defaultOsc9.sleep9_1),
+                messageBox9_2 = parsePolicyPref(prefs.getString(KEY_OSC9_2_POLICY, null), defaultOsc9.messageBox9_2),
+                tabTitle9_3 = parsePolicyPref(prefs.getString(KEY_OSC9_3_POLICY, null), defaultOsc9.tabTitle9_3),
+                progress9_4 = parsePolicyPref(prefs.getString(KEY_OSC9_4_POLICY, null), defaultOsc9.progress9_4),
+                waitKey9_5 = parsePolicyPref(prefs.getString(KEY_OSC9_5_POLICY, null), defaultOsc9.waitKey9_5),
+                runMacro9_6 = parsePolicyPref(prefs.getString(KEY_OSC9_6_POLICY, null), defaultOsc9.runMacro9_6),
+                cwd9_9 = parsePolicyPref(prefs.getString(KEY_OSC9_9_POLICY, null), defaultOsc9.cwd9_9),
+                xtermEmulation9_10 = parsePolicyPref(prefs.getString(KEY_OSC9_10_POLICY, null), defaultOsc9.xtermEmulation9_10),
+                comment9_11 = parsePolicyPref(prefs.getString(KEY_OSC9_11_POLICY, null), defaultOsc9.comment9_11),
+                promptStart9_12 = parsePolicyPref(prefs.getString(KEY_OSC9_12_POLICY, null), defaultOsc9.promptStart9_12)
+            ),
             commandMenuShortcutKey = (prefs.getString(KEY_CMD_SHORTCUT_KEY, "P") ?: "P").uppercase().take(1).ifEmpty { "P" },
             commandMenuRequiresCtrl = prefs.getBoolean(KEY_CMD_SHORTCUT_CTRL, true)
         )
@@ -192,11 +225,13 @@ object TerminalNotificationManager {
         osc7501Notifications: Boolean? = null,
         osc133Notifications: Boolean? = null,
         osc88ResumePromptEnabled: Boolean? = null,
+        osc9PolicyConfig: Osc9PolicyConfig? = null,
         commandMenuShortcutKey: String? = null,
         commandMenuRequiresCtrl: Boolean? = null
     ) {
         val cur = _configFlow.value
         val nextKey = (commandMenuShortcutKey ?: cur.commandMenuShortcutKey).trim().uppercase().take(1).ifEmpty { "P" }
+        val updatedOsc9 = osc9PolicyConfig ?: cur.osc9PolicyConfig
         val updated = cur.copy(
             popupEnabled = popupEnabled ?: cur.popupEnabled,
             vibrateEnabled = vibrateEnabled ?: cur.vibrateEnabled,
@@ -210,6 +245,7 @@ object TerminalNotificationManager {
             osc7501Notifications = osc7501Notifications ?: cur.osc7501Notifications,
             osc133Notifications = osc133Notifications ?: cur.osc133Notifications,
             osc88ResumePromptEnabled = osc88ResumePromptEnabled ?: cur.osc88ResumePromptEnabled,
+            osc9PolicyConfig = updatedOsc9,
             commandMenuShortcutKey = nextKey,
             commandMenuRequiresCtrl = commandMenuRequiresCtrl ?: cur.commandMenuRequiresCtrl
         )
@@ -228,6 +264,17 @@ object TerminalNotificationManager {
             .putBoolean(KEY_OSC7501_NOTIF, updated.osc7501Notifications)
             .putBoolean(KEY_OSC133_NOTIF, updated.osc133Notifications)
             .putBoolean(KEY_OSC88_PROMPT, updated.osc88ResumePromptEnabled)
+            .putString(KEY_OSC9_NOTIF_POLICY, updatedOsc9.desktopNotification.name)
+            .putString(KEY_OSC9_1_POLICY, updatedOsc9.sleep9_1.name)
+            .putString(KEY_OSC9_2_POLICY, updatedOsc9.messageBox9_2.name)
+            .putString(KEY_OSC9_3_POLICY, updatedOsc9.tabTitle9_3.name)
+            .putString(KEY_OSC9_4_POLICY, updatedOsc9.progress9_4.name)
+            .putString(KEY_OSC9_5_POLICY, updatedOsc9.waitKey9_5.name)
+            .putString(KEY_OSC9_6_POLICY, updatedOsc9.runMacro9_6.name)
+            .putString(KEY_OSC9_9_POLICY, updatedOsc9.cwd9_9.name)
+            .putString(KEY_OSC9_10_POLICY, updatedOsc9.xtermEmulation9_10.name)
+            .putString(KEY_OSC9_11_POLICY, updatedOsc9.comment9_11.name)
+            .putString(KEY_OSC9_12_POLICY, updatedOsc9.promptStart9_12.name)
             .putString(KEY_CMD_SHORTCUT_KEY, updated.commandMenuShortcutKey)
             .putBoolean(KEY_CMD_SHORTCUT_CTRL, updated.commandMenuRequiresCtrl)
             .apply()
@@ -348,12 +395,17 @@ object TerminalNotificationManager {
         val shouldForceBackgroundSystemNotification =
             fromBackgroundMonitor && event.oscCode in setOf(9, 99, 777, 7501, 133, 1337)
 
-        // 1. Pop-up (in-app popup overlay + Android heads-up system notification)
+        // 1. Pop-up (in-app popup overlay when focused + Android system notification when unfocused for OSC 9)
         if (cfg.popupEnabled || shouldForceBackgroundSystemNotification) {
             if (_isAppInForeground.value && cfg.popupEnabled) {
                 _latestInAppAlert.value = event
             }
-            if (context != null) {
+            val shouldPostSystemNotification = if (event.oscCode == 9) {
+                !_isAppInForeground.value || fromBackgroundMonitor
+            } else {
+                true
+            }
+            if (context != null && shouldPostSystemNotification) {
                 postAndroidSystemNotification(
                     context = context,
                     event = event,
@@ -431,7 +483,7 @@ object TerminalNotificationManager {
                 "Terminal Alerts & OSC Notifications",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Pop-up notifications triggered by remote SSH sessions (OSC 9, 99, 777, 52, 8)."
+                description = "Pop-up notifications triggered by remote SSH sessions (OSC 9, 99, 777, 52)."
                 enableVibration(true)
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
@@ -476,6 +528,7 @@ object TerminalNotificationManager {
             } else {
                 Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    event.tabId?.let { putExtra("target_tab_id", it) }
                 }
             }
 

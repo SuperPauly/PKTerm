@@ -24,6 +24,7 @@ import java.util.UUID
 data class SessionTab(
     val id: String = UUID.randomUUID().toString(),
     var title: String,
+    val defaultTitle: String = title,
     val host: SshHost? = null,
     var theme: RainglowTheme,
     val buffer: TerminalBuffer = TerminalBuffer(),
@@ -282,8 +283,9 @@ class SessionManager(
             buffer = tab.buffer,
             theme = theme,
             onTitleChanged = { newTitle ->
-                if (newTitle.isNotEmpty() && tab.title != newTitle) {
-                    tab.title = newTitle
+                val resolvedTitle = newTitle.ifEmpty { tab.defaultTitle }
+                if (tab.title != resolvedTitle) {
+                    tab.title = resolvedTitle
                     refreshTabs()
                 }
             },
@@ -306,6 +308,7 @@ class SessionManager(
                         uri = uri,
                         clipboardText = clip,
                         sessionTitle = tab.title,
+                        tabId = tab.id,
                         isErrorState = isError,
                         isTaskCompletion = isCompletion
                     )
@@ -338,8 +341,9 @@ class SessionManager(
             buffer = tab.buffer,
             theme = theme,
             onTitleChanged = { newTitle ->
-                if (newTitle.isNotEmpty() && tab.title != newTitle) {
-                    tab.title = newTitle
+                val resolvedTitle = newTitle.ifEmpty { tab.defaultTitle }
+                if (tab.title != resolvedTitle) {
+                    tab.title = resolvedTitle
                     refreshTabs()
                 }
             },
@@ -362,6 +366,7 @@ class SessionManager(
                         uri = uri,
                         clipboardText = clip,
                         sessionTitle = tab.title,
+                        tabId = tab.id,
                         isErrorState = isError,
                         isTaskCompletion = isCompletion
                     )
@@ -409,6 +414,9 @@ class SessionManager(
                 },
                 onStatusChanged = { newStatus, errorMsg ->
                     tab.status = newStatus
+                    if (newStatus == SshConnectionStatus.DISCONNECTED || newStatus == SshConnectionStatus.ERROR) {
+                        tab.buffer.oscState.onSessionDisconnected()
+                    }
                     if (newStatus == SshConnectionStatus.CONNECTED) {
                         tab.sshClient?.lastHandshakeInfo?.let { info ->
                             val bannerLine = "\u001b[1;32m[SSH Handshake] Connected via ${info.authMethod} (${info.serverVersion}, ${info.handshakeLatencyMs}ms)\u001b[0m\r\n"
@@ -427,6 +435,7 @@ class SessionManager(
                                     title = "SSH Session Error",
                                     message = errorMsg,
                                     sessionTitle = tab.title,
+                                    tabId = tab.id,
                                     isErrorState = true
                                 )
                             )
@@ -518,6 +527,11 @@ class SessionManager(
     fun sendTextToActiveTab(text: String, ctrl: Boolean = false, alt: Boolean = false) {
         if (text.isEmpty()) return
         val tab = getActiveTab() ?: return
+        if (tab.buffer.oscState.snapshot.value.waitKey9.active &&
+            (text.contains('\r') || text.contains('\n') || text.contains(' ') || text.contains('\u001b'))
+        ) {
+            tab.buffer.oscState.clearWaitKey9()
+        }
         tab.buffer.recordUserInput()
         tab.stdinFlow.emitText(text = text, ctrl = ctrl, alt = alt)
     }
@@ -529,6 +543,11 @@ class SessionManager(
         ctrl: Boolean = false
     ) {
         val tab = getActiveTab() ?: return
+        if (tab.buffer.oscState.snapshot.value.waitKey9.active &&
+            (unicodeKey == KittyProtocol.KEY_ENTER || unicodeKey == KittyProtocol.KEY_ESCAPE || unicodeKey == ' '.code)
+        ) {
+            tab.buffer.oscState.clearWaitKey9()
+        }
         tab.buffer.recordUserInput()
         tab.stdinFlow.emitKey(
             unicodeKey = unicodeKey,
@@ -593,6 +612,7 @@ class SessionManager(
 
     fun closeTab(tabId: String) {
         val tab = _tabs.value.find { it.id == tabId } ?: return
+        tab.buffer.oscState.onSessionDisconnected()
         tab.sshClient?.disconnect()
         tab.closeResources()
 

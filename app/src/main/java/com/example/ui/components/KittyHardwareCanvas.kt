@@ -26,8 +26,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import com.example.kitty.CursorStyle
 import com.example.kitty.KittyGraphics
+import com.example.kitty.ResolvedHyperlink
 import com.example.kitty.TerminalBuffer
 import com.example.theme.RainglowTheme
 import kotlinx.coroutines.delay
@@ -67,6 +69,7 @@ fun KittyHardwareCanvas(
     onFontSizeChanged: ((Float) -> Unit)? = null,
     onPtyResize: ((cols: Int, rows: Int, widthPx: Int, heightPx: Int) -> Unit)? = null,
     onAlternateScreenScroll: ((linesDelta: Int, col: Int, row: Int) -> Unit)? = null,
+    onHyperlinkTapped: ((ResolvedHyperlink) -> Unit)? = null,
     onTap: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -180,9 +183,26 @@ fun KittyHardwareCanvas(
                     }
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(cellWidth, cellHeight, onHyperlinkTapped, onTap) {
                 detectTapGestures(
-                    onTap = { onTap?.invoke() }
+                    onTap = { tapOffset ->
+                        val tappedCol = (tapOffset.x / cellWidth).toInt().coerceIn(0, (buffer.cols - 1).coerceAtLeast(0))
+                        val tappedRow = (tapOffset.y / cellHeight).toInt().coerceIn(0, (buffer.rows - 1).coerceAtLeast(0))
+                        val minTouchRadiusPx = with(density) { 24.dp.toPx() }
+                        val colTolerance = kotlin.math.ceil(minTouchRadiusPx / cellWidth).toInt().coerceIn(0, 2)
+                        val rowTolerance = kotlin.math.ceil(minTouchRadiusPx / cellHeight).toInt().coerceIn(0, 1)
+                        val resolvedLink = buffer.resolveHyperlinkNear(
+                            screenRow = tappedRow,
+                            col = tappedCol,
+                            colTolerance = colTolerance,
+                            rowTolerance = rowTolerance
+                        )
+                        if (resolvedLink != null && onHyperlinkTapped != null) {
+                            onHyperlinkTapped(resolvedLink)
+                        } else {
+                            onTap?.invoke()
+                        }
+                    }
                 )
             }
     ) {
@@ -227,6 +247,7 @@ fun KittyHardwareCanvas(
                 val rowBg = primRow.bgArgb
                 val rowUl = primRow.underlineArgb
                 val rowFlags = primRow.styleFlags
+                val rowLinks = primRow.hyperlinkIds
 
                 val yTop = r * cellHeight
                 val yBaseline = yTop - fontMetrics.top + verticalCenterOffset
@@ -401,7 +422,13 @@ fun KittyHardwareCanvas(
                     TerminalBuffer.STYLE_STRIKETHROUGH
 
                 for (c in 0 until maxCols) {
-                    val flags = rowFlags[c]
+                    val rawFlags = rowFlags[c]
+                    val hasHyperlink = rowLinks[c] != 0
+                    val flags = if (hasHyperlink && (rawFlags and decorationMask) == 0) {
+                        rawFlags or TerminalBuffer.STYLE_DASHED_UNDERLINE
+                    } else {
+                        rawFlags
+                    }
                     val ch = chars[c]
                     val hasDecoration = (flags and decorationMask) != 0
 

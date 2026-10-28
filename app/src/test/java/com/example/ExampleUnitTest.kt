@@ -131,14 +131,14 @@ class ExampleUnitTest {
         feed("\u0007")
         assertEquals(1, bellCount)
 
-        // 2. Trigger OSC 9, 99, 777, 8, and 52 notifications
+        // 2. Trigger OSC 9, 99, 777, 8 (hyperlink, no notification), and 52 notifications
         feed("\u001b]9;Build finished successfully\u0007")
         feed("\u001b]99;i=1:d=0;Deployment complete\u0007")
         feed("\u001b]777;notify;Alert;CPU high\u0007")
-        feed("\u001b]8;;https://example.com\u0007")
+        feed("\u001b]8;;https://example.com\u0007Docs\u001b]8;;\u0007")
         feed("\u001b]52;c;SGVsbG8gV29ybGQ=\u0007")
 
-        assertEquals(5, receivedNotifications.size)
+        assertEquals(4, receivedNotifications.size)
         assertEquals(9, receivedNotifications[0].oscCode)
         assertEquals("Build finished successfully", receivedNotifications[0].message)
         assertEquals(99, receivedNotifications[1].oscCode)
@@ -146,9 +146,9 @@ class ExampleUnitTest {
         assertEquals(777, receivedNotifications[2].oscCode)
         assertEquals("Alert", receivedNotifications[2].title)
         assertEquals("CPU high", receivedNotifications[2].message)
-        assertEquals(8, receivedNotifications[3].oscCode)
-        assertEquals(52, receivedNotifications[4].oscCode)
-        assertEquals("Hello World", receivedNotifications[4].message)
+        assertEquals(52, receivedNotifications[3].oscCode)
+        assertEquals("Hello World", receivedNotifications[3].message)
+        assertEquals("https://example.com", buffer.resolveHyperlinkAt(0, 0)?.uri)
 
         // 3. Trigger tmux XTGETTCAP query for TN (terminal name -> 544e)
         feed("\u001bP+q544e\u001b\\")

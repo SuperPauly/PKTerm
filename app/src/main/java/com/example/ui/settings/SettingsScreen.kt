@@ -486,6 +486,151 @@ fun SettingsScreen(
             }
         }
 
+        // 3b. OSC 9 ConEmu & iTerm2 Security Policies Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("osc9_security_policies_card")
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "OSC 9 Security Policies (iTerm2 & ConEmu 9;1–9;12)",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+                Text(
+                    text = "Configure Allow / Ask / Ignore policies for untrusted remote OSC 9 sequences.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val osc9Cfg = notificationConfig.osc9PolicyConfig
+
+                @Composable
+                fun Osc9PolicySelectorRow(
+                    title: String,
+                    subtitle: String,
+                    currentPolicy: com.example.kitty.OscCommandPolicy,
+                    options: List<com.example.kitty.OscCommandPolicy>,
+                    onSelect: (com.example.kitty.OscCommandPolicy) -> Unit
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            options.forEach { policy ->
+                                FilterChip(
+                                    selected = currentPolicy == policy,
+                                    onClick = { onSelect(policy) },
+                                    label = { Text(policy.wireName.uppercase(), fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Osc9PolicySelectorRow(
+                    title = "OSC 9 ; message (Desktop Notification)",
+                    subtitle = "Unfocused system notification & focused in-app banner (rate-limited & deduped)",
+                    currentPolicy = osc9Cfg.desktopNotification,
+                    options = listOf(com.example.kitty.OscCommandPolicy.ALLOW, com.example.kitty.OscCommandPolicy.IGNORE),
+                    onSelect = { TerminalNotificationManager.updateConfig(context, osc9PolicyConfig = osc9Cfg.copy(desktopNotification = it)) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                Osc9PolicySelectorRow(
+                    title = "OSC 9;1;ms (Non-Blocking Sleep)",
+                    subtitle = "Clamped 0..10000 ms indicator without blocking parser",
+                    currentPolicy = osc9Cfg.sleep9_1,
+                    options = listOf(com.example.kitty.OscCommandPolicy.ALLOW, com.example.kitty.OscCommandPolicy.IGNORE),
+                    onSelect = { TerminalNotificationManager.updateConfig(context, osc9PolicyConfig = osc9Cfg.copy(sleep9_1 = it)) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                Osc9PolicySelectorRow(
+                    title = "OSC 9;2;\"text\" (In-App Message Box)",
+                    subtitle = "Queued in-app modal dialog; falls back to notification when backgrounded",
+                    currentPolicy = osc9Cfg.messageBox9_2,
+                    options = listOf(
+                        com.example.kitty.OscCommandPolicy.ALLOW,
+                        com.example.kitty.OscCommandPolicy.ASK,
+                        com.example.kitty.OscCommandPolicy.IGNORE
+                    ),
+                    onSelect = { TerminalNotificationManager.updateConfig(context, osc9PolicyConfig = osc9Cfg.copy(messageBox9_2 = it)) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                Osc9PolicySelectorRow(
+                    title = "OSC 9;3;\"text\" (Tab Title)",
+                    subtitle = "Sanitized and length-capped tab title; empty restores default",
+                    currentPolicy = osc9Cfg.tabTitle9_3,
+                    options = listOf(com.example.kitty.OscCommandPolicy.ALLOW, com.example.kitty.OscCommandPolicy.IGNORE),
+                    onSelect = { TerminalNotificationManager.updateConfig(context, osc9PolicyConfig = osc9Cfg.copy(tabTitle9_3 = it)) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                Osc9PolicySelectorRow(
+                    title = "OSC 9;4;state;pct (Progress Bar)",
+                    subtitle = "States 0–4, clamped 0–100%, cleared on disconnect",
+                    currentPolicy = osc9Cfg.progress9_4,
+                    options = listOf(com.example.kitty.OscCommandPolicy.ALLOW, com.example.kitty.OscCommandPolicy.IGNORE),
+                    onSelect = { TerminalNotificationManager.updateConfig(context, osc9PolicyConfig = osc9Cfg.copy(progress9_4 = it)) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                Osc9PolicySelectorRow(
+                    title = "OSC 9;5 (Wait for Key)",
+                    subtitle = "Shows non-blocking 'Press Enter, Space or Esc to continue' banner",
+                    currentPolicy = osc9Cfg.waitKey9_5,
+                    options = listOf(
+                        com.example.kitty.OscCommandPolicy.ALLOW,
+                        com.example.kitty.OscCommandPolicy.ASK,
+                        com.example.kitty.OscCommandPolicy.IGNORE
+                    ),
+                    onSelect = { TerminalNotificationManager.updateConfig(context, osc9PolicyConfig = osc9Cfg.copy(waitKey9_5 = it)) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                Osc9PolicySelectorRow(
+                    title = "OSC 9;6;\"macro\" (Run Saved Macro)",
+                    subtitle = "Prompts to run saved macro if marked 'allow remote trigger'",
+                    currentPolicy = osc9Cfg.runMacro9_6,
+                    options = listOf(
+                        com.example.kitty.OscCommandPolicy.ALLOW,
+                        com.example.kitty.OscCommandPolicy.ASK,
+                        com.example.kitty.OscCommandPolicy.IGNORE
+                    ),
+                    onSelect = { TerminalNotificationManager.updateConfig(context, osc9PolicyConfig = osc9Cfg.copy(runMacro9_6 = it)) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                Osc9PolicySelectorRow(
+                    title = "OSC 9;9;\"path\" (Working Directory) & 9;12 (Prompt Start)",
+                    subtitle = "Updates CWD without false notification; 9;12 deduplicates with OSC 133;A",
+                    currentPolicy = osc9Cfg.cwd9_9,
+                    options = listOf(com.example.kitty.OscCommandPolicy.ALLOW, com.example.kitty.OscCommandPolicy.IGNORE),
+                    onSelect = {
+                        TerminalNotificationManager.updateConfig(
+                            context,
+                            osc9PolicyConfig = osc9Cfg.copy(cwd9_9 = it, promptStart9_12 = it)
+                        )
+                    }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                Text(
+                    text = "• OSC 9;7 (Run Process): Always Blocked (recorded in Status Inspector)\n• OSC 9;8 (Environment Variable): Always Ignored\n• OSC 9;10 (xterm Emulation) & OSC 9;11 (Comment): Silent No-Op",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         // 4. Device Speaker Audio & Terminal Bell Card
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),

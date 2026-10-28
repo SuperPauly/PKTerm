@@ -39,7 +39,9 @@ data class TerminalCell(
     var isInverse: Boolean = false,
     var isBlink: Boolean = false,
     var isConcealed: Boolean = false,
-    var kittyImageId: Int? = null
+    var kittyImageId: Int? = null,
+    var hyperlinkId: Int = 0,
+    var hyperlinkUri: String? = null
 ) {
     fun reset() {
         char = ' '
@@ -67,8 +69,30 @@ data class TerminalCell(
         isBlink = false
         isConcealed = false
         kittyImageId = null
+        hyperlinkId = 0
+        hyperlinkUri = null
     }
 }
+
+/**
+ * Interned OSC 8 hyperlink entry stored in [TerminalBuffer]'s link table.
+ */
+data class HyperlinkEntry(
+    val id: Int,
+    val uri: String,
+    val paramId: String? = null
+)
+
+/**
+ * Resolved OSC 8 hyperlink at a tapped cell, including both the visible display text
+ * across cells sharing [hyperlinkId] and the validated target [uri].
+ */
+data class ResolvedHyperlink(
+    val hyperlinkId: Int,
+    val uri: String,
+    val displayText: String,
+    val paramId: String? = null
+)
 
 /**
  * High-performance primitive row backed exclusively by contiguous [CharArray] and [IntArray] buffers,
@@ -91,6 +115,8 @@ class PrimitiveTerminalRow(cols: Int) {
         private set
     var styleFlags: IntArray = IntArray(capacity)
         private set
+    var hyperlinkIds: IntArray = IntArray(capacity)
+        private set
     var wrapped: Boolean = false
 
     fun clear() {
@@ -100,6 +126,7 @@ class PrimitiveTerminalRow(cols: Int) {
         bgArgb.fill(0)
         underlineArgb.fill(0)
         styleFlags.fill(0)
+        hyperlinkIds.fill(0)
         wrapped = false
     }
 
@@ -111,6 +138,7 @@ class PrimitiveTerminalRow(cols: Int) {
             bgArgb[col] = 0
             underlineArgb[col] = 0
             styleFlags[col] = 0
+            hyperlinkIds[col] = 0
         }
     }
 
@@ -131,6 +159,7 @@ class PrimitiveTerminalRow(cols: Int) {
             bgArgb.fill(0, s, e)
             underlineArgb.fill(0, s, e)
             styleFlags.fill(0, s, e)
+            hyperlinkIds.fill(0, s, e)
             if (e >= capacity) {
                 wrapped = false
             }
@@ -145,6 +174,7 @@ class PrimitiveTerminalRow(cols: Int) {
         val newBg = IntArray(newCols)
         val newUl = IntArray(newCols)
         val newFlags = IntArray(newCols)
+        val newLinks = IntArray(newCols)
 
         val copyLen = minOf(capacity, newCols)
         System.arraycopy(chars, 0, newChars, 0, copyLen)
@@ -153,6 +183,7 @@ class PrimitiveTerminalRow(cols: Int) {
         System.arraycopy(bgArgb, 0, newBg, 0, copyLen)
         System.arraycopy(underlineArgb, 0, newUl, 0, copyLen)
         System.arraycopy(styleFlags, 0, newFlags, 0, copyLen)
+        System.arraycopy(hyperlinkIds, 0, newLinks, 0, copyLen)
 
         chars = newChars
         graphemes = newGraphemes
@@ -160,6 +191,7 @@ class PrimitiveTerminalRow(cols: Int) {
         bgArgb = newBg
         underlineArgb = newUl
         styleFlags = newFlags
+        hyperlinkIds = newLinks
         capacity = newCols
     }
 
@@ -170,6 +202,7 @@ class PrimitiveTerminalRow(cols: Int) {
         bgArgb[toCol] = bgArgb[fromCol]
         underlineArgb[toCol] = underlineArgb[fromCol]
         styleFlags[toCol] = styleFlags[fromCol]
+        hyperlinkIds[toCol] = hyperlinkIds[fromCol]
     }
 
     fun copyCellFrom(source: PrimitiveTerminalRow, fromCol: Int, toCol: Int) {
@@ -179,12 +212,13 @@ class PrimitiveTerminalRow(cols: Int) {
         bgArgb[toCol] = source.bgArgb[fromCol]
         underlineArgb[toCol] = source.underlineArgb[fromCol]
         styleFlags[toCol] = source.styleFlags[fromCol]
+        hyperlinkIds[toCol] = source.hyperlinkIds[fromCol]
     }
 
     fun lastContentColExclusive(maxCols: Int): Int {
         val limit = minOf(capacity, maxCols)
         for (c in limit - 1 downTo 0) {
-            if (chars[c] != ' ' || graphemes[c] != null || styleFlags[c] != 0) {
+            if (chars[c] != ' ' || graphemes[c] != null || styleFlags[c] != 0 || hyperlinkIds[c] != 0) {
                 return c + 1
             }
         }
@@ -199,6 +233,7 @@ class PrimitiveTerminalRow(cols: Int) {
             chars[limit - 1] == ' ' &&
             graphemes[limit - 1] == null &&
             styleFlags[limit - 1] == 0 &&
+            hyperlinkIds[limit - 1] == 0 &&
             (styleFlags[limit - 2] and TerminalBuffer.STYLE_WIDE_SPACER) != 0
         ) {
             return limit - 1
@@ -268,6 +303,30 @@ class TerminalBuffer(
         const val FRAME_INTERVAL_60FPS_MS = 16L
         // Safety timeout for DECSET 2026 synchronized output buffering
         const val SYNC_OUTPUT_TIMEOUT_MS = 200L
+        // Maximum allowed OSC 8 URI length and parameter ID length
+        const val MAX_HYPERLINK_URI_LENGTH = 2048
+        const val MAX_HYPERLINK_ID_LENGTH = 256
+        const val MAX_HYPERLINK_TABLE_ENTRIES = 4096
+
+        /**
+         * Validates an OSC 8 URI against the security policy:
+         * - Allows ONLY `http://`, `https://`, and `mailto:`.
+         * - Explicitly blocks `file`, `intent`, `content`, `javascript`, `data`, `vbscript`, etc.
+         * - Rejects URIs exceeding [MAX_HYPERLINK_URI_LENGTH] or containing control characters.
+         */
+        fun isAllowedHyperlinkUri(uri: String): Boolean {
+            if (uri.isEmpty() || uri.length > MAX_HYPERLINK_URI_LENGTH) return false
+            if (uri.any { it.code < 0x20 || it.code in 0x7F..0x9F }) return false
+            val colonIdx = uri.indexOf(':')
+            if (colonIdx <= 0) return false
+            val scheme = uri.substring(0, colonIdx).lowercase()
+            return when (scheme) {
+                "http" -> uri.startsWith("http://", ignoreCase = true) && uri.length > 7
+                "https" -> uri.startsWith("https://", ignoreCase = true) && uri.length > 8
+                "mailto" -> uri.startsWith("mailto:", ignoreCase = true) && uri.length > 7
+                else -> false
+            }
+        }
 
         /**
          * Fast Unicode East Asian Width / Emoji `wcwidth` lookup:
@@ -496,6 +555,190 @@ class TerminalBuffer(
     var dynamicBgOverride: Color? = null
     var dynamicCursorOverride: Color? = null
     val dynamicPaletteOverrides: Array<Color?> = arrayOfNulls(256)
+
+    // OSC 8 Hyperlink interned URI table & per-screen active link state
+    private var nextHyperlinkId: Int = 1
+    private val internedUris = HashMap<String, String>()
+    private val hyperlinkTable = LinkedHashMap<Int, HyperlinkEntry>()
+    private val groupedHyperlinkIds = HashMap<String, Int>()
+    private var primaryActiveHyperlinkId: Int = 0
+    private var alternateActiveHyperlinkId: Int = 0
+
+    val activeHyperlinkId: Int
+        get() = if (isAlternateBuffer) alternateActiveHyperlinkId else primaryActiveHyperlinkId
+
+    private fun setActiveHyperlinkIdForCurrentScreen(id: Int) {
+        if (isAlternateBuffer) {
+            alternateActiveHyperlinkId = id
+        } else {
+            primaryActiveHyperlinkId = id
+        }
+    }
+
+    /**
+     * Opens or closes an OSC 8 hyperlink (`OSC 8 ; params ; URI ST`).
+     * - An empty [rawUri] closes the active link on the current screen.
+     * - Allows only `http`, `https`, and `mailto` URIs up to [MAX_HYPERLINK_URI_LENGTH] chars.
+     * - Groups segments that specify the same `id=` parameter and URI into the same `hyperlinkId`.
+     */
+    @Synchronized
+    fun setHyperlink(params: String, rawUri: String): Int {
+        val cleanedUri = buildString(rawUri.length) {
+            for (ch in rawUri) {
+                if (ch.code >= 0x20 && ch.code !in 0x7F..0x9F) {
+                    append(ch)
+                }
+            }
+        }.trim()
+
+        if (cleanedUri.isEmpty()) {
+            setActiveHyperlinkIdForCurrentScreen(0)
+            return 0
+        }
+
+        if (!isAllowedHyperlinkUri(cleanedUri)) {
+            setActiveHyperlinkIdForCurrentScreen(0)
+            return 0
+        }
+
+        var parsedParamId: String? = null
+        if (params.isNotEmpty()) {
+            for (token in params.split(':')) {
+                val eqIdx = token.indexOf('=')
+                if (eqIdx > 0) {
+                    val key = token.substring(0, eqIdx).trim()
+                    if (key == "id") {
+                        val rawVal = token.substring(eqIdx + 1)
+                        val cleanId = buildString(rawVal.length) {
+                            for (ch in rawVal) {
+                                if (ch.code >= 0x20 && ch.code !in 0x7F..0x9F) append(ch)
+                            }
+                        }.take(MAX_HYPERLINK_ID_LENGTH)
+                        if (cleanId.isNotEmpty()) {
+                            parsedParamId = cleanId
+                        }
+                    }
+                }
+            }
+        }
+
+        val internedUri = internedUris.getOrPut(cleanedUri) { cleanedUri }
+        if (parsedParamId != null) {
+            val groupKey = "${if (isAlternateBuffer) "alt" else "pri"}\u0000$parsedParamId\u0000$internedUri"
+            val existingId = groupedHyperlinkIds[groupKey]
+            if (existingId != null && hyperlinkTable.containsKey(existingId)) {
+                setActiveHyperlinkIdForCurrentScreen(existingId)
+                return existingId
+            }
+            val newId = allocateHyperlinkEntry(internedUri, parsedParamId)
+            groupedHyperlinkIds[groupKey] = newId
+            setActiveHyperlinkIdForCurrentScreen(newId)
+            return newId
+        } else {
+            val newId = allocateHyperlinkEntry(internedUri, null)
+            setActiveHyperlinkIdForCurrentScreen(newId)
+            return newId
+        }
+    }
+
+    private fun allocateHyperlinkEntry(internedUri: String, paramId: String?): Int {
+        if (hyperlinkTable.size >= MAX_HYPERLINK_TABLE_ENTRIES) {
+            val oldestKey = hyperlinkTable.keys.firstOrNull()
+            if (oldestKey != null) {
+                hyperlinkTable.remove(oldestKey)
+            }
+        }
+        val id = nextHyperlinkId++
+        if (nextHyperlinkId <= 0) nextHyperlinkId = 1
+        hyperlinkTable[id] = HyperlinkEntry(id = id, uri = internedUri, paramId = paramId)
+        return id
+    }
+
+    @Synchronized
+    fun clearActiveHyperlink() {
+        setActiveHyperlinkIdForCurrentScreen(0)
+    }
+
+    @Synchronized
+    fun resetHyperlinks() {
+        primaryActiveHyperlinkId = 0
+        alternateActiveHyperlinkId = 0
+        hyperlinkTable.clear()
+        internedUris.clear()
+        groupedHyperlinkIds.clear()
+        nextHyperlinkId = 1
+    }
+
+    @Synchronized
+    fun getHyperlinkUri(hyperlinkId: Int): String? {
+        if (hyperlinkId == 0) return null
+        return hyperlinkTable[hyperlinkId]?.uri
+    }
+
+    @Synchronized
+    fun getHyperlinkEntry(hyperlinkId: Int): HyperlinkEntry? {
+        if (hyperlinkId == 0) return null
+        return hyperlinkTable[hyperlinkId]
+    }
+
+    /**
+     * Resolves a tapped hyperlink at `(screenRow, col)`, collecting the visible display text
+     * across all visible cells with the same `hyperlinkId`.
+     */
+    @Synchronized
+    fun resolveHyperlinkAt(screenRow: Int, col: Int): ResolvedHyperlink? {
+        if (screenRow !in 0 until rows) return null
+        val tappedRow = getVisiblePrimitiveRow(screenRow)
+        if (col !in 0 until minOf(cols, tappedRow.capacity)) return null
+        val linkId = tappedRow.hyperlinkIds[col]
+        if (linkId == 0) return null
+        val entry = hyperlinkTable[linkId] ?: return null
+
+        val sb = StringBuilder()
+        for (r in 0 until rows) {
+            val visRow = getVisiblePrimitiveRow(r)
+            val limit = minOf(cols, visRow.capacity)
+            for (c in 0 until limit) {
+                if (visRow.hyperlinkIds[c] == linkId) {
+                    if ((visRow.styleFlags[c] and STYLE_WIDE_SPACER) != 0) continue
+                    val g = visRow.graphemes[c]
+                    if (g != null) {
+                        sb.append(g)
+                    } else {
+                        sb.append(visRow.chars[c])
+                    }
+                }
+            }
+        }
+        val displayText = sb.toString().trim().ifEmpty { entry.uri }
+        return ResolvedHyperlink(
+            hyperlinkId = linkId,
+            uri = entry.uri,
+            displayText = displayText,
+            paramId = entry.paramId
+        )
+    }
+
+    /**
+     * Resolves a tapped hyperlink at or within `([rowTolerance], [colTolerance])` of `([screenRow], [col])`
+     * so link taps meet Android's 48dp minimum touch target size.
+     */
+    @Synchronized
+    fun resolveHyperlinkNear(
+        screenRow: Int,
+        col: Int,
+        colTolerance: Int = 1,
+        rowTolerance: Int = 1
+    ): ResolvedHyperlink? {
+        resolveHyperlinkAt(screenRow, col)?.let { return it }
+        for (dr in -rowTolerance..rowTolerance) {
+            for (dc in -colTolerance..colTolerance) {
+                if (dr == 0 && dc == 0) continue
+                resolveHyperlinkAt(screenRow + dr, col + dc)?.let { return it }
+            }
+        }
+        return null
+    }
 
     // Saved cursor, SGR, charset, DECOM, and pending-wrap state for DECSC/DECRC (ESC 7/8, CSI s/u)
     var savedCursorState: SavedCursorState = SavedCursorState()
@@ -790,6 +1033,41 @@ class TerminalBuffer(
         useG1Charset = false
         lastGraphicCodePoint = 0
         savedCursorState = SavedCursorState()
+        markAllDirty()
+    }
+
+    /**
+     * Full Terminal Reset (`RIS` - `ESC c`).
+     * Resets all terminal modes, SGR overrides, tab stops, OSC 8 hyperlinks, and OSC 7501 tasks,
+     * switches back to the primary screen, and clears the screen grid.
+     */
+    @Synchronized
+    fun fullReset() {
+        setAlternateBuffer(false)
+        softReset()
+        resetTabStops()
+        dynamicFgOverride = null
+        dynamicBgOverride = null
+        dynamicCursorOverride = null
+        resetDynamicPalette()
+        bracketedPasteMode = false
+        mouseTrackingMode = 0
+        sgrMouseMode = false
+        focusReportingMode = false
+        alternateScrollMode = false
+        synchronizedOutputMode = false
+        resetHyperlinks()
+        oscState.clearAll7501Tasks()
+        oscState.updateProgress9(Osc9ProgressMode.HIDDEN, 0)
+        for (r in 0 until rows) {
+            primaryScreen[r].clear()
+            alternateScreen[r].clear()
+        }
+        for (i in 0 until scrollbackSize) {
+            getScrollbackRowAt(i)?.hyperlinkIds?.fill(0)
+        }
+        cursorRow = 0
+        cursorCol = 0
         markAllDirty()
     }
 
@@ -1119,10 +1397,15 @@ class TerminalBuffer(
     fun setAlternateBuffer(enabled: Boolean) {
         if (isAlternateBuffer != enabled) {
             isAlternateBuffer = enabled
+            alternateActiveHyperlinkId = 0
             pendingWrap = false
             scrollTop = 0
             scrollBottom = rows - 1
             if (enabled) {
+                for (r in 0 until rows) {
+                    alternateScreen[r].clear()
+                }
+            } else {
                 for (r in 0 until rows) {
                     alternateScreen[r].clear()
                 }
@@ -1313,12 +1596,14 @@ class TerminalBuffer(
                     val leadChar = if (isSupplementary) Character.highSurrogate(mappedCodePoint) else mappedCodePoint.toChar()
                     val graphemeStr = if (isSupplementary) String(Character.toChars(mappedCodePoint)) else null
 
+                    val currentLinkId = activeHyperlinkId
                     row.chars[cursorCol] = leadChar
                     row.graphemes[cursorCol] = graphemeStr
                     row.fgArgb[cursorCol] = fgArgbColor
                     row.bgArgb[cursorCol] = bgArgbColor
                     row.underlineArgb[cursorCol] = underlineArgbColor
                     row.styleFlags[cursorCol] = packedStyleFlags or STYLE_WIDE_LEAD
+                    row.hyperlinkIds[cursorCol] = currentLinkId
 
                     if (cursorCol + 1 < row.capacity && cursorCol + 1 < cols) {
                         row.chars[cursorCol + 1] = ' '
@@ -1327,6 +1612,7 @@ class TerminalBuffer(
                         row.bgArgb[cursorCol + 1] = bgArgbColor
                         row.underlineArgb[cursorCol + 1] = underlineArgbColor
                         row.styleFlags[cursorCol + 1] = packedStyleFlags or STYLE_WIDE_SPACER
+                        row.hyperlinkIds[cursorCol + 1] = currentLinkId
                     }
                 }
 
@@ -1382,6 +1668,7 @@ class TerminalBuffer(
                 row.bgArgb[cursorCol] = bgArgbColor
                 row.underlineArgb[cursorCol] = underlineArgbColor
                 row.styleFlags[cursorCol] = packedStyleFlags
+                row.hyperlinkIds[cursorCol] = activeHyperlinkId
             }
 
             val currentDirty = dirtyRows
@@ -1848,7 +2135,9 @@ class TerminalBuffer(
             isStrikethrough = (flags and STYLE_STRIKETHROUGH) != 0,
             isInverse = (flags and STYLE_INVERSE) != 0,
             isBlink = (flags and STYLE_BLINK) != 0,
-            isConcealed = (flags and STYLE_CONCEAL) != 0
+            isConcealed = (flags and STYLE_CONCEAL) != 0,
+            hyperlinkId = prim.hyperlinkIds[col],
+            hyperlinkUri = getHyperlinkUri(prim.hyperlinkIds[col])
         )
     }
 
@@ -1867,6 +2156,17 @@ class TerminalBuffer(
         val prim = getVisiblePrimitiveRow(screenRow)
         val count = minOf(cols, prim.capacity)
         return Array(count) { c -> buildCellFromPrimitive(prim, c) }
+    }
+
+    /**
+     * Returns the [TerminalCell] at `(scrollbackIndex, col)` inside the scrollback ring buffer
+     * (`0` = oldest retained scrollback row, `scrollbackSize - 1` = most recently scrolled row).
+     */
+    @Synchronized
+    fun getScrollbackCell(scrollbackIndex: Int, col: Int): TerminalCell? {
+        val prim = getScrollbackRowAt(scrollbackIndex) ?: return null
+        val safeCol = col.coerceIn(0, (prim.capacity - 1).coerceAtLeast(0))
+        return buildCellFromPrimitive(prim, safeCol)
     }
 
     @Synchronized

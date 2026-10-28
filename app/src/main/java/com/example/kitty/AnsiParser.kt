@@ -13,7 +13,8 @@ class AnsiParser(
     private val onCwdChanged: ((String) -> Unit)? = null,
     private val onBell: (() -> Unit)? = null,
     private val onOscNotification: ((oscCode: Int, title: String, message: String, uri: String?, clipboardText: String?) -> Unit)? = null,
-    private val onResponseNeeded: ((ByteArray) -> Unit)? = null
+    private val onResponseNeeded: ((ByteArray) -> Unit)? = null,
+    var onRemoteMacroLookup: ((macroName: String) -> String?)? = null
 ) {
     private enum class State {
         NORMAL,
@@ -330,21 +331,7 @@ class AnsiParser(
             }
             'c' -> {
                 resetSgr()
-                buffer.softReset()
-                buffer.resetTabStops()
-                buffer.dynamicFgOverride = null
-                buffer.dynamicBgOverride = null
-                buffer.dynamicCursorOverride = null
-                buffer.resetDynamicPalette()
-                buffer.bracketedPasteMode = false
-                buffer.mouseTrackingMode = 0
-                buffer.sgrMouseMode = false
-                buffer.focusReportingMode = false
-                buffer.alternateScrollMode = false
-                buffer.synchronizedOutputMode = false
-                buffer.eraseScreen(2)
-                buffer.cursorRow = 0
-                buffer.cursorCol = 0
+                buffer.fullReset()
                 state = State.NORMAL
             }
             '=', '>', '\\' -> {
@@ -1376,7 +1363,11 @@ class AnsiParser(
         val payload = if (semiIdx >= 0) data.substring(semiIdx + 1) else ""
 
         when (command) {
-            0, 2 -> onTitleChanged?.invoke(payload)
+            0, 2 -> {
+                val sanitizedTitle = TerminalOscState.sanitizeTabTitle(payload)
+                buffer.oscState.setTabTitle9(sanitizedTitle)
+                onTitleChanged?.invoke(sanitizedTitle)
+            }
             4 -> handleOsc4Palette(payload, terminator)
             7 -> {
                 val cleanPath = if (payload.startsWith("file://")) {
@@ -1388,19 +1379,14 @@ class AnsiParser(
                 onCwdChanged?.invoke(cleanPath)
             }
             8 -> {
-                // OSC 8: ESC ] 8 ; params ; uri ST (Hyperlink)
+                // OSC 8: ESC ] 8 ; params ; URI ST (Per-cell Hyperlink; never emits a notification)
                 val secondSemi = payload.indexOf(';')
                 if (secondSemi != -1) {
-                    val uri = payload.substring(secondSemi + 1).trim()
-                    if (uri.isNotEmpty() && (uri.startsWith("http://") || uri.startsWith("https://"))) {
-                        onOscNotification?.invoke(
-                            8,
-                            "Terminal Hyperlink (OSC 8)",
-                            uri,
-                            uri,
-                            null
-                        )
-                    }
+                    val params = payload.substring(0, secondSemi)
+                    val uri = payload.substring(secondSemi + 1)
+                    buffer.setHyperlink(params, uri)
+                } else {
+                    buffer.clearActiveHyperlink()
                 }
             }
             9 -> handleOsc9(payload)
@@ -1431,24 +1417,161 @@ class AnsiParser(
     }
 
     private fun handleOsc9(payload: String) {
-        val trimmed = payload.trim()
-        if (trimmed.startsWith("4;")) {
-            // OSC 9;4;<state>;<progress> (ConEmu / iTerm2 progress reporting)
-            val parts = trimmed.split(';')
-            val stateCode = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
-            val progressVal = parts.getOrNull(2)?.trim()?.toIntOrNull() ?: 0
-            val mode = Osc9ProgressMode.fromCode(stateCode)
-            buffer.oscState.updateProgress9(mode, progressVal)
-            return
-        }
-        if (trimmed.isNotEmpty()) {
-            onOscNotification?.invoke(
-                9,
-                "Terminal Alert (OSC 9)",
-                trimmed,
-                null,
-                null
-            )
+        val policy = buffer.oscState.osc9PolicyConfig
+        when (val parsed = TerminalOscState.parseOsc9Payload(payload)) {
+            is ParsedOsc9.DesktopNotification -> {
+                if (policy.desktopNotification == OscCommandPolicy.IGNORE ||
+                    policy.desktopNotification == OscCommandPolicy.BLOCKED
+                ) {
+                    return
+                }
+                val msg = parsed.message
+                if (msg.isNotEmpty() && buffer.oscState.shouldDispatchOsc9Notification(msg)) {
+                    onOscNotification?.invoke(
+                        9,
+                        "Terminal Alert (OSC 9)",
+                        msg,
+                        null,
+                        null
+                    )
+                }
+            }
+            is ParsedOsc9.ConEmuCommand -> {
+                when (parsed.subcommand) {
+                    1 -> {
+                        // 9;1;ms — Sleep (clamped 0..10000 ms; never Thread.sleep inside parser)
+                        val ms = parsed.args.firstOrNull()?.trim()?.toIntOrNull()
+                            ?.coerceIn(0, TerminalOscState.MAX_OSC9_SLEEP_MS) ?: 0
+                        if (policy.sleep9_1 == OscCommandPolicy.ALLOW || policy.sleep9_1 == OscCommandPolicy.ASK) {
+                            buffer.oscState.requestSleep9(
+                                durationMs = ms,
+                                requiresConfirmation = (policy.sleep9_1 == OscCommandPolicy.ASK)
+                            )
+                        }
+                    }
+                    2 -> {
+                        // 9;2;"text" — In-app Message Box (queued & limited; falls back to notification if backgrounded)
+                        if (policy.messageBox9_2 == OscCommandPolicy.IGNORE ||
+                            policy.messageBox9_2 == OscCommandPolicy.BLOCKED
+                        ) {
+                            return
+                        }
+                        val req = buffer.oscState.enqueueMessageBox9(parsed.args.firstOrNull().orEmpty())
+                        if (req != null && !com.example.ui.terminal.TerminalNotificationManager.isAppInForeground.value) {
+                            onOscNotification?.invoke(
+                                9,
+                                "Terminal Message (OSC 9;2)",
+                                req.text,
+                                null,
+                                null
+                            )
+                        }
+                    }
+                    3 -> {
+                        // 9;3;"text" — Tab Title (shares sanitization & length cap with OSC 0/2; empty restores default)
+                        if (policy.tabTitle9_3 == OscCommandPolicy.IGNORE ||
+                            policy.tabTitle9_3 == OscCommandPolicy.BLOCKED
+                        ) {
+                            return
+                        }
+                        val sanitizedTitle = TerminalOscState.sanitizeTabTitle(parsed.args.firstOrNull().orEmpty())
+                        buffer.oscState.setTabTitle9(sanitizedTitle)
+                        onTitleChanged?.invoke(sanitizedTitle)
+                    }
+                    4 -> {
+                        // 9;4;state;pct — Progress (accepts bare 9;4, states 0..4, clamps 0..100, ignores pct for 0 & 3)
+                        if (policy.progress9_4 == OscCommandPolicy.IGNORE ||
+                            policy.progress9_4 == OscCommandPolicy.BLOCKED
+                        ) {
+                            return
+                        }
+                        if (parsed.args.isEmpty()) {
+                            buffer.oscState.updateProgress9(Osc9ProgressMode.HIDDEN, 0)
+                            return
+                        }
+                        val stateCode = parsed.args.getOrNull(0)?.trim()?.toIntOrNull() ?: 0
+                        val mode = Osc9ProgressMode.fromCodeOrNull(stateCode) ?: Osc9ProgressMode.HIDDEN
+                        val rawPct = parsed.args.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+                        val effectivePct = if (mode == Osc9ProgressMode.HIDDEN || mode == Osc9ProgressMode.INDETERMINATE) {
+                            0
+                        } else {
+                            rawPct.coerceIn(0, 100)
+                        }
+                        buffer.oscState.updateProgress9(mode, effectivePct)
+                    }
+                    5 -> {
+                        // 9;5 — Wait for a key (non-blocking banner)
+                        if (policy.waitKey9_5 == OscCommandPolicy.IGNORE ||
+                            policy.waitKey9_5 == OscCommandPolicy.BLOCKED
+                        ) {
+                            return
+                        }
+                        buffer.oscState.setWaitKey9(
+                            active = true,
+                            message = "Press Enter, Space or Esc to continue"
+                        )
+                    }
+                    6 -> {
+                        // 9;6;"macro" — Run a saved macro (opt-in only, with user confirmation; never executes arbitrary text)
+                        if (policy.runMacro9_6 == OscCommandPolicy.IGNORE ||
+                            policy.runMacro9_6 == OscCommandPolicy.BLOCKED
+                        ) {
+                            return
+                        }
+                        val macroName = parsed.args.firstOrNull().orEmpty().trim()
+                        if (macroName.isNotEmpty()) {
+                            val optInMacroId = onRemoteMacroLookup?.invoke(macroName)
+                            if (optInMacroId != null) {
+                                buffer.oscState.requestMacro9_6(macroName = macroName, macroId = optInMacroId)
+                            }
+                        }
+                    }
+                    7 -> {
+                        // 9;7;"cmd" — Run a process: ALWAYS BLOCKED. Never runs locally or remotely; records "blocked".
+                        buffer.oscState.recordBlockedCommand9_7(parsed.args.firstOrNull().orEmpty())
+                    }
+                    8 -> {
+                        // 9;8;"var" — Environment variable: ALWAYS IGNORED. Never reads app environment.
+                    }
+                    9 -> {
+                        // 9;9;"path" — Working directory (same state update as OSC 7; never notifies)
+                        if (policy.cwd9_9 == OscCommandPolicy.IGNORE ||
+                            policy.cwd9_9 == OscCommandPolicy.BLOCKED
+                        ) {
+                            return
+                        }
+                        val path = parsed.args.firstOrNull().orEmpty().trim()
+                        if (TerminalOscState.isValidOsc9Path(path)) {
+                            buffer.oscState.setCurrentDir1337(path)
+                            onCwdChanged?.invoke(path)
+                        }
+                    }
+                    10 -> {
+                        // 9;10;mode — xterm emulation (documented modes 0..2 accepted as no-op; unknown ignored)
+                        if (policy.xtermEmulation9_10 == OscCommandPolicy.IGNORE ||
+                            policy.xtermEmulation9_10 == OscCommandPolicy.BLOCKED
+                        ) {
+                            return
+                        }
+                        val mode = parsed.args.firstOrNull()?.trim()?.toIntOrNull()
+                        if (mode != null && mode in 0..2) {
+                            buffer.oscState.setXtermEmulationMode9_10(mode)
+                        }
+                    }
+                    11 -> {
+                        // 9;11;"text" — Comment: silently ignored (no notification, no transcript noise)
+                    }
+                    12 -> {
+                        // 9;12 — Prompt start: same as OSC 133;A, deduplicated on the same row
+                        if (policy.promptStart9_12 == OscCommandPolicy.IGNORE ||
+                            policy.promptStart9_12 == OscCommandPolicy.BLOCKED
+                        ) {
+                            return
+                        }
+                        buffer.oscState.onOsc133PromptStart(buffer.currentAbsoluteRow())
+                    }
+                }
+            }
         }
     }
 
