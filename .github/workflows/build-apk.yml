@@ -1,6 +1,10 @@
 name: Build Android APK
 
 on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
     inputs:
       build_type:
@@ -14,7 +18,7 @@ on:
       run_tests:
         description: 'Run unit & Robolectric tests before assembling APK'
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -91,12 +95,12 @@ jobs:
       - name: Make Gradlew Executable
         run: chmod +x ./gradlew
 
-      - name: Run Unit Tests (Optional)
-        if: ${{ inputs.run_tests == true }}
+      - name: Run Unit & Golden Replay Tests
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_tests == true }}
         run: ./gradlew testDebugUnitTest
 
       - name: Build Debug APK
-        if: ${{ inputs.build_type == 'debug' }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' }}
         run: ./gradlew assembleDebug
 
       - name: Build Release APK

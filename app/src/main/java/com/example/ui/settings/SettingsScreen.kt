@@ -670,6 +670,87 @@ fun SettingsScreen(
             }
         }
 
+        // Phase 18: Device Security, FLAG_SECURE & Biometric Key Gate Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("phase18_security_card")
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Session Privacy & Biometric Key Gate",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+                Text(
+                    text = "Protect terminal output from screenshots/Recents thumbnails and require device authentication before unlocking SSH private keys.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Block Screenshots & Recents Preview (FLAG_SECURE)",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp
+                        )
+                        Text(
+                            text = "Applies WindowManager.LayoutParams.FLAG_SECURE to hide terminal contents in app switcher",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = notificationConfig.flagSecureEnabled,
+                        onCheckedChange = { enabled ->
+                            TerminalNotificationManager.updateConfig(context, flagSecureEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("flag_secure_switch")
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Biometric / Device-Credential SSH Key Gate",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp
+                        )
+                        Text(
+                            text = "Require biometric or lock-screen confirmation before unlocking stored SSH private keys",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = notificationConfig.biometricKeyGateEnabled,
+                        onCheckedChange = { enabled ->
+                            if (!enabled) {
+                                com.example.data.security.BiometricKeyGate.lockNow()
+                            }
+                            TerminalNotificationManager.updateConfig(context, biometricKeyGateEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("biometric_key_gate_switch")
+                    )
+                }
+            }
+        }
+
         // 4. Device Speaker Audio & Terminal Bell Card
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),

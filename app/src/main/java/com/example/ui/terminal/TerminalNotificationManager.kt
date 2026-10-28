@@ -11,108 +11,108 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
+import com.example.data.agents.AgentRecord
+import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9PolicyConfig
 import com.example.kitty.OscCommandPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * Represents a parsed terminal escape notification or event from:
- * - OSC 9 (`ESC ] 9 ; message ST`)
- * - OSC 99 (`ESC ] 99 ; metadata ; payload ST` - Kitty notification protocol)
- * - OSC 777 (`ESC ] 777 ; notify ; title ; body ST`)
- * - OSC 52 (`ESC ] 52 ; c ; base64 ST` - Clipboard sync with optional notification)
- */
-enum class OscAlertCategory(val channelId: String, val displayName: String) {
-    LONG_RUNNING_TASK_COMPLETION(
-        channelId = TerminalNotificationManager.CHANNEL_LONG_RUNNING_TASK,
-        displayName = "Long-running Task Completion"
-    ),
-    SYSTEM_OSC_ERROR_STATE(
-        channelId = TerminalNotificationManager.CHANNEL_SYSTEM_OSC_ERROR,
-        displayName = "System/OSC Error States"
-    ),
-    GENERAL_OSC_ALERT(
-        channelId = TerminalNotificationManager.CHANNEL_POPUP_HIGH,
-        displayName = "Terminal Alerts & OSC Notifications"
-    )
-}
-
 data class TerminalOscNotification(
+    val id: Long = System.nanoTime(),
     val oscCode: Int,
     val title: String,
     val message: String,
     val uri: String? = null,
     val clipboardText: String? = null,
-    val sessionTitle: String? = null,
-    val tabId: String? = null,
+    val sessionTitle: String? = "Terminal",
+    val tabId: String = "",
+    val hostId: String = "local",
+    val hostLabel: String = sessionTitle ?: "Terminal",
+    val agentId: String = "default",
+    val agentState: Osc7501State? = null,
+    val agentKind: String? = null,
+    val timestamp: Long = System.currentTimeMillis(),
     val isErrorState: Boolean = false,
-    val isTaskCompletion: Boolean = false,
-    val timestamp: Long = System.currentTimeMillis()
+    val isTaskCompletion: Boolean = false
 )
 
-/**
- * User-configurable settings for terminal notifications, sounds, OSC 9 policies, and Ctrl+P shortcut.
- * Users can enable Pop-up, Vibrate, and Sound individually or in any combination of all three.
- */
+enum class NotificationDisplayMode {
+    IN_APP_BANNER,
+    SYSTEM_TRAY,
+    BOTH
+}
+
 data class TerminalNotificationConfig(
     val popupEnabled: Boolean = true,
     val vibrateEnabled: Boolean = true,
     val soundEnabled: Boolean = true,
+    val osc9Enabled: Boolean = true,
+    val osc99Enabled: Boolean = true,
+    val osc777Enabled: Boolean = true,
+    val osc7501Enabled: Boolean = true,
+    val osc7501Notifications: Boolean = true,
+    val osc133CommandAlertsEnabled: Boolean = true,
+    val osc133Notifications: Boolean = true,
+    val osc8HyperlinksEnabled: Boolean = true,
+    val osc52ClipboardWriteEnabled: Boolean = true,
+    val osc52ClipboardReadPromptEnabled: Boolean = true,
+    val osc52ReadPromptEnabled: Boolean = true,
+    val osc88ResumePromptEnabled: Boolean = true,
+    val osc52MaxBytes: Int = 1024 * 1024,
+    val displayMode: NotificationDisplayMode = NotificationDisplayMode.BOTH,
     val speakerBellEnabled: Boolean = true,
     val vibrateOnBell: Boolean = true,
     val bellFrequencyHz: Int = 880,
-    val osc52ClipboardNotifications: Boolean = true,
-    val osc52ReadPromptEnabled: Boolean = true,
-    val osc8HyperlinkNotifications: Boolean = false,
-    val osc7501Notifications: Boolean = true,
-    val osc133Notifications: Boolean = true,
-    val osc88ResumePromptEnabled: Boolean = true,
-    val osc9PolicyConfig: Osc9PolicyConfig = Osc9PolicyConfig(),
+    val commandMenuRequiresCtrl: Boolean = true,
     val commandMenuShortcutKey: String = "P",
-    val commandMenuRequiresCtrl: Boolean = true
+    val osc9PolicyConfig: Osc9PolicyConfig = Osc9PolicyConfig(),
+    val decMode2034Policy: OscCommandPolicy = OscCommandPolicy.ALLOW,
+    val flagSecureEnabled: Boolean = false,
+    val biometricKeyGateEnabled: Boolean = false
+)
+
+/**
+ * Structured representation of an ADE notification built for Phase 20 (used both by Android
+ * NotificationCompat builder and deterministic unit tests).
+ */
+data class AdeNotificationSpec(
+    val channelId: String,
+    val channelLabel: String,
+    val sessionId: String,
+    val agentId: String,
+    val hostGroupKey: String,
+    val title: String,
+    val body: String,
+    val actionToken: String?,
+    val hasApproveAction: Boolean,
+    val hasDenyAction: Boolean,
+    val hasInlineReplyAction: Boolean,
+    val authenticationRequiredOnApprove: Boolean
 )
 
 object TerminalNotificationManager {
-    private const val PREFS_NAME = "kittyssh_notification_prefs"
-    private const val KEY_POPUP = "notif_popup_enabled"
-    private const val KEY_VIBRATE = "notif_vibrate_enabled"
-    private const val KEY_SOUND = "notif_sound_enabled"
-    private const val KEY_SPEAKER_BELL = "speaker_bell_enabled"
-    private const val KEY_VIBRATE_BELL = "vibrate_on_bell"
-    private const val KEY_BELL_FREQ = "bell_frequency_hz"
-    private const val KEY_OSC52_NOTIF = "osc52_clipboard_notif"
-    private const val KEY_OSC52_READ_PROMPT = "osc52_read_prompt"
-    private const val KEY_OSC8_NOTIF = "osc8_hyperlink_notif"
-    private const val KEY_OSC7501_NOTIF = "osc7501_status_notif"
-    private const val KEY_OSC133_NOTIF = "osc133_command_notif"
-    private const val KEY_OSC88_PROMPT = "osc88_resume_prompt"
-    private const val KEY_OSC9_NOTIF_POLICY = "osc9_policy_notif"
-    private const val KEY_OSC9_1_POLICY = "osc9_policy_sleep_1"
-    private const val KEY_OSC9_2_POLICY = "osc9_policy_msgbox_2"
-    private const val KEY_OSC9_3_POLICY = "osc9_policy_title_3"
-    private const val KEY_OSC9_4_POLICY = "osc9_policy_progress_4"
-    private const val KEY_OSC9_5_POLICY = "osc9_policy_waitkey_5"
-    private const val KEY_OSC9_6_POLICY = "osc9_policy_macro_6"
-    private const val KEY_OSC9_9_POLICY = "osc9_policy_cwd_9"
-    private const val KEY_OSC9_10_POLICY = "osc9_policy_xterm_10"
-    private const val KEY_OSC9_11_POLICY = "osc9_policy_comment_11"
-    private const val KEY_OSC9_12_POLICY = "osc9_policy_prompt_12"
-    private const val KEY_CMD_SHORTCUT_KEY = "cmd_menu_shortcut_key"
-    private const val KEY_CMD_SHORTCUT_CTRL = "cmd_menu_shortcut_ctrl"
-    private const val KEY_INIT_NOTIF_PERM_REQUESTED = "init_session_notif_perm_requested"
+    const val CHANNEL_ID_ALERTS = "kitty_terminal_osc_alerts"
+    const val CHANNEL_ID_CLIPBOARD = "kitty_terminal_osc_clipboard"
 
-    const val CHANNEL_LONG_RUNNING_TASK = "kittyssh_channel_long_task_completion"
-    const val CHANNEL_SYSTEM_OSC_ERROR = "kittyssh_channel_system_osc_error"
-    const val CHANNEL_POPUP_HIGH = "kittyssh_terminal_alerts_high"
-    const val CHANNEL_SILENT_BANNER = "kittyssh_terminal_alerts_silent"
+    // Phase 20 Dedicated ADE Notification Channels
+    const val CHANNEL_ADE_NEEDS_YOU = "kitty_ade_needs_you_channel"
+    const val CHANNEL_ADE_FINISHED = "kitty_ade_finished_channel"
+    const val CHANNEL_ADE_RUNNING = "kitty_ade_running_channel"
 
-    private val notificationIdGenerator = AtomicInteger(5000)
+    private const val PREFS_NAME = "kitty_terminal_notifications_prefs"
+    private const val TAB_RATE_LIMIT_WINDOW_MS = 1_500L
+
+    private val notificationIdGenerator = AtomicInteger(4000)
 
     private val _configFlow = MutableStateFlow(TerminalNotificationConfig())
     val configFlow: StateFlow<TerminalNotificationConfig> = _configFlow.asStateFlow()
@@ -123,464 +123,652 @@ object TerminalNotificationManager {
     private val _latestInAppAlert = MutableStateFlow<TerminalOscNotification?>(null)
     val latestInAppAlert: StateFlow<TerminalOscNotification?> = _latestInAppAlert.asStateFlow()
 
-    private val _notificationHistory = MutableStateFlow<List<TerminalOscNotification>>(emptyList())
-    val notificationHistory: StateFlow<List<TerminalOscNotification>> = _notificationHistory.asStateFlow()
+    // Tracks tabs where OSC 7501 is actively reporting so legacy OSC 9/777/99 alerts on the same tab are deduplicated
+    private val activeOsc7501Tabs = ConcurrentHashMap<String, Long>()
 
-    @Volatile
-    private var lastDispatchedSignature: String = ""
-    @Volatile
-    private var lastDispatchedAtMs: Long = 0L
+    // Tracks the last emitted ADE state signature per (tabId, agentId) to suppress duplicate re-reports
+    private val lastReportedAdeSignatures = ConcurrentHashMap<String, String>()
 
-    fun setAppInForeground(inForeground: Boolean) {
-        _isAppInForeground.value = inForeground
-    }
+    // Per-tab rate limiting timestamps
+    private val lastTabNotificationAtMs = ConcurrentHashMap<String, Long>()
 
-    /**
-     * Checks whether Android 13+ (`TIRAMISU`) `POST_NOTIFICATIONS` permission is currently granted.
-     */
-    fun isPostNotificationsGranted(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
-
-    /**
-     * Returns true on Android 13+ when the user first initiates an SSH session and
-     * `POST_NOTIFICATIONS` has not been granted or requested on session initiation yet.
-     */
-    fun shouldRequestNotificationPermissionOnSessionInit(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
-        if (isPostNotificationsGranted(context)) return false
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return !prefs.getBoolean(KEY_INIT_NOTIF_PERM_REQUESTED, false)
-    }
-
-    fun markNotificationPermissionRequestedOnSessionInit(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_INIT_NOTIF_PERM_REQUESTED, true)
-            .apply()
-    }
-
-    private fun parsePolicyPref(raw: String?, default: OscCommandPolicy): OscCommandPolicy {
-        if (raw.isNullOrBlank()) return default
-        return OscCommandPolicy.entries.find { it.name.equals(raw, ignoreCase = true) } ?: default
-    }
-
-    fun init(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val defaultOsc9 = Osc9PolicyConfig()
-        _configFlow.value = TerminalNotificationConfig(
-            popupEnabled = prefs.getBoolean(KEY_POPUP, true),
-            vibrateEnabled = prefs.getBoolean(KEY_VIBRATE, true),
-            soundEnabled = prefs.getBoolean(KEY_SOUND, true),
-            speakerBellEnabled = prefs.getBoolean(KEY_SPEAKER_BELL, true),
-            vibrateOnBell = prefs.getBoolean(KEY_VIBRATE_BELL, true),
-            bellFrequencyHz = prefs.getInt(KEY_BELL_FREQ, 880).coerceIn(300, 2400),
-            osc52ClipboardNotifications = prefs.getBoolean(KEY_OSC52_NOTIF, true),
-            osc52ReadPromptEnabled = prefs.getBoolean(KEY_OSC52_READ_PROMPT, true),
-            osc8HyperlinkNotifications = prefs.getBoolean(KEY_OSC8_NOTIF, false),
-            osc7501Notifications = prefs.getBoolean(KEY_OSC7501_NOTIF, true),
-            osc133Notifications = prefs.getBoolean(KEY_OSC133_NOTIF, true),
-            osc88ResumePromptEnabled = prefs.getBoolean(KEY_OSC88_PROMPT, true),
-            osc9PolicyConfig = Osc9PolicyConfig(
-                desktopNotification = parsePolicyPref(prefs.getString(KEY_OSC9_NOTIF_POLICY, null), defaultOsc9.desktopNotification),
-                sleep9_1 = parsePolicyPref(prefs.getString(KEY_OSC9_1_POLICY, null), defaultOsc9.sleep9_1),
-                messageBox9_2 = parsePolicyPref(prefs.getString(KEY_OSC9_2_POLICY, null), defaultOsc9.messageBox9_2),
-                tabTitle9_3 = parsePolicyPref(prefs.getString(KEY_OSC9_3_POLICY, null), defaultOsc9.tabTitle9_3),
-                progress9_4 = parsePolicyPref(prefs.getString(KEY_OSC9_4_POLICY, null), defaultOsc9.progress9_4),
-                waitKey9_5 = parsePolicyPref(prefs.getString(KEY_OSC9_5_POLICY, null), defaultOsc9.waitKey9_5),
-                runMacro9_6 = parsePolicyPref(prefs.getString(KEY_OSC9_6_POLICY, null), defaultOsc9.runMacro9_6),
-                cwd9_9 = parsePolicyPref(prefs.getString(KEY_OSC9_9_POLICY, null), defaultOsc9.cwd9_9),
-                xtermEmulation9_10 = parsePolicyPref(prefs.getString(KEY_OSC9_10_POLICY, null), defaultOsc9.xtermEmulation9_10),
-                comment9_11 = parsePolicyPref(prefs.getString(KEY_OSC9_11_POLICY, null), defaultOsc9.comment9_11),
-                promptStart9_12 = parsePolicyPref(prefs.getString(KEY_OSC9_12_POLICY, null), defaultOsc9.promptStart9_12)
-            ),
-            commandMenuShortcutKey = (prefs.getString(KEY_CMD_SHORTCUT_KEY, "P") ?: "P").uppercase().take(1).ifEmpty { "P" },
-            commandMenuRequiresCtrl = prefs.getBoolean(KEY_CMD_SHORTCUT_CTRL, true)
-        )
+    fun init(context: Context?) {
+        if (context == null) return
         ensureNotificationChannels(context)
+        _configFlow.value = loadConfig(context)
     }
 
-    fun getConfig(context: Context): TerminalNotificationConfig {
+    fun getConfig(context: Context? = null): TerminalNotificationConfig {
+        if (context != null && _configFlow.value == TerminalNotificationConfig()) {
+            _configFlow.value = loadConfig(context)
+        }
         return _configFlow.value
     }
 
-    fun updateConfig(
-        context: Context,
-        popupEnabled: Boolean? = null,
-        vibrateEnabled: Boolean? = null,
-        soundEnabled: Boolean? = null,
-        speakerBellEnabled: Boolean? = null,
-        vibrateOnBell: Boolean? = null,
-        bellFrequencyHz: Int? = null,
-        osc52ClipboardNotifications: Boolean? = null,
-        osc52ReadPromptEnabled: Boolean? = null,
-        osc8HyperlinkNotifications: Boolean? = null,
-        osc7501Notifications: Boolean? = null,
-        osc133Notifications: Boolean? = null,
-        osc88ResumePromptEnabled: Boolean? = null,
-        osc9PolicyConfig: Osc9PolicyConfig? = null,
-        commandMenuShortcutKey: String? = null,
-        commandMenuRequiresCtrl: Boolean? = null
-    ) {
-        val cur = _configFlow.value
-        val nextKey = (commandMenuShortcutKey ?: cur.commandMenuShortcutKey).trim().uppercase().take(1).ifEmpty { "P" }
-        val updatedOsc9 = osc9PolicyConfig ?: cur.osc9PolicyConfig
-        val updated = cur.copy(
-            popupEnabled = popupEnabled ?: cur.popupEnabled,
-            vibrateEnabled = vibrateEnabled ?: cur.vibrateEnabled,
-            soundEnabled = soundEnabled ?: cur.soundEnabled,
-            speakerBellEnabled = speakerBellEnabled ?: cur.speakerBellEnabled,
-            vibrateOnBell = vibrateOnBell ?: cur.vibrateOnBell,
-            bellFrequencyHz = (bellFrequencyHz ?: cur.bellFrequencyHz).coerceIn(300, 2400),
-            osc52ClipboardNotifications = osc52ClipboardNotifications ?: cur.osc52ClipboardNotifications,
-            osc52ReadPromptEnabled = osc52ReadPromptEnabled ?: cur.osc52ReadPromptEnabled,
-            osc8HyperlinkNotifications = osc8HyperlinkNotifications ?: cur.osc8HyperlinkNotifications,
-            osc7501Notifications = osc7501Notifications ?: cur.osc7501Notifications,
-            osc133Notifications = osc133Notifications ?: cur.osc133Notifications,
-            osc88ResumePromptEnabled = osc88ResumePromptEnabled ?: cur.osc88ResumePromptEnabled,
-            osc9PolicyConfig = updatedOsc9,
-            commandMenuShortcutKey = nextKey,
-            commandMenuRequiresCtrl = commandMenuRequiresCtrl ?: cur.commandMenuRequiresCtrl
-        )
-        _configFlow.value = updated
-
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_POPUP, updated.popupEnabled)
-            .putBoolean(KEY_VIBRATE, updated.vibrateEnabled)
-            .putBoolean(KEY_SOUND, updated.soundEnabled)
-            .putBoolean(KEY_SPEAKER_BELL, updated.speakerBellEnabled)
-            .putBoolean(KEY_VIBRATE_BELL, updated.vibrateOnBell)
-            .putInt(KEY_BELL_FREQ, updated.bellFrequencyHz)
-            .putBoolean(KEY_OSC52_NOTIF, updated.osc52ClipboardNotifications)
-            .putBoolean(KEY_OSC52_READ_PROMPT, updated.osc52ReadPromptEnabled)
-            .putBoolean(KEY_OSC8_NOTIF, updated.osc8HyperlinkNotifications)
-            .putBoolean(KEY_OSC7501_NOTIF, updated.osc7501Notifications)
-            .putBoolean(KEY_OSC133_NOTIF, updated.osc133Notifications)
-            .putBoolean(KEY_OSC88_PROMPT, updated.osc88ResumePromptEnabled)
-            .putString(KEY_OSC9_NOTIF_POLICY, updatedOsc9.desktopNotification.name)
-            .putString(KEY_OSC9_1_POLICY, updatedOsc9.sleep9_1.name)
-            .putString(KEY_OSC9_2_POLICY, updatedOsc9.messageBox9_2.name)
-            .putString(KEY_OSC9_3_POLICY, updatedOsc9.tabTitle9_3.name)
-            .putString(KEY_OSC9_4_POLICY, updatedOsc9.progress9_4.name)
-            .putString(KEY_OSC9_5_POLICY, updatedOsc9.waitKey9_5.name)
-            .putString(KEY_OSC9_6_POLICY, updatedOsc9.runMacro9_6.name)
-            .putString(KEY_OSC9_9_POLICY, updatedOsc9.cwd9_9.name)
-            .putString(KEY_OSC9_10_POLICY, updatedOsc9.xtermEmulation9_10.name)
-            .putString(KEY_OSC9_11_POLICY, updatedOsc9.comment9_11.name)
-            .putString(KEY_OSC9_12_POLICY, updatedOsc9.promptStart9_12.name)
-            .putString(KEY_CMD_SHORTCUT_KEY, updated.commandMenuShortcutKey)
-            .putBoolean(KEY_CMD_SHORTCUT_CTRL, updated.commandMenuRequiresCtrl)
-            .apply()
+    fun setAppInForeground(inForeground: Boolean) {
+        _isAppInForeground.value = inForeground
     }
 
     fun dismissInAppAlert() {
         _latestInAppAlert.value = null
     }
 
-    /**
-     * Categorizes an incoming OSC notification into one of the distinct Android NotificationChannel categories:
-     * - [OscAlertCategory.SYSTEM_OSC_ERROR_STATE] ('System/OSC Error States')
-     * - [OscAlertCategory.LONG_RUNNING_TASK_COMPLETION] ('Long-running Task Completion')
-     * - [OscAlertCategory.GENERAL_OSC_ALERT] ('Terminal Alerts & OSC Notifications')
-     */
-    fun resolveAlertCategory(event: TerminalOscNotification): OscAlertCategory {
-        if (event.isErrorState) {
-            return OscAlertCategory.SYSTEM_OSC_ERROR_STATE
-        }
-        if (event.isTaskCompletion) {
-            return OscAlertCategory.LONG_RUNNING_TASK_COMPLETION
-        }
-
-        val combinedText = "${event.title} ${event.message}".lowercase()
-        val looksLikeErrorOrBlocked = combinedText.contains("error") ||
-            combinedText.contains("failed") ||
-            combinedText.contains("blocked") ||
-            combinedText.contains("input needed") ||
-            combinedText.contains("permission") ||
-            combinedText.contains("denied") ||
-            combinedText.contains("critical") ||
-            (combinedText.contains("exit ") && !combinedText.contains("exit 0") && !combinedText.contains("exit code 0"))
-
-        if (looksLikeErrorOrBlocked && event.oscCode in setOf(9, 99, 777, 7501, 133, 1337)) {
-            return OscAlertCategory.SYSTEM_OSC_ERROR_STATE
-        }
-
-        val looksLikeCompletion = event.oscCode == 133 ||
-            (event.oscCode == 7501 && combinedText.contains("completed")) ||
-            combinedText.contains("completed") ||
-            combinedText.contains("finished") ||
-            combinedText.contains("succeeded") ||
-            combinedText.contains("done")
-
-        if (looksLikeCompletion && event.oscCode in setOf(9, 99, 777, 7501, 133)) {
-            return OscAlertCategory.LONG_RUNNING_TASK_COMPLETION
-        }
-
-        return OscAlertCategory.GENERAL_OSC_ALERT
+    fun shouldRequestNotificationPermissionOnSessionInit(context: Context?): Boolean {
+        if (context == null) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) return false
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return !prefs.getBoolean("notif_perm_prompted_session_init", false)
     }
 
-    fun resolveChannelId(
-        event: TerminalOscNotification,
-        cfg: TerminalNotificationConfig = _configFlow.value,
-        fromBackgroundMonitor: Boolean = !_isAppInForeground.value
-    ): String {
-        val isHighPriorityBackgroundOsc = fromBackgroundMonitor && event.oscCode in setOf(9, 99, 777, 7501, 133, 1337)
-        if (!cfg.popupEnabled && !isHighPriorityBackgroundOsc) {
-            return CHANNEL_SILENT_BANNER
+    fun markNotificationPermissionRequestedOnSessionInit(context: Context?) {
+        if (context == null) return
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("notif_perm_prompted_session_init", true)
+            .apply()
+    }
+
+    fun updateConfig(
+        context: Context?,
+        popupEnabled: Boolean? = null,
+        vibrateEnabled: Boolean? = null,
+        soundEnabled: Boolean? = null,
+        osc7501Notifications: Boolean? = null,
+        osc133Notifications: Boolean? = null,
+        osc52ReadPromptEnabled: Boolean? = null,
+        osc88ResumePromptEnabled: Boolean? = null,
+        speakerBellEnabled: Boolean? = null,
+        vibrateOnBell: Boolean? = null,
+        bellFrequencyHz: Int? = null,
+        commandMenuRequiresCtrl: Boolean? = null,
+        commandMenuShortcutKey: String? = null,
+        osc9PolicyConfig: Osc9PolicyConfig? = null,
+        decMode2034Policy: OscCommandPolicy? = null,
+        flagSecureEnabled: Boolean? = null,
+        biometricKeyGateEnabled: Boolean? = null
+    ) {
+        val current = _configFlow.value
+        val updated = current.copy(
+            popupEnabled = popupEnabled ?: current.popupEnabled,
+            vibrateEnabled = vibrateEnabled ?: current.vibrateEnabled,
+            soundEnabled = soundEnabled ?: current.soundEnabled,
+            osc7501Enabled = osc7501Notifications ?: current.osc7501Enabled,
+            osc7501Notifications = osc7501Notifications ?: current.osc7501Notifications,
+            osc133CommandAlertsEnabled = osc133Notifications ?: current.osc133CommandAlertsEnabled,
+            osc133Notifications = osc133Notifications ?: current.osc133Notifications,
+            osc52ClipboardReadPromptEnabled = osc52ReadPromptEnabled ?: current.osc52ClipboardReadPromptEnabled,
+            osc52ReadPromptEnabled = osc52ReadPromptEnabled ?: current.osc52ReadPromptEnabled,
+            osc88ResumePromptEnabled = osc88ResumePromptEnabled ?: current.osc88ResumePromptEnabled,
+            speakerBellEnabled = speakerBellEnabled ?: current.speakerBellEnabled,
+            vibrateOnBell = vibrateOnBell ?: current.vibrateOnBell,
+            bellFrequencyHz = bellFrequencyHz ?: current.bellFrequencyHz,
+            commandMenuRequiresCtrl = commandMenuRequiresCtrl ?: current.commandMenuRequiresCtrl,
+            commandMenuShortcutKey = commandMenuShortcutKey ?: current.commandMenuShortcutKey,
+            osc9PolicyConfig = osc9PolicyConfig ?: current.osc9PolicyConfig,
+            decMode2034Policy = decMode2034Policy ?: current.decMode2034Policy,
+            flagSecureEnabled = flagSecureEnabled ?: current.flagSecureEnabled,
+            biometricKeyGateEnabled = biometricKeyGateEnabled ?: current.biometricKeyGateEnabled
+        )
+        _configFlow.value = updated
+        if (context != null) {
+            saveConfig(context, updated)
         }
-        return resolveAlertCategory(event).channelId
+    }
+
+    fun ensureNotificationChannels(context: Context) {
+        ensureChannelsCreated(context)
+    }
+
+    fun ensureChannelsCreated(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            val alertsChannel = NotificationChannel(
+                CHANNEL_ID_ALERTS,
+                "Terminal Alerts (OSC 9 / 99 / 777)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Desktop notifications triggered by terminal commands and scripts"
+                enableVibration(true)
+            }
+
+            val clipboardChannel = NotificationChannel(
+                CHANNEL_ID_CLIPBOARD,
+                "Terminal Clipboard Events (OSC 52)",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Notifications when remote SSH sessions copy text to your local clipboard"
+            }
+
+            val adeNeedsYouChannel = NotificationChannel(
+                CHANNEL_ADE_NEEDS_YOU,
+                "Needs you",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "High-priority alerts when an AI agent or command is blocked waiting for approval or input (OSC 7501)"
+                enableVibration(true)
+            }
+
+            val adeFinishedChannel = NotificationChannel(
+                CHANNEL_ADE_FINISHED,
+                "Finished",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Notifications when an AI agent or long-running task finishes or errors (OSC 7501 done/error)"
+            }
+
+            val adeRunningChannel = NotificationChannel(
+                CHANNEL_ADE_RUNNING,
+                "Running",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Low-importance ongoing summary of active SSH sessions and working agents"
+                setShowBadge(false)
+            }
+
+            manager.createNotificationChannel(alertsChannel)
+            manager.createNotificationChannel(clipboardChannel)
+            manager.createNotificationChannel(adeNeedsYouChannel)
+            manager.createNotificationChannel(adeFinishedChannel)
+            manager.createNotificationChannel(adeRunningChannel)
+        }
+    }
+
+    fun resetDeduplicationState() {
+        activeOsc7501Tabs.clear()
+        lastReportedAdeSignatures.clear()
+        lastTabNotificationAtMs.clear()
     }
 
     /**
-     * Dispatches a terminal notification with the user's configured mixture of:
-     * 1. Pop-up (In-app heads-up banner + Android system high-importance heads-up notification)
-     * 2. Vibrate (Haptic pulse sequence)
-     * 3. Noise / Sound (Synthesized speaker chime played through Android device speakers)
-     *
-     * When the application is in the background (`fromBackgroundMonitor == true` or `!isAppInForeground.value`),
-     * OSC 9, 99, 777, 7501, and 133 codes automatically post a high-priority Android system notification
-     * using the appropriate 'Long-running Task Completion' or 'System/OSC Error States' channel.
+     * Marks `OSC 7501` as actively reporting on [tabId] so legacy `OSC 9`/`777`/`99` notifications
+     * on the same tab can be deduplicated.
      */
+    fun markOsc7501ActiveForTab(tabId: String, nowMs: Long = System.currentTimeMillis()) {
+        if (tabId.isNotBlank()) {
+            activeOsc7501Tabs[tabId] = nowMs
+        }
+    }
+
+    fun clearOsc7501ForTab(tabId: String) {
+        if (tabId.isNotBlank()) {
+            activeOsc7501Tabs.remove(tabId)
+            val prefix = "$tabId::"
+            for (k in lastReportedAdeSignatures.keys().toList()) {
+                if (k.startsWith(prefix)) {
+                    lastReportedAdeSignatures.remove(k)
+                }
+            }
+            lastTabNotificationAtMs.remove(tabId)
+        }
+    }
+
+    /**
+     * Returns true if a legacy `OSC 9`, `OSC 777`, or `OSC 99` notification on [tabId] should be
+     * suppressed because `OSC 7501` is actively reporting structured status for that tab.
+     */
+    fun shouldSuppressLegacyOscNotification(
+        oscCode: Int,
+        tabId: String,
+        nowMs: Long = System.currentTimeMillis(),
+        activeWindowMs: Long = 10 * 60 * 1000L
+    ): Boolean {
+        if (tabId.isBlank()) return false
+        if (oscCode != 9 && oscCode != 777 && oscCode != 99) return false
+        val last7501At = activeOsc7501Tabs[tabId] ?: return false
+        return (nowMs - last7501At) in 0..activeWindowMs
+    }
+
+    /**
+     * Evaluates an [AgentRecord] transition while unfocused and builds an [AdeNotificationSpec]
+     * if it should trigger a **Needs you** (`blocked`) or **Finished** (`done`/`error`) notification.
+     * Suppresses duplicate re-reports and enforces per-tab rate limiting.
+     */
+    fun buildAdeNotificationSpecForTransition(
+        record: AgentRecord,
+        isTabFocused: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+        enforceRateLimit: Boolean = false
+    ): AdeNotificationSpec? {
+        markOsc7501ActiveForTab(record.tabId, nowMs)
+
+        val signature = "${record.state.wireName}|${record.kind.orEmpty()}|${record.title}|${record.message.orEmpty()}"
+        val key = "${record.tabId}::${record.id}"
+        val previousSignature = lastReportedAdeSignatures.put(key, signature)
+
+        // Suppress duplicate re-reports of the exact same state/payload
+        if (previousSignature == signature) {
+            return null
+        }
+
+        // Only notify when unfocused
+        if (isTabFocused) {
+            return null
+        }
+
+        val targetChannel = when (record.state) {
+            Osc7501State.BLOCKED -> CHANNEL_ADE_NEEDS_YOU to "Needs you"
+            Osc7501State.DONE, Osc7501State.ERROR -> CHANNEL_ADE_FINISHED to "Finished"
+            else -> return null
+        }
+
+        if (enforceRateLimit && record.tabId.isNotBlank()) {
+            val lastTabAt = lastTabNotificationAtMs[record.tabId] ?: 0L
+            if (lastTabAt > 0L && (nowMs - lastTabAt) < TAB_RATE_LIMIT_WINDOW_MS && record.state != Osc7501State.BLOCKED) {
+                return null
+            }
+            lastTabNotificationAtMs[record.tabId] = nowMs
+        }
+
+        val isBlocked = record.state == Osc7501State.BLOCKED
+        val token = if (isBlocked) {
+            AgentNotificationActionReceiver.issueActionToken(record.tabId, record.id, nowMs)
+        } else {
+            null
+        }
+
+        val kindSuffix = record.kind?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        val title = when (record.state) {
+            Osc7501State.BLOCKED -> "[${record.hostLabel}] ${record.app}: Needs you$kindSuffix"
+            Osc7501State.ERROR -> "[${record.hostLabel}] ${record.app}: Error"
+            Osc7501State.DONE -> "[${record.hostLabel}] ${record.app}: Finished"
+            else -> "[${record.hostLabel}] ${record.app}"
+        }
+        val body = listOfNotNull(
+            record.title.takeIf { it.isNotBlank() },
+            record.message?.takeIf { it.isNotBlank() }
+        ).joinToString(" — ").ifBlank { "Session ${record.tabTitle}" }
+
+        return AdeNotificationSpec(
+            channelId = targetChannel.first,
+            channelLabel = targetChannel.second,
+            sessionId = record.tabId,
+            agentId = record.id,
+            hostGroupKey = "ade_host_${record.hostId.ifBlank { "local" }}",
+            title = title,
+            body = body,
+            actionToken = token,
+            hasApproveAction = isBlocked,
+            hasDenyAction = isBlocked,
+            hasInlineReplyAction = isBlocked,
+            authenticationRequiredOnApprove = isBlocked
+        )
+    }
+
+    /**
+     * Posts a structured ADE notification (**Needs you** or **Finished**) to the Android system tray
+     * with interactive `Approve`, `Deny`, and inline `RemoteInput` `Reply` actions for `blocked` states.
+     */
+    fun postAdeNotification(
+        context: Context,
+        spec: AdeNotificationSpec,
+        config: TerminalNotificationConfig = getConfig(context)
+    ): Int? {
+        if (!config.osc7501Enabled || !config.osc7501Notifications) return null
+        ensureChannelsCreated(context)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return null
+        }
+
+        val notifId = (spec.sessionId + "::" + spec.agentId).hashCode().let {
+            if (it == 0) notificationIdGenerator.incrementAndGet() else kotlin.math.abs(it)
+        }
+
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("extra_focus_tab_id", spec.sessionId)
+            putExtra("extra_focus_agent_id", spec.agentId)
+        }
+        val tapPendingIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val priority = if (spec.channelId == CHANNEL_ADE_NEEDS_YOU) {
+            NotificationCompat.PRIORITY_HIGH
+        } else {
+            NotificationCompat.PRIORITY_DEFAULT
+        }
+
+        val builder = NotificationCompat.Builder(context, spec.channelId)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(spec.title)
+            .setContentText(spec.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(spec.body))
+            .setPriority(priority)
+            .setCategory(if (spec.channelId == CHANNEL_ADE_NEEDS_YOU) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_STATUS)
+            .setGroup(spec.hostGroupKey)
+            .setAutoCancel(true)
+            .setContentIntent(tapPendingIntent)
+
+        if (spec.actionToken != null) {
+            // 1. Approve Action (authentication required for destructive/permission approvals)
+            if (spec.hasApproveAction) {
+                val approveIntent = Intent(context, AgentNotificationActionReceiver::class.java).apply {
+                    action = AgentNotificationActionReceiver.ACTION_AGENT_APPROVE
+                    putExtra(AgentNotificationActionReceiver.EXTRA_SESSION_ID, spec.sessionId)
+                    putExtra(AgentNotificationActionReceiver.EXTRA_AGENT_ID, spec.agentId)
+                    putExtra(AgentNotificationActionReceiver.EXTRA_ACTION_TOKEN, spec.actionToken)
+                    putExtra(AgentNotificationActionReceiver.EXTRA_NOTIFICATION_ID, notifId)
+                }
+                val approvePi = PendingIntent.getBroadcast(
+                    context,
+                    notifId + 1,
+                    approveIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val approveAction = NotificationCompat.Action.Builder(
+                    android.R.drawable.ic_input_add,
+                    "Approve",
+                    approvePi
+                )
+                    .setAuthenticationRequired(spec.authenticationRequiredOnApprove)
+                    .build()
+                builder.addAction(approveAction)
+            }
+
+            // 2. Deny Action
+            if (spec.hasDenyAction) {
+                val denyIntent = Intent(context, AgentNotificationActionReceiver::class.java).apply {
+                    action = AgentNotificationActionReceiver.ACTION_AGENT_DENY
+                    putExtra(AgentNotificationActionReceiver.EXTRA_SESSION_ID, spec.sessionId)
+                    putExtra(AgentNotificationActionReceiver.EXTRA_AGENT_ID, spec.agentId)
+                    putExtra(AgentNotificationActionReceiver.EXTRA_ACTION_TOKEN, spec.actionToken)
+                    putExtra(AgentNotificationActionReceiver.EXTRA_NOTIFICATION_ID, notifId)
+                }
+                val denyPi = PendingIntent.getBroadcast(
+                    context,
+                    notifId + 2,
+                    denyIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val denyAction = NotificationCompat.Action.Builder(
+                    android.R.drawable.ic_delete,
+                    "Deny",
+                    denyPi
+                )
+                    .setAuthenticationRequired(true)
+                    .build()
+                builder.addAction(denyAction)
+            }
+
+            // 3. Inline Reply Action via RemoteInput
+            if (spec.hasInlineReplyAction) {
+                val remoteInput = RemoteInput.Builder(AgentNotificationActionReceiver.KEY_REMOTE_INPUT_REPLY)
+                    .setLabel("Reply to ${spec.agentId}...")
+                    .build()
+                val replyIntent = Intent(context, AgentNotificationActionReceiver::class.java).apply {
+                    action = AgentNotificationActionReceiver.ACTION_AGENT_REPLY
+                    putExtra(AgentNotificationActionReceiver.EXTRA_SESSION_ID, spec.sessionId)
+                    putExtra(AgentNotificationActionReceiver.EXTRA_AGENT_ID, spec.agentId)
+                    putExtra(AgentNotificationActionReceiver.EXTRA_ACTION_TOKEN, spec.actionToken)
+                    putExtra(AgentNotificationActionReceiver.EXTRA_NOTIFICATION_ID, notifId)
+                }
+                val mutableFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                } else {
+                    PendingIntent.FLAG_UPDATE_CURRENT
+                }
+                val replyPi = PendingIntent.getBroadcast(
+                    context,
+                    notifId + 3,
+                    replyIntent,
+                    mutableFlags
+                )
+                val replyAction = NotificationCompat.Action.Builder(
+                    android.R.drawable.ic_menu_send,
+                    "Reply",
+                    replyPi
+                )
+                    .addRemoteInput(remoteInput)
+                    .setAuthenticationRequired(true)
+                    .build()
+                builder.addAction(replyAction)
+            }
+        }
+
+        try {
+            NotificationManagerCompat.from(context).notify(notifId, builder.build())
+            return notifId
+        } catch (_: SecurityException) {
+            return null
+        }
+    }
+
     fun dispatchNotification(
         context: Context?,
         event: TerminalOscNotification,
-        fromBackgroundMonitor: Boolean = !_isAppInForeground.value
+        fromBackgroundMonitor: Boolean = false
     ) {
-        val cfg = _configFlow.value
+        val cfg = getConfig(context)
+        if (!isOscEnabled(cfg, event.oscCode)) return
 
-        // Deduplicate rapid duplicate dispatches between foreground callback and background service
-        val now = System.currentTimeMillis()
-        val sig = "${event.oscCode}|${event.title}|${event.message}|${event.clipboardText}"
-        synchronized(this) {
-            if (sig == lastDispatchedSignature && (now - lastDispatchedAtMs) < 250L) {
-                return
-            }
-            lastDispatchedSignature = sig
-            lastDispatchedAtMs = now
-        }
-
-        // Filter optional OSC 52, OSC 8, OSC 7501, or OSC 133 notifications if disabled
-        if (event.oscCode == 52 && !cfg.osc52ClipboardNotifications && event.clipboardText != null) {
-            copyToSystemClipboard(context, event.clipboardText)
-            return
-        }
-        if (event.oscCode == 8 && !cfg.osc8HyperlinkNotifications) {
-            return
-        }
-        if (event.oscCode == 7501 && !cfg.osc7501Notifications) {
-            return
-        }
-        if (event.oscCode == 133 && !cfg.osc133Notifications) {
+        // Phase 20 deduplication: suppress legacy OSC 9/777/99 when OSC 7501 is actively reporting on the same tab
+        if (event.oscCode == 7501) {
+            markOsc7501ActiveForTab(event.tabId, event.timestamp)
+        } else if (shouldSuppressLegacyOscNotification(event.oscCode, event.tabId, event.timestamp)) {
             return
         }
 
-        // If OSC 52 carries clipboard data (or empty string to clear), apply to Android clipboard
-        if (event.clipboardText != null) {
-            copyToSystemClipboard(context, event.clipboardText)
-            if (event.clipboardText.isEmpty() && !cfg.osc52ClipboardNotifications) {
-                return
-            }
+        // Update in-app alert banner if popupEnabled
+        if (cfg.popupEnabled && !fromBackgroundMonitor) {
+            _latestInAppAlert.value = event
         }
 
-        // Record in history
-        _notificationHistory.value = (listOf(event) + _notificationHistory.value).take(50)
-
-        val shouldForceBackgroundSystemNotification =
-            fromBackgroundMonitor && event.oscCode in setOf(9, 99, 777, 7501, 133, 1337)
-
-        // 1. Pop-up (in-app popup overlay when focused + Android system notification when unfocused for OSC 9)
-        if (cfg.popupEnabled || shouldForceBackgroundSystemNotification) {
-            if (_isAppInForeground.value && cfg.popupEnabled) {
-                _latestInAppAlert.value = event
-            }
-            val shouldPostSystemNotification = if (event.oscCode == 9 || event.oscCode == 7501) {
-                !_isAppInForeground.value || fromBackgroundMonitor
-            } else {
-                true
-            }
-            if (context != null && shouldPostSystemNotification) {
-                postAndroidSystemNotification(
-                    context = context,
-                    event = event,
-                    cfg = cfg,
-                    fromBackgroundMonitor = fromBackgroundMonitor
-                )
-            }
-        }
-
-        // 2. Vibrate
-        if (cfg.vibrateEnabled && context != null) {
-            TerminalSoundPlayer.triggerVibration(context, durationMs = 140L)
-        }
-
-        // 3. Sound / Noise out of Android device speakers
         if (cfg.soundEnabled) {
             TerminalSoundPlayer.playNotificationChimeAsync()
         }
+        if (cfg.vibrateEnabled && context != null) {
+            TerminalSoundPlayer.triggerVibration(context, durationMs = 70L)
+        }
+
+        if (context != null && (cfg.popupEnabled || fromBackgroundMonitor)) {
+            postSystemNotification(context, event, cfg)
+        }
+    }
+
+    fun loadConfig(context: Context): TerminalNotificationConfig {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val modeName = prefs.getString("display_mode", NotificationDisplayMode.BOTH.name)
+            ?: NotificationDisplayMode.BOTH.name
+        val mode = try {
+            NotificationDisplayMode.valueOf(modeName)
+        } catch (_: Exception) {
+            NotificationDisplayMode.BOTH
+        }
+        val osc7501 = prefs.getBoolean("osc7501_enabled", true)
+        val osc133 = prefs.getBoolean("osc133_alerts_enabled", true)
+        val osc52Read = prefs.getBoolean("osc52_read_prompt_enabled", true)
+        return TerminalNotificationConfig(
+            popupEnabled = prefs.getBoolean("popup_enabled", true),
+            vibrateEnabled = prefs.getBoolean("vibrate_enabled", true),
+            soundEnabled = prefs.getBoolean("sound_enabled", true),
+            osc9Enabled = prefs.getBoolean("osc9_enabled", true),
+            osc99Enabled = prefs.getBoolean("osc99_enabled", true),
+            osc777Enabled = prefs.getBoolean("osc777_enabled", true),
+            osc7501Enabled = osc7501,
+            osc7501Notifications = osc7501,
+            osc133CommandAlertsEnabled = osc133,
+            osc133Notifications = osc133,
+            osc8HyperlinksEnabled = prefs.getBoolean("osc8_hyperlinks_enabled", true),
+            osc52ClipboardWriteEnabled = prefs.getBoolean("osc52_clipboard_enabled", true),
+            osc52ClipboardReadPromptEnabled = osc52Read,
+            osc52ReadPromptEnabled = osc52Read,
+            osc88ResumePromptEnabled = prefs.getBoolean("osc88_resume_prompt_enabled", true),
+            osc52MaxBytes = prefs.getInt("osc52_max_bytes", 1024 * 1024),
+            displayMode = mode,
+            speakerBellEnabled = prefs.getBoolean("speaker_bell_enabled", true),
+            vibrateOnBell = prefs.getBoolean("vibrate_on_bell", true),
+            bellFrequencyHz = prefs.getInt("bell_frequency_hz", 880),
+            commandMenuRequiresCtrl = prefs.getBoolean("cmd_menu_req_ctrl", true),
+            commandMenuShortcutKey = prefs.getString("cmd_menu_key", "P") ?: "P",
+            flagSecureEnabled = prefs.getBoolean("flag_secure_enabled", false),
+            biometricKeyGateEnabled = prefs.getBoolean("biometric_key_gate_enabled", false)
+        )
+    }
+
+    fun saveConfig(context: Context, config: TerminalNotificationConfig) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().apply {
+            putBoolean("popup_enabled", config.popupEnabled)
+            putBoolean("vibrate_enabled", config.vibrateEnabled)
+            putBoolean("sound_enabled", config.soundEnabled)
+            putBoolean("osc9_enabled", config.osc9Enabled)
+            putBoolean("osc99_enabled", config.osc99Enabled)
+            putBoolean("osc777_enabled", config.osc777Enabled)
+            putBoolean("osc7501_enabled", config.osc7501Notifications)
+            putBoolean("osc133_alerts_enabled", config.osc133Notifications)
+            putBoolean("osc8_hyperlinks_enabled", config.osc8HyperlinksEnabled)
+            putBoolean("osc52_clipboard_enabled", config.osc52ClipboardWriteEnabled)
+            putBoolean("osc52_read_prompt_enabled", config.osc52ReadPromptEnabled)
+            putBoolean("osc88_resume_prompt_enabled", config.osc88ResumePromptEnabled)
+            putInt("osc52_max_bytes", config.osc52MaxBytes)
+            putString("display_mode", config.displayMode.name)
+            putBoolean("speaker_bell_enabled", config.speakerBellEnabled)
+            putBoolean("vibrate_on_bell", config.vibrateOnBell)
+            putInt("bell_frequency_hz", config.bellFrequencyHz)
+            putBoolean("cmd_menu_req_ctrl", config.commandMenuRequiresCtrl)
+            putString("cmd_menu_key", config.commandMenuShortcutKey)
+            putBoolean("flag_secure_enabled", config.flagSecureEnabled)
+            putBoolean("biometric_key_gate_enabled", config.biometricKeyGateEnabled)
+            apply()
+        }
+    }
+
+    fun isOscEnabled(config: TerminalNotificationConfig, oscCode: Int): Boolean {
+        return when (oscCode) {
+            9 -> config.osc9Enabled
+            99 -> config.osc99Enabled
+            777 -> config.osc777Enabled
+            7501 -> config.osc7501Enabled && config.osc7501Notifications
+            133 -> config.osc133CommandAlertsEnabled && config.osc133Notifications
+            8 -> config.osc8HyperlinksEnabled
+            52 -> config.osc52ClipboardWriteEnabled
+            else -> true
+        }
+    }
+
+    fun copyToSystemClipboard(context: Context, label: String, text: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newPlainText(label, text)
+        clipboard.setPrimaryClip(clip)
     }
 
     fun readSystemClipboard(context: Context?): String {
         if (context == null) return ""
         return try {
-            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
-            val clip = cb.primaryClip ?: return ""
-            if (clip.itemCount > 0) {
-                clip.getItemAt(0).coerceToText(context)?.toString() ?: ""
-            } else {
-                ""
-            }
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val item = clipboard?.primaryClip?.getItemAt(0)
+            item?.coerceToText(context)?.toString() ?: ""
         } catch (_: Exception) {
             ""
         }
     }
 
-    private fun copyToSystemClipboard(context: Context?, text: String) {
-        if (context == null) return
+    fun openExternalUri(context: Context, rawUri: String) {
         try {
-            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-            if (text.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                cb.clearPrimaryClip()
-            } else {
-                cb.setPrimaryClip(ClipData.newPlainText("KittySSH OSC 52", text))
+            val parsed = Uri.parse(rawUri)
+            val scheme = parsed.scheme?.lowercase() ?: ""
+            if (scheme !in listOf("http", "https", "mailto")) {
+                Toast.makeText(context, "Blocked unsafe URI scheme: $scheme", Toast.LENGTH_SHORT).show()
+                return
             }
-        } catch (_: Exception) {
+            val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(context, "Unable to open link: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
-    fun ensureNotificationChannels(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-
-            val longRunningTaskChannel = NotificationChannel(
-                CHANNEL_LONG_RUNNING_TASK,
-                "Long-running Task Completion",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "High-priority alerts when long-running commands (OSC 133;D), builds, or AI agent tasks (OSC 7501, 9, 99, 777) finish running."
-                enableVibration(true)
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-            }
-
-            val systemOscErrorChannel = NotificationChannel(
-                CHANNEL_SYSTEM_OSC_ERROR,
-                "System/OSC Error States",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "High-priority alerts for OSC 7501 blocked/error states, non-zero command exits, and urgent OSC 9/99/777 error alerts."
-                enableVibration(true)
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-            }
-
-            val highChannel = NotificationChannel(
-                CHANNEL_POPUP_HIGH,
-                "Terminal Alerts & OSC Notifications",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Pop-up notifications triggered by remote SSH sessions (OSC 9, 99, 777, 52)."
-                enableVibration(true)
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-            }
-
-            val silentChannel = NotificationChannel(
-                CHANNEL_SILENT_BANNER,
-                "Terminal Silent Alerts",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Silent notifications triggered by remote SSH sessions."
-                setSound(null, null)
-                enableVibration(false)
-            }
-
-            nm.createNotificationChannels(
-                listOf(
-                    longRunningTaskChannel,
-                    systemOscErrorChannel,
-                    highChannel,
-                    silentChannel
-                )
-            )
-        }
-    }
-
-    private fun postAndroidSystemNotification(
+    fun postSystemNotification(
         context: Context,
-        event: TerminalOscNotification,
-        cfg: TerminalNotificationConfig,
-        fromBackgroundMonitor: Boolean = false
+        notification: TerminalOscNotification,
+        config: TerminalNotificationConfig
     ) {
-        try {
-            if (!isPostNotificationsGranted(context)) return
+        if (!isOscEnabled(config, notification.oscCode)) return
+        if (config.displayMode == NotificationDisplayMode.IN_APP_BANNER) return
 
-            ensureNotificationChannels(context)
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        // Phase 20 deduplication: suppress legacy OSC 9/777/99 when OSC 7501 is actively reporting on the same tab
+        if (notification.oscCode == 7501) {
+            markOsc7501ActiveForTab(notification.tabId, notification.timestamp)
+        } else if (shouldSuppressLegacyOscNotification(notification.oscCode, notification.tabId, notification.timestamp)) {
+            return
+        }
 
-            val targetIntent = if (!event.uri.isNullOrBlank()) {
-                Intent(Intent.ACTION_VIEW, Uri.parse(event.uri)).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-            } else {
-                Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    event.tabId?.let { putExtra("target_tab_id", it) }
-                }
-            }
+        ensureChannelsCreated(context)
 
-            val pendingIntent = PendingIntent.getActivity(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
                 context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        val tapIntent = if (!notification.uri.isNullOrBlank()) {
+            Intent(Intent.ACTION_VIEW, Uri.parse(notification.uri))
+        } else {
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                if (notification.tabId.isNotBlank()) {
+                    putExtra("extra_focus_tab_id", notification.tabId)
+                }
+            }
+        }
+
+        val pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notificationIdGenerator.incrementAndGet(),
+            tapIntent,
+            pendingIntentFlags
+        )
+
+        val channelId = when {
+            notification.oscCode == 52 -> CHANNEL_ID_CLIPBOARD
+            notification.oscCode == 7501 && notification.isErrorState -> CHANNEL_ADE_NEEDS_YOU
+            notification.oscCode == 7501 && notification.isTaskCompletion -> CHANNEL_ADE_FINISHED
+            else -> CHANNEL_ID_ALERTS
+        }
+
+        val priority = if (notification.oscCode == 52) {
+            NotificationCompat.PRIORITY_LOW
+        } else {
+            NotificationCompat.PRIORITY_HIGH
+        }
+
+        val sessionLabel = notification.sessionTitle?.ifBlank { "Terminal" } ?: "Terminal"
+
+        val builder = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("[$sessionLabel] ${notification.title}")
+            .setContentText(notification.message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notification.message))
+            .setPriority(priority)
+            .setGroup("ade_host_${notification.hostId.ifBlank { "local" }}")
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+
+        try {
+            NotificationManagerCompat.from(context).notify(
                 notificationIdGenerator.incrementAndGet(),
-                targetIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                builder.build()
             )
-
-            val category = resolveAlertCategory(event)
-            val channelId = resolveChannelId(event, cfg, fromBackgroundMonitor)
-            val androidCategory = when (category) {
-                OscAlertCategory.SYSTEM_OSC_ERROR_STATE -> NotificationCompat.CATEGORY_ERROR
-                OscAlertCategory.LONG_RUNNING_TASK_COMPLETION -> NotificationCompat.CATEGORY_STATUS
-                OscAlertCategory.GENERAL_OSC_ALERT -> NotificationCompat.CATEGORY_MESSAGE
-            }
-            val smallIcon = when (category) {
-                OscAlertCategory.SYSTEM_OSC_ERROR_STATE -> android.R.drawable.stat_notify_error
-                OscAlertCategory.LONG_RUNNING_TASK_COMPLETION -> android.R.drawable.stat_sys_download_done
-                OscAlertCategory.GENERAL_OSC_ALERT -> android.R.drawable.ic_dialog_info
-            }
-            val effectiveTitle = if (!event.sessionTitle.isNullOrBlank() && !event.title.contains(event.sessionTitle)) {
-                "[${event.sessionTitle}] ${event.title}"
-            } else {
-                event.title
-            }
-
-            val builder = NotificationCompat.Builder(context, channelId)
-                .setSmallIcon(smallIcon)
-                .setContentTitle(effectiveTitle)
-                .setContentText(event.message)
-                .setSubText(category.displayName)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(event.message))
-                .setCategory(androidCategory)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setAutoCancel(true)
-                .setPriority(
-                    if (fromBackgroundMonitor || cfg.popupEnabled || category == OscAlertCategory.SYSTEM_OSC_ERROR_STATE) {
-                        NotificationCompat.PRIORITY_MAX
-                    } else {
-                        NotificationCompat.PRIORITY_DEFAULT
-                    }
-                )
-                .setContentIntent(pendingIntent)
-
-            if (!cfg.vibrateEnabled) {
-                builder.setVibrate(LongArray(0))
-            }
-
-            nm.notify(notificationIdGenerator.incrementAndGet(), builder.build())
-        } catch (_: Exception) {
+        } catch (_: SecurityException) {
+            // Permission not granted
         }
     }
 }

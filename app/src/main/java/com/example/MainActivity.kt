@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lan
@@ -22,9 +24,11 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,23 +40,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.example.data.db.AppDatabase
+import com.example.data.security.BiometricKeyGate
 import com.example.data.ssh.SessionManager
 import com.example.theme.RainglowThemes
+import com.example.ui.agents.AgentsScreen
 import com.example.ui.editor.FedCodeEditorScreen
 import com.example.ui.keys.KeyManagementScreen
 import com.example.ui.menu.AppMenuScreen
+import com.example.ui.orchestrator.OrchestratorScreen
+import com.example.ui.sessions.SavedSessionsScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.sftp.SftpExplorerScreen
+import com.example.ui.terminal.AgentNotificationActionReceiver
 import com.example.ui.terminal.TerminalFontManager
 import com.example.ui.terminal.TerminalNotificationManager
 import com.example.ui.terminal.TerminalScreen
 import com.example.ui.theme.MyApplicationTheme
 
-import com.example.ui.sessions.SavedSessionsScreen
-
 enum class NavDestination(val label: String, val icon: ImageVector) {
     TERMINAL("Terminal", Icons.Default.Terminal),
     APP_MENU("Menu & Hub", Icons.Default.Menu),
+    AGENTS("ADE Agents", Icons.Default.SmartToy),
+    ORCHESTRATOR("Orchestrator Tree", Icons.Default.AccountTree),
     SFTP("SFTP Files", Icons.Default.Folder),
     SAVED_SESSIONS("Saved Sessions", Icons.Default.Lan),
     SERVERS("Host Keys", Icons.Default.Lock),
@@ -72,9 +81,25 @@ class MainActivity : ComponentActivity() {
         TerminalFontManager.init(applicationContext)
         TerminalNotificationManager.init(applicationContext)
 
+        val sharedText = if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            intent.getStringExtra(Intent.EXTRA_TEXT)
+        } else {
+            null
+        }
+        val focusTabId = intent?.getStringExtra("extra_focus_tab_id")
+
         setContent {
+            val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
+            LaunchedEffect(notificationConfig.flagSecureEnabled) {
+                BiometricKeyGate.applyWindowFlagSecure(window, notificationConfig.flagSecureEnabled)
+            }
+
             MyApplicationTheme {
-                KittySshApp(database = database)
+                KittySshApp(
+                    database = database,
+                    initialSharedText = sharedText,
+                    initialFocusTabId = focusTabId
+                )
             }
         }
     }
@@ -91,10 +116,21 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun KittySshApp(database: AppDatabase) {
+fun KittySshApp(
+    database: AppDatabase,
+    initialSharedText: String? = null,
+    initialFocusTabId: String? = null
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sessionManager = remember { SessionManager(scope, database, context.applicationContext) }
+
+    DisposableEffect(sessionManager) {
+        AgentNotificationActionReceiver.registerSessionManager(sessionManager)
+        onDispose {
+            AgentNotificationActionReceiver.registerSessionManager(null)
+        }
+    }
 
     var currentDestination by remember { mutableStateOf(NavDestination.SAVED_SESSIONS) }
     var keysPreviousDestination by remember { mutableStateOf(NavDestination.SAVED_SESSIONS) }
@@ -102,12 +138,20 @@ fun KittySshApp(database: AppDatabase) {
     var keyManagerStartWithGenerate by remember { mutableStateOf(false) }
     var keyManagerStartWithImport by remember { mutableStateOf(false) }
     var keyManagerInitialTab by remember { mutableStateOf(0) }
+    var pendingSharedPrompt by remember { mutableStateOf(initialSharedText) }
 
     val tabs by sessionManager.tabs.collectAsState()
     val activeTabId by sessionManager.activeTabId.collectAsState()
     val pendingHostKeyPrompt by sessionManager.pendingHostKeyPrompt.collectAsState()
     val notifPermPromptTrigger by sessionManager.notificationPermissionPromptTrigger.collectAsState()
     val activeTab = sessionManager.getActiveTab()
+
+    LaunchedEffect(initialFocusTabId, tabs) {
+        if (!initialFocusTabId.isNullOrBlank() && tabs.any { it.id == initialFocusTabId }) {
+            sessionManager.selectTab(initialFocusTabId)
+            currentDestination = NavDestination.TERMINAL
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -140,7 +184,14 @@ fun KittySshApp(database: AppDatabase) {
             keyManagerStartWithGenerate = false
             keyManagerStartWithImport = false
             currentDestination = keysPreviousDestination
-        } else if (currentDestination in listOf(NavDestination.SFTP, NavDestination.SETTINGS, NavDestination.MACROS)) {
+        } else if (currentDestination in listOf(
+                NavDestination.SFTP,
+                NavDestination.SETTINGS,
+                NavDestination.MACROS,
+                NavDestination.AGENTS,
+                NavDestination.ORCHESTRATOR
+            )
+        ) {
             currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS
         }
     }
@@ -173,7 +224,42 @@ fun KittySshApp(database: AppDatabase) {
                             onOpenEditor = {
                                 editingFilePath = "/root/server.py"
                             },
-                            onNavigateToSavedSessions = { currentDestination = NavDestination.SAVED_SESSIONS }
+                            onOpenEditorWithPath = { targetPath ->
+                                editingFilePath = targetPath
+                            },
+                            onOpenAgents = { currentDestination = NavDestination.AGENTS },
+                            onNavigateToSavedSessions = { currentDestination = NavDestination.SAVED_SESSIONS },
+                            initialSharedPrompt = pendingSharedPrompt,
+                            onConsumeSharedPrompt = { pendingSharedPrompt = null }
+                        )
+                    }
+
+                    NavDestination.AGENTS -> {
+                        AgentsScreen(
+                            sessionManager = sessionManager,
+                            onOpenMenu = { currentDestination = NavDestination.APP_MENU },
+                            onNavigateToTerminalTab = { tabId ->
+                                if (tabId.isNotBlank()) {
+                                    sessionManager.selectTab(tabId)
+                                }
+                                currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS
+                            },
+                            onNavigateToOrchestrator = {
+                                currentDestination = NavDestination.ORCHESTRATOR
+                            }
+                        )
+                    }
+
+                    NavDestination.ORCHESTRATOR -> {
+                        OrchestratorScreen(
+                            sessionManager = sessionManager,
+                            onOpenMenu = { currentDestination = NavDestination.APP_MENU },
+                            onNavigateToTerminalTab = { tabId ->
+                                if (tabId.isNotBlank()) {
+                                    sessionManager.selectTab(tabId)
+                                }
+                                currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS
+                            }
                         )
                     }
 
@@ -219,7 +305,9 @@ fun KittySshApp(database: AppDatabase) {
                             onNavigateToSettings = { currentDestination = NavDestination.SETTINGS },
                             onNavigateToEditor = {
                                 editingFilePath = "/root/server.py"
-                            }
+                            },
+                            onNavigateToAgents = { currentDestination = NavDestination.AGENTS },
+                            onNavigateToOrchestrator = { currentDestination = NavDestination.ORCHESTRATOR }
                         )
                     }
 

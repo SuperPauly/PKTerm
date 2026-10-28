@@ -43,7 +43,8 @@ class SshClientManager(
     val database: AppDatabase? = null,
     val onHostKeyVerificationPrompt: (suspend (HostKeyPromptDetails) -> Boolean)? = null,
     val onDataReceived: (ByteArray, Int) -> Unit,
-    val onStatusChanged: (SshConnectionStatus, String?) -> Unit
+    val onStatusChanged: (SshConnectionStatus, String?) -> Unit,
+    val onChannelExit: ((exitStatus: Int?, exitSignal: String?) -> Unit)? = null
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var session: Session? = null
@@ -66,6 +67,10 @@ class SshClientManager(
     val status = _status.asStateFlow()
 
     var lastHandshakeInfo: SshHandshakeInfo? = null
+        private set
+
+    @Volatile
+    var lastExitStatus: Int? = null
         private set
 
     @Volatile
@@ -104,7 +109,95 @@ class SshClientManager(
     internal var shellChannelOpenerOverride: (suspend (Session, String, Int, Int, Int, Int) -> ChannelShell?)? = null
     internal var onPtySizeApplied: ((PtyDimensions) -> Unit)? = null
 
+    private val portForwardsLock = Any()
+    private val activePortForwards = mutableListOf<PortForwardRule>()
+
     fun getSession(): Session? = session
+
+    fun getPortForwards(): List<PortForwardRule> = synchronized(portForwardsLock) {
+        activePortForwards.toList()
+    }
+
+    fun addPortForward(rule: PortForwardRule): Result<PortForwardRule> {
+        val validated = PortForwardValidator.validateRule(
+            direction = rule.direction,
+            bindHost = rule.bindHost,
+            bindPort = rule.bindPort,
+            targetHost = rule.targetHost,
+            targetPort = rule.targetPort
+        ).getOrElse { return Result.failure(it) }
+
+        return try {
+            val activeSession = session
+            val assigned = if (activeSession != null && activeSession.isConnected) {
+                applyPortForwardToSession(activeSession, validated)
+            } else {
+                if (validated.bindPort == 0) 30000 else validated.bindPort
+            }
+            val finalRule = validated.copy(
+                id = rule.id,
+                label = rule.label.ifBlank { "${validated.direction.flag} :$assigned → ${validated.targetHost}:${validated.targetPort}" },
+                active = true,
+                assignedPort = assigned
+            )
+            synchronized(portForwardsLock) {
+                activePortForwards.removeAll {
+                    it.id == finalRule.id || (it.direction == finalRule.direction && it.bindHost == finalRule.bindHost && it.assignedPort == finalRule.assignedPort)
+                }
+                activePortForwards.add(finalRule)
+            }
+            Result.success(finalRule)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun removePortForward(ruleId: String): Boolean {
+        val removed = synchronized(portForwardsLock) {
+            val idx = activePortForwards.indexOfFirst { it.id == ruleId }
+            if (idx >= 0) activePortForwards.removeAt(idx) else null
+        } ?: return false
+
+        try {
+            val activeSession = session
+            if (activeSession != null && activeSession.isConnected) {
+                when (removed.direction) {
+                    PortForwardDirection.LOCAL -> activeSession.delPortForwardingL(removed.bindHost, removed.assignedPort)
+                    PortForwardDirection.REMOTE -> activeSession.delPortForwardingR(removed.bindHost, removed.assignedPort)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return true
+    }
+
+    private fun applyPortForwardToSession(targetSession: Session, rule: PortForwardRule): Int {
+        return when (rule.direction) {
+            PortForwardDirection.LOCAL -> {
+                targetSession.setPortForwardingL(rule.bindHost, rule.bindPort, rule.targetHost, rule.targetPort)
+            }
+            PortForwardDirection.REMOTE -> {
+                targetSession.setPortForwardingR(rule.bindHost, rule.bindPort, rule.targetHost, rule.targetPort)
+                rule.bindPort
+            }
+        }
+    }
+
+    private fun reapplyActivePortForwards(targetSession: Session) {
+        val snapshot = synchronized(portForwardsLock) { activePortForwards.toList() }
+        for (rule in snapshot) {
+            if (!rule.active) continue
+            runCatching {
+                val assigned = applyPortForwardToSession(targetSession, rule)
+                synchronized(portForwardsLock) {
+                    val idx = activePortForwards.indexOfFirst { it.id == rule.id }
+                    if (idx >= 0) {
+                        activePortForwards[idx] = activePortForwards[idx].copy(assignedPort = assigned)
+                    }
+                }
+            }
+        }
+    }
 
     suspend fun connect(
         initialCols: Int = 80,
@@ -117,6 +210,7 @@ class SshClientManager(
         }
 
         try {
+            lastExitStatus = null
             updateStatus(SshConnectionStatus.CONNECTING, "Connecting to ${hostConfig.host}:${hostConfig.port}...")
 
             val (connectedSession, handshakeInfo) = sessionConnectorOverride?.invoke()
@@ -131,6 +225,7 @@ class SshClientManager(
 
             session = connectedSession
             lastHandshakeInfo = handshakeInfo
+            reapplyActivePortForwards(connectedSession)
 
             // Use any real PTY dimensions requested via resizePty() before the channel opened
             val openDims = synchronized(ptySizeLock) {
@@ -284,11 +379,15 @@ class SshClientManager(
         readJob?.cancel()
         readJob = scope.launch {
             val buffer = ByteArray(32768)
+            var reachedEof = false
             try {
                 val stream = inputStream ?: return@launch
                 while (isActive && _status.value == SshConnectionStatus.CONNECTED) {
                     val count = stream.read(buffer, 0, buffer.size)
-                    if (count == -1) break
+                    if (count == -1) {
+                        reachedEof = true
+                        break
+                    }
                     if (count > 0) {
                         var totalCount = count
                         // Coalesce immediately available buffered bytes into the same 32 KB frame
@@ -309,6 +408,18 @@ class SshClientManager(
                     updateStatus(SshConnectionStatus.ERROR, e.message ?: "Stream closed")
                 }
             } finally {
+                if (reachedEof) {
+                    val ch = shellChannel
+                    var waitIter = 0
+                    while (ch != null && !ch.isClosed && waitIter < 5) {
+                        kotlinx.coroutines.delay(10L)
+                        waitIter++
+                    }
+                    val rawExitStatus = ch?.exitStatus ?: -1
+                    val resolvedExitStatus = rawExitStatus.takeIf { it >= 0 }
+                    lastExitStatus = resolvedExitStatus
+                    onChannelExit?.invoke(resolvedExitStatus, null)
+                }
                 disconnect()
             }
         }

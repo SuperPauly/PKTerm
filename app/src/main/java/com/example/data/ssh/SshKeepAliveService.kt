@@ -34,7 +34,6 @@ class SshKeepAliveService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel(this)
-        acquireLocks()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -46,7 +45,14 @@ class SshKeepAliveService : Service() {
             return START_NOT_STICKY
         }
 
-        val activeCount = intent?.getIntExtra(EXTRA_ACTIVE_COUNT, 1) ?: 1
+        val activeCount = intent?.getIntExtra(EXTRA_ACTIVE_COUNT, 0) ?: 0
+        if (activeCount <= 0) {
+            releaseLocks()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
         val summary = intent?.getStringExtra(EXTRA_SESSION_SUMMARY)
             ?.takeIf { it.isNotBlank() }
             ?: "$activeCount active SSH session(s)"
@@ -69,10 +75,47 @@ class SshKeepAliveService : Service() {
         return START_STICKY
     }
 
+    /**
+     * Android 14+ / 15+ Foreground Service timeout callback (`Service.onTimeout(int)`).
+     * Gracefully releases CPU/Wi-Fi locks, posts a user-visible notification, and stops the service
+     * without throwing a `ForegroundServiceDidNotStopInTimeException`.
+     */
+    override fun onTimeout(startId: Int) {
+        handleForegroundServiceTimeout(startId)
+    }
+
+    /**
+     * Android 15 (API 35) typed Foreground Service timeout callback (`Service.onTimeout(int, int)`).
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        handleForegroundServiceTimeout(startId)
+    }
+
+    internal fun handleForegroundServiceTimeout(startId: Int) {
+        releaseLocks()
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val timeoutNotification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_notify_sync)
+                .setContentTitle("KittySSH Background Time Limit Reached")
+                .setContentText("Android paused background keep-alive. Open KittySSH to resume your SSH sessions.")
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+            nm?.notify(NOTIFICATION_ID + 1, timeoutNotification)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {
+        } finally {
+            stopSelf(startId)
+        }
+    }
+
     override fun onDestroy() {
         releaseLocks()
         super.onDestroy()
     }
+
+    internal fun isWakeLockHeld(): Boolean = wakeLock?.isHeld == true
 
     private fun acquireLocks() {
         try {
@@ -86,8 +129,8 @@ class SshKeepAliveService : Service() {
                 }
             }
             if (wakeLock?.isHeld == false) {
-                // Hold wake lock for up to 12 hours per session renewal
-                wakeLock?.acquire(12 * 60 * 60 * 1000L)
+                // Hold wake lock for up to 4 hours per active session renewal
+                wakeLock?.acquire(4 * 60 * 60 * 1000L)
             }
         } catch (_: Exception) {
         }

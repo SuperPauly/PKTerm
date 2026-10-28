@@ -66,6 +66,10 @@ fun KittyHardwareCanvas(
     typeface: Typeface = Typeface.MONOSPACE,
     lineSpacingMultiplier: Float = 1.0f,
     invertScrollDirection: Boolean = false,
+    selectionRange: TerminalSelectionRange? = null,
+    onSelectionChanged: ((TerminalSelectionRange?) -> Unit)? = null,
+    onSendRawBytes: ((ByteArray) -> Unit)? = null,
+    onOpenContextMenu: ((Offset) -> Unit)? = null,
     onFontSizeChanged: ((Float) -> Unit)? = null,
     onPtyResize: ((cols: Int, rows: Int, widthPx: Int, heightPx: Int) -> Unit)? = null,
     onAlternateScreenScroll: ((linesDelta: Int, col: Int, row: Int) -> Unit)? = null,
@@ -77,6 +81,7 @@ fun KittyHardwareCanvas(
     var currentFontSize by remember(fontSizeSp) { mutableFloatStateOf(fontSizeSp) }
     var scrollRemainderPx by remember { mutableFloatStateOf(0f) }
     var canvasSizePx by remember { mutableStateOf(IntSize.Zero) }
+    var lastDoubleTapMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
 
     // Subscribe to buffer version changes (read inside DrawScope so only the Canvas draw phase invalidates)
     val bufferVersionState = buffer.versionFlow.collectAsState()
@@ -157,35 +162,71 @@ fun KittyHardwareCanvas(
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     // Pinch-to-zoom font scaling:
                     // Inwards pinch (zoom < 1f) increases font size; outwards pinch (zoom > 1f) decreases font size.
-                    if (zoom !in 0.985f..1.015f) {
+                    val isZoomGesture = zoom !in 0.985f..1.015f
+                    if (isZoomGesture) {
                         val newSize = computePinchZoomFontSize(currentFontSize, zoom)
                         if (kotlin.math.abs(newSize - currentFontSize) >= 0.05f) {
                             currentFontSize = newSize
                             onFontSizeChanged?.invoke(newSize)
                         }
                     } else if (kotlin.math.abs(pan.y) > 2f) {
-                        // Accumulate sub-row pan pixels for smooth scrolling in both normal & alternate buffers
                         val multiplier = if (invertScrollDirection) 1f else -1f
                         scrollRemainderPx += pan.y * multiplier
                         val rowsScrolled = (scrollRemainderPx / cellHeight).toInt()
                         if (rowsScrolled != 0) {
                             scrollRemainderPx -= rowsScrolled * cellHeight
-                            if (buffer.isAlternateBuffer && onAlternateScreenScroll != null) {
-                                val touchCol = ((centroid.x / cellWidth).toInt() + 1).coerceIn(1, buffer.cols.coerceAtLeast(1))
-                                val touchRow = ((centroid.y / cellHeight).toInt() + 1).coerceIn(1, buffer.rows.coerceAtLeast(1))
-                                onAlternateScreenScroll.invoke(rowsScrolled, touchCol, touchRow)
-                            } else {
-                                val maxOffset = buffer.getScrollbackLinesCount()
-                                buffer.scrollOffset = (buffer.scrollOffset + rowsScrolled).coerceIn(0, maxOffset)
-                                buffer.markAllDirty()
+                            val touchCol = ((centroid.x / cellWidth).toInt() + 1).coerceIn(1, buffer.cols.coerceAtLeast(1))
+                            val touchRow = ((centroid.y / cellHeight).toInt() + 1).coerceIn(1, buffer.rows.coerceAtLeast(1))
+                            val action = TerminalGestureController.routeVerticalPan(
+                                pointerCount = 1,
+                                rowsDelta = rowsScrolled,
+                                col1Based = touchCol,
+                                row1Based = touchRow,
+                                mouseTrackingMode = buffer.mouseTrackingMode,
+                                sgrMouseMode = buffer.sgrMouseMode,
+                                isAlternateBuffer = buffer.isAlternateBuffer,
+                                alternateScrollMode = buffer.alternateScrollMode
+                            )
+                            when (action) {
+                                is GestureAction.SendMouseSequence -> {
+                                    onSendRawBytes?.invoke(action.sequence.toByteArray(Charsets.UTF_8))
+                                }
+                                is GestureAction.AlternateScreenScroll -> {
+                                    onAlternateScreenScroll?.invoke(action.rowsDelta, action.col1Based, action.row1Based)
+                                }
+                                is GestureAction.LocalScrollbackPan -> {
+                                    val maxOffset = buffer.getScrollbackLinesCount()
+                                    buffer.scrollOffset = (buffer.scrollOffset + action.rowsDelta).coerceIn(0, maxOffset)
+                                    buffer.markAllDirty()
+                                }
+                                else -> {}
                             }
                         }
                     }
                 }
             }
-            .pointerInput(cellWidth, cellHeight, onHyperlinkTapped, onTap) {
+            .pointerInput(cellWidth, cellHeight, onHyperlinkTapped, onTap, onSelectionChanged, onSendRawBytes) {
                 detectTapGestures(
+                    onDoubleTap = { tapOffset ->
+                        val now = System.currentTimeMillis()
+                        val tappedCol = (tapOffset.x / cellWidth).toInt().coerceIn(0, (buffer.cols - 1).coerceAtLeast(0))
+                        val tappedRow = (tapOffset.y / cellHeight).toInt().coerceIn(0, (buffer.rows - 1).coerceAtLeast(0))
+                        if (now - lastDoubleTapMs < 450L) {
+                            // Triple-tap -> select full logical line
+                            val lineRange = TerminalSelectionController.selectLineAt(buffer, tappedRow)
+                            onSelectionChanged?.invoke(lineRange)
+                        } else {
+                            // Double-tap -> select word
+                            val wordRange = TerminalSelectionController.selectWordAt(buffer, tappedRow, tappedCol)
+                            onSelectionChanged?.invoke(wordRange)
+                        }
+                        lastDoubleTapMs = now
+                    },
                     onTap = { tapOffset ->
+                        if (selectionRange != null) {
+                            onSelectionChanged?.invoke(null)
+                            return@detectTapGestures
+                        }
                         val tappedCol = (tapOffset.x / cellWidth).toInt().coerceIn(0, (buffer.cols - 1).coerceAtLeast(0))
                         val tappedRow = (tapOffset.y / cellHeight).toInt().coerceIn(0, (buffer.rows - 1).coerceAtLeast(0))
                         val minTouchRadiusPx = with(density) { 24.dp.toPx() }
@@ -200,7 +241,20 @@ fun KittyHardwareCanvas(
                         if (resolvedLink != null && onHyperlinkTapped != null) {
                             onHyperlinkTapped(resolvedLink)
                         } else {
-                            onTap?.invoke()
+                            val tapAction = TerminalGestureController.routeTap(
+                                col1Based = tappedCol + 1,
+                                row1Based = tappedRow + 1,
+                                mouseTrackingMode = buffer.mouseTrackingMode,
+                                sgrMouseMode = buffer.sgrMouseMode
+                            )
+                            when (tapAction) {
+                                is GestureAction.SendMouseSequence -> {
+                                    onSendRawBytes?.invoke(tapAction.sequence.toByteArray(Charsets.UTF_8))
+                                }
+                                else -> {
+                                    onTap?.invoke()
+                                }
+                            }
                         }
                     }
                 )
@@ -561,6 +615,57 @@ fun KittyHardwareCanvas(
                     }
                 }
             }
+
+            // Render on-screen selection highlight and start/end handles (Phase 15)
+            if (selectionRange != null && totalRows > 0 && totalCols > 0) {
+                val s = selectionRange.orderedStart
+                val e = selectionRange.orderedEnd
+                val selColor = (cursorArgb and 0x00FFFFFF) or 0x55000000
+                bgPaint.color = selColor
+                for (r in s.row.coerceIn(0, totalRows - 1)..e.row.coerceIn(0, totalRows - 1)) {
+                    val colStart = if (r == s.row) s.col.coerceIn(0, totalCols - 1) else 0
+                    val colEnd = if (r == e.row) e.col.coerceIn(0, totalCols - 1) else totalCols - 1
+                    nativeCanvas.drawRect(
+                        colStart * cellWidth,
+                        r * cellHeight,
+                        (colEnd + 1) * cellWidth,
+                        (r + 1) * cellHeight,
+                        bgPaint
+                    )
+                }
+                // Start & End selection handle teardrops
+                bgPaint.color = cursorArgb
+                val handleRadius = (cellHeight * 0.28f).coerceIn(6f, 14f)
+                val startHandleX = s.col.coerceIn(0, totalCols - 1) * cellWidth
+                val startHandleY = (s.row.coerceIn(0, totalRows - 1) + 1) * cellHeight
+                val endHandleX = (e.col.coerceIn(0, totalCols - 1) + 1) * cellWidth
+                val endHandleY = (e.row.coerceIn(0, totalRows - 1) + 1) * cellHeight
+                nativeCanvas.drawCircle(startHandleX, startHandleY + handleRadius, handleRadius, bgPaint)
+                nativeCanvas.drawCircle(endHandleX, endHandleY + handleRadius, handleRadius, bgPaint)
+            }
+
+            // Render right-edge scrollback thumb indicator when scrollback exists (Phase 15)
+            val totalScrollback = buffer.getScrollbackLinesCount()
+            if (totalScrollback > 0 && size.height > 0f && size.width > 0f) {
+                val totalLines = (totalScrollback + totalRows).coerceAtLeast(1)
+                val thumbFraction = (totalRows.toFloat() / totalLines.toFloat()).coerceIn(0.08f, 1f)
+                val thumbHeight = (size.height * thumbFraction).coerceAtLeast(24f)
+                val maxScrollOffset = totalScrollback.coerceAtLeast(1)
+                val progressFromTop = 1f - (buffer.scrollOffset.toFloat() / maxScrollOffset.toFloat()).coerceIn(0f, 1f)
+                val thumbTop = (size.height - thumbHeight) * progressFromTop
+                bgPaint.color = if (buffer.scrollOffset > 0) cursorArgb else ((defaultFgArgb and 0x00FFFFFF) or 0x55000000)
+                val barWidth = 4f
+                nativeCanvas.drawRoundRect(
+                    size.width - barWidth - 2f,
+                    thumbTop,
+                    size.width - 2f,
+                    thumbTop + thumbHeight,
+                    3f,
+                    3f,
+                    bgPaint
+                )
+            }
         }
     }
 }
+

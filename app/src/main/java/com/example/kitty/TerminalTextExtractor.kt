@@ -21,6 +21,7 @@ data class ExtractionOptions(
     val joinSoftWrappedRows: Boolean = true,
     val trimTrailingWhitespace: Boolean = true,
     val includeAlternateScreen: Boolean = false,
+    val stripPrompts: Boolean = false,
     val maxBytes: Int = 1_048_576 // 1MB clamp
 )
 
@@ -116,7 +117,18 @@ object TerminalTextExtractor {
         val cols = buffer.cols
         val sb = StringBuilder()
 
+        val promptRanges = if (options.stripPrompts) {
+            buffer.oscState.commandBlocks.mapNotNull { block ->
+                val pStart = block.promptStartRow
+                val pEnd = block.commandStartRow ?: block.outputStartRow
+                if (pEnd != null && pEnd > pStart) pStart until pEnd else null
+            }
+        } else emptyList()
+
         for (abs in s..e) {
+            if (options.stripPrompts && promptRanges.any { abs in it }) {
+                continue
+            }
             val row = buffer.getRowAtAbsolute(abs) ?: continue
             val lineText = row.getRowText(cols, options.trimTrailingWhitespace)
             if (options.joinSoftWrappedRows && row.wrapped) {

@@ -326,105 +326,105 @@ Implements Contour's `DEC Mode 2034` (`SBQUERY`) so remote agents/tools over SSH
 
 ---
 
-## Phase 14: Long-Press Context Menu & `Copy Output` Modal Sheet `[PENDING]`
+## Phase 14: Long-Press Context Menu & `Copy Output` Modal Sheet `[COMPLETED]`
 
 Replaces the raw-byte transcript copy workflow with an emulator-backed `Copy output` modal sheet and a release-triggered long-press menu.
 
 ### Tasks
-- [ ] **Long-press context menu (`TerminalScreen.kt`):**
+- [x] **Long-press context menu (`TerminalScreen.kt`):**
   - Emit a haptic tick when a long-press is recognized.
   - If the finger lifts without exceeding drag slop, open a contextual popup menu at the touch point (`Copy output...`, `Paste` with automatic bracketed paste when mode 2004 is on, `Select on screen`, `Search scrollback`).
   - If the finger drags horizontally past slop, preserve the existing tab/menu swipe without flashing the popup menu.
-- [ ] **`Copy output` modal sheet (`CopyOutputSheet.kt`):**
+- [x] **`Copy output` modal sheet (`CopyOutputSheet.kt`):**
   - Take an immutable snapshot from `TerminalTextExtractor` on open (never auto-reload every second; show an `"N new lines - Refresh"` chip when new output arrives).
   - Show a banner when alternate screen is active (`"Full-screen app active: screen excluded"`) with an optional `"Include current screen"` toggle.
   - Scope chips: `Last command output` (default when OSC 133 marks exist), `Commands only` (`B`..`C`), `Visible screen`, `Last N lines`, `Everything`.
   - Provide tap-start-line / tap-end-line range selection plus an `AndroidView` selectable `TextView` (`setTextIsSelectable(true)`) for fast character selection on 10k+ lines, wrap toggle, line numbers, prompt stripping, secret redaction toggle, and OSC 8 link text vs. URL copy.
 
 ### Verification & Tests
-- [ ] Unit test: Gesture state helper distinguishes stationary long-press release (opens menu) from long-press horizontal drag (switches tab).
-- [ ] Unit test: Secret redaction filter masks Bearer tokens, API keys, and PEM blocks in extracted text snapshots.
+- [x] Unit test: Gesture state helper distinguishes stationary long-press release (opens menu) from long-press horizontal drag (switches tab).
+- [x] Unit test: Secret redaction filter masks Bearer tokens, API keys, and PEM blocks in extracted text snapshots.
 
 ---
 
-## Phase 15: Unified Touch Gesture Controller, Word/Line Selection, Fling Scroll & Mouse Reporting `[PENDING]`
+## Phase 15: Unified Touch Gesture Controller, Word/Line Selection, Fling Scroll & Mouse Reporting `[COMPLETED]`
 
 Unifies the competing `pointerInput` blocks into a single state machine with fling scrollback, on-canvas selection handles, and touch mouse reporting.
 
 ### Tasks
-- [ ] **Single gesture controller (`TerminalGestureController.kt`, `KittyHardwareCanvas.kt`):**
+- [x] **Single gesture controller (`TerminalGestureController.kt`, `KittyHardwareCanvas.kt`):**
   - Consolidate the three competing `pointerInput` blocks into a deterministic gesture state machine aware of `mouseTrackingMode` (`1000`/`1002`/`1003` + `1006` SGR encoding) and `isAlternateBuffer`.
   - Support double-tap (select word), triple-tap (select line), and `"Select on screen"` mode with draggable start/end handles and floating copy/share action bar.
-- [ ] **Fling momentum scrolling & navigation overlays (`TerminalScreen.kt`):**
+- [x] **Fling momentum scrolling & navigation overlays (`TerminalScreen.kt`):**
   - Add decay fling animation for vertical scrollback pan, a scrollbar indicator, a floating `"Jump to bottom"` pill when scrolled up, and previous/next prompt jump buttons using `CommandBlock` (`OSC 133`) marks.
   - Ensure two-finger vertical pan always scrolls scrollback even when mouse reporting mode is active, and two-finger long-press opens the context menu / selection bypass in mouse mode.
   - Respect Android `systemGestureExclusion` insets near screen edges.
 
 ### Verification & Tests
-- [ ] Unit tests:
+- [x] Unit tests:
   - Gesture routing in normal mode vs. mouse mode `1000`/`1002`/`1006` (tap emits SGR mouse press/release `\u001b[<0;col;rowM` / `m`; two-finger scroll bypasses mouse reporting to scroll local scrollback).
   - Word and line boundary selection extraction on normal and wide-character rows.
 
 ---
 
-## Phase 16: Keybar 48dp Ergonomics, Latch/Lock Modifiers, Hold-to-Repeat, Trackpad Mode & Hardware Keys/IME `[PENDING]`
+## Phase 16: Keybar 48dp Ergonomics, Latch/Lock Modifiers, Hold-to-Repeat, Trackpad Mode & Hardware Keys/IME `[COMPLETED]`
 
 Upgrades the virtual keybar to Material 3 48dp touch targets with modifier latching, key repeat, spacebar trackpad cursor control, and full hardware keyboard/IME support.
 
 ### Tasks
-- [ ] **Keybar ergonomics (`TerminalScreen.kt` / keybar component):**
+- [x] **Keybar ergonomics (`TerminalScreen.kt` / keybar component):**
   - Enforce a minimum `48.dp` touch target height (or user-selectable compact/comfortable height).
   - Implement tap-to-latch / double-tap-to-lock for `Ctrl`, `Alt`, and `Shift` with distinct visual badges.
   - Add hold-to-repeat for arrow keys, vertical swipe alternates on keys (e.g., swipe up on `-` -> `_`, swipe up on `Tab` -> `Shift+Tab` `ESC[Z`), and an expandable/swipe-up row for `F1`–`F12`, `Home`/`End`, `PgUp`/`PgDn`.
   - Add trackpad cursor mode: horizontal/vertical drag across the spacebar or keybar emits rate-controlled arrow keys.
-- [ ] **Hardware keyboard & IME composition (`TerminalScreen.kt`):**
+- [x] **Hardware keyboard & IME composition (`TerminalScreen.kt`):**
   - Intercept `Ctrl+letter` (including `Ctrl+C`), `Alt+letter`, `F1`–`F12`, `Shift+Tab`, and numpad keys in `onPreviewKeyEvent`.
   - Support non-Latin IME composition, glide/swipe typing, and voice dictation without restricting input to `KeyboardType.Ascii`, and warn before multi-line paste when bracketed paste (`2004`) is off.
 
 ### Verification & Tests
-- [ ] Unit tests:
+- [x] Unit tests:
   - Modifier state machine: single tap latches `Ctrl` for one key and auto-clears; double tap locks `Ctrl` across multiple keys until tapped again.
   - Hardware key mapper encodes `Shift+Tab` as `ESC[Z`, `F1`–`F12` sequences, and `Ctrl+C` as `0x03`.
 
 ---
 
-## Phase 17: Android 15+ Foreground Service Timeout, Network Auto-Reconnect & Channel Exit Status `[PENDING]`
+## Phase 17: Android 15+ Foreground Service Timeout, Network Auto-Reconnect & Channel Exit Status `[COMPLETED]`
 
 Hardens background SSH session survival on Android 15+ (`targetSdk 35+`), handles network transitions, and surfaces remote exit codes/signals.
 
 ### Tasks
-- [ ] **Android 15+ Foreground Service compliance (`SshKeepAliveService.kt`, `AndroidManifest.xml`):**
+- [x] **Android 15+ Foreground Service compliance (`SshKeepAliveService.kt`, `AndroidManifest.xml`):**
   - Implement `Service.onTimeout(startId, fgsType)` to gracefully notify the user and avoid `ForegroundServiceDidNotStopInTimeException` on Android 15+, and manage scoped partial wake locks only while active SSH channels exist.
-- [ ] **Auto-reconnect with exponential backoff (`SshClientManager.kt`):**
+- [x] **Auto-reconnect with exponential backoff (`SshClientManager.kt`):**
   - Register `ConnectivityManager.NetworkCallback` to trigger automatic reconnect with jittered exponential backoff when network connectivity returns, paired with `OSC 88` session resume / optional per-host `tmux new -A -s <name>` or `zellij` auto-attach.
-- [ ] **Channel exit status & signal reporting (`SshClientManager.kt`):**
+- [x] **Channel exit status & signal reporting (`SshClientManager.kt`):**
   - Read SSH channel `exit-status` and `exit-signal` on channel close and display a clear in-terminal banner (e.g., `[Process exited with code 137 (SIGKILL)]`).
 
 ### Verification & Tests
-- [ ] Unit tests:
+- [x] Unit tests:
   - Reconnect backoff schedule calculation and state transitions on network loss/recovery.
   - Channel close handler formats both clean `exit-status` (`0`, `1`) and `exit-signal` (`TERM`, `KILL`) banners and clears active `OSC 7501` `working`/`blocked` tasks.
 
 ---
 
-## Phase 18: Room Schema Migrations (`exportSchema=true`), Backup Exclusion, Biometric Gate & `FLAG_SECURE` `[PENDING]`
+## Phase 18: Room Schema Migrations (`exportSchema=true`), Backup Exclusion, Biometric Gate & `FLAG_SECURE` `[COMPLETED]`
 
 Eliminates destructive database resets on app updates and hardens credential/screen security.
 
 ### Tasks
-- [ ] **Non-destructive Room migrations (`AppDatabase.kt`, `app/build.gradle.kts`):**
+- [x] **Non-destructive Room migrations (`AppDatabase.kt`, `app/build.gradle.kts`):**
   - Enable Room schema export (`exportSchema = true`) and replace `fallbackToDestructiveMigration()` with explicit `Migration` definitions so schema updates never wipe saved hosts, SSH keys, or macros.
-- [ ] **Backup exclusion (`AndroidManifest.xml`, `data_extraction_rules.xml`):**
+- [x] **Backup exclusion (`AndroidManifest.xml`, `data_extraction_rules.xml`):**
   - Exclude the Room database and Keystore-wrapped preferences from cloud backup/device-to-device restore (`allowBackup="false"` or scoped exclusion rules) since Android Keystore master keys cannot transfer across devices.
-- [ ] **Biometric key gate & `FLAG_SECURE` (`Settings`, `MainActivity.kt`):**
+- [x] **Biometric key gate & `FLAG_SECURE` (`Settings`, `MainActivity.kt`):**
   - Add settings toggles for `WindowManager.LayoutParams.FLAG_SECURE` (preventing screenshots/recents previews of sensitive terminals) and optional biometric/device-credential confirmation before using stored SSH private keys.
 
 ### Verification & Tests
-- [ ] Unit test: Room migration validation test verifying existing rows survive schema version upgrades intact.
+- [x] Unit test: Room migration validation test verifying existing rows survive schema version upgrades intact.
 
 ---
 
-## Phase 19: ADE Agent Repository (`Osc7501` + `Osc133` + `Osc3008` + `Osc7`) & Cross-Tab **Agents** Screen `[PENDING]`
+## Phase 19: ADE Agent Repository (`Osc7501` + `Osc133` + `Osc3008` + `Osc7`) & Cross-Tab **Agents** Screen `[COMPLETED]`
 
 Introduces the unified Agent state model and the dedicated **Agents** screen for monitoring and approving remote coding agents across all SSH sessions.
 
@@ -437,70 +437,71 @@ Introduces the unified Agent state model and the dedicated **Agents** screen for
 | **OSC 1337 / 21337 / 7 / 176** | User vars (`model`, `tokens`, `branch`), free-form session status line, `cwd`, and stable `app` ID. | P1/P2 |
 
 ### Tasks
-- [ ] **`AgentRepository` (`data/agents/AgentRepository.kt`):**
+- [x] **`AgentRepository` (`data/agents/AgentRepository.kt`):**
   - Maintain a reactive `StateFlow<List<AgentRecord>>` across all open tabs keyed by `(tabId, id)`, combining `OSC 7501` records, `OSC 3008` context stacks, `OSC 7`/`9;9` `cwd`, `OSC 133` `lastCommand`/`exitCode`, and `OSC 21337` status text without requiring a live Compose Canvas.
-- [ ] **Agents screen & tab-strip badge (`ui/agents/AgentsScreen.kt`, `TerminalScreen.kt`):**
+- [x] **Agents screen & tab-strip badge (`ui/agents/AgentsScreen.kt`, `TerminalScreen.kt`):**
   - Group agent cards by host and tab, ordered `blocked` > unseen `error` > unseen `done` > `working` > `idle`.
   - Display state badge, `app` name (with ancestor inheritance), `title`, `msg`, `progress` bar, `cwd`, `lastCommand`, elapsed age, and unread indicator.
   - Provide large 48dp+ **Approve**, **Deny**, and **Reply** buttons on `blocked` cards that show the target `(host, tab, agent)` confirmation and inject the keystroke/reply into that specific session.
 
 ### Verification & Tests
-- [ ] Unit tests:
+- [x] Unit tests:
   - `AgentRepository` builds parent-child hierarchies from `id=claude/sub-1` and falls back to `OSC 3008` contexts when `7501` ids are absent.
   - Ordering places `blocked` first, followed by unseen `error` and unseen `done` ahead of `working`.
 
 ---
 
-## Phase 20: ADE Background Notifications (`Needs you`, `Finished`, `Running`) & `RemoteInput` Actions `[PENDING]`
+## Phase 20: ADE Background Notifications (`Needs you`, `Finished`, `Running`) & `RemoteInput` Actions `[COMPLETED]`
 
 Wires background Android notifications with direct **Approve**, **Deny**, and inline **Reply** (`RemoteInput`) actions when the user is away from the app.
 
 ### Tasks
-- [ ] **ADE Notification Channels (`TerminalNotificationManager.kt`):**
+- [x] **ADE Notification Channels (`TerminalNotificationManager.kt`):**
   - Configure dedicated channels: **Needs you** (High importance, for `OSC 7501` `blocked` transitions), **Finished** (Default importance, for `done` and `error` transitions), and **Running** (Low importance ongoing summary of active sessions/agents).
   - Deduplicate `OSC 9`/`777`/`99` notifications when `OSC 7501` is actively reporting for the same tab, rate-limit per tab, and group notifications by host.
-- [ ] **Interactive Notification Actions (`AgentNotificationActionReceiver.kt`):**
+- [x] **Interactive Notification Actions (`AgentNotificationActionReceiver.kt`):**
   - Add `Approve`, `Deny`, and inline `RemoteInput` `Reply` actions on **Needs you** notifications that route strictly to the originating `(sessionId, agentId)` with `setAuthenticationRequired(true)` for destructive approvals.
 
 ### Verification & Tests
-- [ ] Unit tests:
+- [x] Unit tests:
   - Transitioning an agent into `blocked(kind=permission)` while unfocused builds a **Needs you** notification targeting the exact `sessionId` and suppresses duplicate re-reports.
   - Action receiver dispatches keystrokes only to the matching `sessionId` and rejects mismatched/expired tokens.
 
 ---
 
-## Phase 21: ADE **Orchestrator** Tree View, Multi-Line Prompt Composer & Git Review Surface `[PENDING]`
+## Phase 21: ADE **Orchestrator** Tree View, Multi-Line Prompt Composer & Git Review Surface `[COMPLETED]`
 
 Adds the multi-host **Orchestrator** tree view, a bracketed-paste multi-line prompt composer, and an SSH exec-channel Git diff/status inspector.
 
 ### Tasks
-- [ ] **Orchestrator screen (`ui/orchestrator/OrchestratorScreen.kt`):**
+- [x] **Orchestrator screen (`ui/orchestrator/OrchestratorScreen.kt`):**
   - Render the full cross-host agent & sub-agent hierarchy tree with filters by host, `app`, and state, plus summary counters in the top app bar.
   - Actions per node (always displaying target host, tab, and agent): Focus tab, Send Prompt (bracketed paste), Interrupt (`Ctrl+C`), Restart, and Kill (with confirmation).
-- [ ] **Multi-line Prompt Composer & Share Receiver (`ui/composer/PromptComposerSheet.kt`):**
+- [x] **Multi-line Prompt Composer & Share Receiver (`ui/composer/PromptComposerSheet.kt`):**
   - Multi-line prompt sheet with prompt history and reusable templates, sent over SSH wrapped in bracketed paste (`ESC[200~ ... ESC[201~`).
   - Support uploading shared files/images via SFTP and inserting the remote file path into the prompt.
-- [ ] **Git Review Surface (`ui/review/GitReviewSheet.kt`):**
+- [x] **Git Review Surface (`ui/review/GitReviewSheet.kt`):**
   - Inspect `git status` and unified diffs via background SSH exec channels (`executeCommand`) without disturbing the interactive PTY, with one-tap open in `FedCodeEditorScreen`.
 
 ### Verification & Tests
-- [ ] Unit tests:
+- [x] Unit tests:
   - Prompt composer wraps multi-line payloads in `ESC[200~...ESC[201~` and sanitizes embedded `ESC[201~` sequences so they cannot break out of bracketed paste early.
   - Git status/diff parser accurately parses porcelain status lines and unified diff hunks.
 
 ---
 
-## Phase 22: Port Forwarding Preview, Split Panes, Scrollback Search, Hygiene & Golden Tests `[PENDING]`
+## Phase 22: Port Forwarding Preview, Split Panes, Scrollback Search, Hygiene & Golden Tests `[COMPLETED]`
 
 Completes the remaining ADE networking/navigation tools and repository hygiene.
 
 ### Tasks
-- [ ] **SSH Port Forwarding & Dev Server Preview:** Support local (`-L`) and remote (`-R`) port forwarding with an optional locked-down in-app preview for forwarded localhost web servers.
-- [ ] **Split Panes & Scrollback Search:** Support side-by-side / stacked split panes on tablets and foldables, plus interactive scrollback regex/substring search with match highlighting.
-- [ ] **Repository Hygiene & Golden Tests (Tier 5):**
+- [x] **SSH Port Forwarding & Dev Server Preview:** Support local (`-L`) and remote (`-R`) port forwarding with an optional locked-down in-app preview for forwarded localhost web servers.
+- [x] **Split Panes & Scrollback Search:** Support side-by-side / stacked split panes on tablets and foldables, plus interactive scrollback regex/substring search with match highlighting.
+- [x] **Repository Hygiene & Golden Tests (Tier 5):**
   - Add golden byte-stream replay tests covering CSI, SGR, resize, and ADE OSC sequences.
   - Enable unit test execution on push/PR in `.github/workflows/build-apk.yml`.
   - Clean up unused dependencies and add a comprehensive `README.md`.
 
 ### Verification & Tests
-- [ ] Full suite verification: `gradle :app:testDebugUnitTest` passes all unit and golden byte-stream tests with zero regressions.
+- [x] Full suite verification: `gradle :app:testDebugUnitTest` passes all unit and golden byte-stream tests with zero regressions.
+

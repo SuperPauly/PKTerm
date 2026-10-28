@@ -34,6 +34,16 @@ data class SessionTab(
     var sshClient: SshClientManager? = null
     lateinit var parser: AnsiParser
 
+    val reconnectController: SshReconnectController = SshReconnectController()
+    var reconnectJob: kotlinx.coroutines.Job? = null
+
+    private val _portForwards = MutableStateFlow<List<PortForwardRule>>(emptyList())
+    val portForwards = _portForwards.asStateFlow()
+
+    fun updatePortForwards(rules: List<PortForwardRule>) {
+        _portForwards.value = rules.toList()
+    }
+
     @Volatile
     var requestedPtyDimensions: PtyDimensions? = null
         private set
@@ -141,6 +151,8 @@ data class SessionTab(
     }
 
     fun closeResources() {
+        reconnectJob?.cancel()
+        reconnectJob = null
         stdinFlow.close()
         buffer.close()
         transcriptChannel.close()
@@ -164,6 +176,38 @@ class SessionManager(
 
     private val _notificationPermissionPromptTrigger = MutableStateFlow(0L)
     val notificationPermissionPromptTrigger = _notificationPermissionPromptTrigger.asStateFlow()
+
+    init {
+        registerNetworkCallbackIfPossible()
+    }
+
+    private fun registerNetworkCallbackIfPossible() {
+        val ctx = appContext ?: return
+        try {
+            val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    _tabs.value.forEach { tab ->
+                        val prevPhase = tab.reconnectController.snapshot.phase
+                        val snap = tab.reconnectController.onNetworkRestored()
+                        if (prevPhase == ReconnectPhase.WAITING_FOR_NETWORK && snap.phase == ReconnectPhase.SCHEDULED_RETRY) {
+                            scheduleTabReconnectLoop(tab)
+                        }
+                    }
+                    refreshTabs()
+                }
+
+                override fun onLost(network: android.net.Network) {
+                    _tabs.value.forEach { tab ->
+                        tab.reconnectController.onNetworkLost()
+                    }
+                    refreshTabs()
+                }
+            })
+        } catch (_: Exception) {
+            // Safe guard in JVM unit test environments
+        }
+    }
 
     private fun triggerNotificationPermissionCheckOnSessionInit() {
         _notificationPermissionPromptTrigger.value = System.currentTimeMillis()
@@ -380,6 +424,21 @@ class SessionManager(
             }
         )
 
+        launchSshConnectionForTab(tab, host, privateKeyPem, publicKeyOpenSsh, isReconnect = false)
+
+        _tabs.value = _tabs.value + tab
+        _activeTabId.value = tab.id
+        syncKeepAliveService()
+        return tab
+    }
+
+    private fun launchSshConnectionForTab(
+        tab: SessionTab,
+        host: SshHost,
+        privateKeyPem: String? = null,
+        publicKeyOpenSsh: String? = null,
+        isReconnect: Boolean = false
+    ) {
         scope.launch(Dispatchers.IO) {
             // Automatically resolve private & public key from Room if host has a keyId
             var resolvedPrivKey = privateKeyPem
@@ -415,16 +474,46 @@ class SessionManager(
                         refreshTabs()
                     }
                 },
+                onChannelExit = { exitStatus, exitSignal ->
+                    val banner = SshExitBannerFormatter.applyChannelExitToTerminal(
+                        buffer = tab.buffer,
+                        parser = tab.parser,
+                        exitStatus = exitStatus,
+                        exitSignal = exitSignal
+                    )
+                    tab.appendTranscript(banner)
+                },
                 onStatusChanged = { newStatus, errorMsg ->
                     tab.status = newStatus
                     if (newStatus == SshConnectionStatus.DISCONNECTED || newStatus == SshConnectionStatus.ERROR) {
                         tab.buffer.oscState.onSessionDisconnected()
+                        val exitCode = tab.sshClient?.lastExitStatus
+                        // If disconnected due to error or without a clean 0 exit status, schedule auto-reconnect
+                        if (newStatus == SshConnectionStatus.ERROR || (exitCode != null && exitCode != 0)) {
+                            val snap = tab.reconnectController.onUnexpectedDisconnect(errorMsg)
+                            if (snap.phase == ReconnectPhase.SCHEDULED_RETRY) {
+                                scheduleTabReconnectLoop(tab)
+                            }
+                        }
                     }
                     if (newStatus == SshConnectionStatus.CONNECTED) {
+                        val wasReconnecting = isReconnect || tab.reconnectController.snapshot.attempt > 0
+                        tab.reconnectController.onConnected()
                         tab.sshClient?.lastHandshakeInfo?.let { info ->
                             val bannerLine = "\u001b[1;32m[SSH Handshake] Connected via ${info.authMethod} (${info.serverVersion}, ${info.handshakeLatencyMs}ms)\u001b[0m\r\n"
                             tab.parser.processString(bannerLine)
                             tab.appendTranscript("[SSH Handshake] Connected via ${info.authMethod} (${info.serverVersion})")
+                        }
+                        if (wasReconnecting) {
+                            val spec88 = tab.buffer.oscState.snapshot.value.resumeSpec88?.takeIf { !it.isExpired() }
+                            val autoResumeCmd = SshReconnectController.resolveAutoResumeCommand(
+                                osc88Command = spec88?.command,
+                                osc88Cwd = spec88?.cwd
+                            )
+                            if (autoResumeCmd != null) {
+                                tab.sshClient?.sendText(autoResumeCmd)
+                                tab.buffer.oscState.dismissResume88Banner()
+                            }
                         }
                     }
                     if (errorMsg != null) {
@@ -449,13 +538,15 @@ class SessionManager(
                 }
             )
             tab.sshClient = client
+            tab.portForwards.value.forEach { existingRule ->
+                client.addPortForward(existingRule)
+            }
             tab.requestedPtyDimensions?.let { dims ->
                 client.resizePty(dims.cols, dims.rows, dims.widthPx, dims.heightPx)
             }
 
-            tab.parser.processString("\u001b[1;36m[SSH] Initiating connection to ${host.username}@${host.host}:${host.port}...\u001b[0m\r\n")
+            tab.parser.processString("\u001b[1;36m[SSH] ${if (isReconnect) "Reconnecting" else "Initiating connection"} to ${host.username}@${host.host}:${host.port}...\u001b[0m\r\n")
 
-            // Connect directly via JSch with TCP_NODELAY and interactive host-key verification
             val initDims = tab.requestedPtyDimensions
             client.connect(
                 initialCols = initDims?.cols ?: tab.buffer.cols,
@@ -464,11 +555,41 @@ class SessionManager(
                 initialHeightPx = initDims?.heightPx ?: (tab.buffer.rows * 16)
             )
         }
+    }
 
-        _tabs.value = _tabs.value + tab
-        _activeTabId.value = tab.id
-        syncKeepAliveService()
-        return tab
+    private fun scheduleTabReconnectLoop(tab: SessionTab) {
+        val host = tab.host ?: return
+        tab.reconnectJob?.cancel()
+        tab.reconnectJob = scope.launch(Dispatchers.IO) {
+            val totalSecs = tab.reconnectController.snapshot.remainingSeconds.coerceAtLeast(1)
+            for (remaining in totalSecs downTo 1) {
+                tab.reconnectController.updateCountdownSeconds(remaining)
+                refreshTabs()
+                kotlinx.coroutines.delay(1000L)
+                if (tab.reconnectController.snapshot.phase != ReconnectPhase.SCHEDULED_RETRY) {
+                    return@launch
+                }
+            }
+            tab.reconnectController.markReconnecting()
+            refreshTabs()
+            launchSshConnectionForTab(tab, host, isReconnect = true)
+        }
+    }
+
+    fun triggerImmediateReconnect(tabId: String = _activeTabId.value) {
+        val tab = _tabs.value.find { it.id == tabId } ?: getActiveTab() ?: return
+        val host = tab.host ?: return
+        tab.reconnectJob?.cancel()
+        tab.reconnectController.markReconnecting()
+        refreshTabs()
+        launchSshConnectionForTab(tab, host, isReconnect = true)
+    }
+
+    fun cancelTabReconnect(tabId: String = _activeTabId.value) {
+        val tab = _tabs.value.find { it.id == tabId } ?: getActiveTab() ?: return
+        tab.reconnectJob?.cancel()
+        tab.reconnectController.cancelReconnect()
+        refreshTabs()
     }
 
     /**
@@ -702,6 +823,61 @@ class SessionManager(
     fun clearOsc88Resume(tabId: String = _activeTabId.value) {
         val tab = _tabs.value.find { it.id == tabId } ?: getActiveTab() ?: return
         tab.buffer.oscState.clearResume88()
+    }
+
+    fun addPortForward(tabId: String = _activeTabId.value, rule: PortForwardRule): Result<PortForwardRule> {
+        val tab = _tabs.value.find { it.id == tabId } ?: getActiveTab()
+            ?: return Result.failure(IllegalStateException("No active session tab"))
+        val client = tab.sshClient
+        return if (client != null) {
+            client.addPortForward(rule).onSuccess { added ->
+                tab.updatePortForwards(client.getPortForwards())
+                val msg = "\u001b[1;36m[SSH Port Forward] Active ${added.toCliSpec()}\u001b[0m\r\n"
+                tab.parser.processString(msg)
+                tab.appendTranscript("[SSH Port Forward] Active ${added.toCliSpec()}")
+                refreshTabs()
+            }
+        } else {
+            val validated = PortForwardValidator.validateRule(
+                direction = rule.direction,
+                bindHost = rule.bindHost,
+                bindPort = rule.bindPort,
+                targetHost = rule.targetHost,
+                targetPort = rule.targetPort
+            ).getOrElse { return Result.failure(it) }
+            val assigned = if (validated.bindPort == 0) 30000 else validated.bindPort
+            val finalRule = validated.copy(
+                id = rule.id,
+                label = rule.label.ifBlank { "${validated.direction.flag} :$assigned → ${validated.targetHost}:${validated.targetPort}" },
+                active = true,
+                assignedPort = assigned
+            )
+            val updated = tab.portForwards.value
+                .filterNot { it.id == finalRule.id || (it.direction == finalRule.direction && it.bindHost == finalRule.bindHost && it.assignedPort == finalRule.assignedPort) } + finalRule
+            tab.updatePortForwards(updated)
+            val msg = "\u001b[1;36m[SSH Port Forward] Active ${finalRule.toCliSpec()}\u001b[0m\r\n"
+            tab.parser.processString(msg)
+            tab.appendTranscript("[SSH Port Forward] Active ${finalRule.toCliSpec()}")
+            refreshTabs()
+            Result.success(finalRule)
+        }
+    }
+
+    fun removePortForward(tabId: String = _activeTabId.value, ruleId: String): Boolean {
+        val tab = _tabs.value.find { it.id == tabId } ?: getActiveTab() ?: return false
+        val client = tab.sshClient
+        if (client != null) {
+            val removed = client.removePortForward(ruleId)
+            tab.updatePortForwards(client.getPortForwards())
+            refreshTabs()
+            return removed
+        } else {
+            val before = tab.portForwards.value
+            val after = before.filterNot { it.id == ruleId }
+            tab.updatePortForwards(after)
+            refreshTabs()
+            return after.size != before.size
+        }
     }
 
     private fun syncKeepAliveService() {

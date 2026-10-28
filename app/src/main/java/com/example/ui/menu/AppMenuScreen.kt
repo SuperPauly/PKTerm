@@ -66,6 +66,9 @@ import com.example.data.db.AppDatabase
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.SshConnectionStatus
 
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.SmartToy
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppMenuScreen(
@@ -81,6 +84,8 @@ fun AppMenuScreen(
     onNavigateToMacros: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToEditor: () -> Unit,
+    onNavigateToAgents: () -> Unit = {},
+    onNavigateToOrchestrator: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val activeTab = sessionManager.getActiveTab()
@@ -356,6 +361,26 @@ fun AppMenuScreen(
                 letterSpacing = 0.8.sp,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+            )
+
+            // ADE Cross-Tab Agents Card (Phase 19)
+            MenuActionCard(
+                icon = Icons.Default.SmartToy,
+                title = "ADE Agents (OSC 7501 & 3008)",
+                subtitle = "Cross-tab agent status, blocked approvals, replies & progress",
+                badge = "ADE",
+                badgeColor = Color(0xFF10B981),
+                onClick = onNavigateToAgents
+            )
+
+            // ADE Orchestrator Hierarchy Tree Card (Phase 21)
+            MenuActionCard(
+                icon = Icons.Default.AccountTree,
+                title = "ADE Orchestrator Tree",
+                subtitle = "Cross-host agent & sub-agent hierarchy, bracketed prompt composer & controls",
+                badge = "Tree",
+                badgeColor = Color(0xFFF59E0B),
+                onClick = onNavigateToOrchestrator
             )
 
             // SFTP Files Card

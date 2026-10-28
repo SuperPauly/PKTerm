@@ -710,6 +710,31 @@ class TerminalBuffer(
     }
 
     /**
+     * Returns all registered hyperlinks with their display text (if visible on screen) and destination URI.
+     */
+    @Synchronized
+    fun getAllHyperlinks(): List<ResolvedHyperlink> {
+        val results = mutableListOf<ResolvedHyperlink>()
+        for ((id, entry) in hyperlinkTable) {
+            val sb = StringBuilder()
+            for (r in 0 until rows) {
+                val visRow = getVisiblePrimitiveRow(r)
+                val limit = minOf(cols, visRow.capacity)
+                for (c in 0 until limit) {
+                    if (visRow.hyperlinkIds[c] == id) {
+                        if ((visRow.styleFlags[c] and STYLE_WIDE_SPACER) != 0) continue
+                        val g = visRow.graphemes[c]
+                        if (g != null) sb.append(g) else sb.append(visRow.chars[c])
+                    }
+                }
+            }
+            val disp = sb.toString().trim().ifEmpty { entry.uri }
+            results.add(ResolvedHyperlink(id, entry.uri, disp, entry.paramId))
+        }
+        return results
+    }
+
+    /**
      * Resolves a tapped hyperlink at `(screenRow, col)`, collecting the visible display text
      * across all visible cells with the same `hyperlinkId`.
      */
