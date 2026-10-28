@@ -649,4 +649,220 @@ class OscProtocolsTest {
         parser.processString("\u001b]7501;state=blocked:id=blocker:kind=permission\u0007")
         assertEquals("blocker", buffer.oscState.snapshot.value.primaryTask7501?.id)
     }
+
+    // =========================================================================
+    // PHASE 12: COMMAND BLOCKS & TEXT EXTRACTION
+    // =========================================================================
+
+    @Test
+    fun testOsc133CommandBlockTrackingAndTextExtraction() {
+        val buffer = TerminalBuffer(cols = 80, rows = 24)
+        val parser = AnsiParser(buffer = buffer)
+
+        // 1. Prompt start: OSC 133;A;k=i
+        parser.processString("\u001b]133;A;k=i\u0007user@host:~$ ")
+        // 2. Command start: OSC 133;B
+        parser.processString("\u001b]133;B\u0007curl -s https://example.com\r\n")
+        // 3. Command executing / output start: OSC 133;C;cmdline_url=curl%20-s%20https%3A%2F%2Fexample.com
+        parser.processString("\u001b]133;C;cmdline_url=curl%20-s%20https%3A%2F%2Fexample.com\u0007")
+        // Output with carriage-return progress overwrites
+        parser.processString("Downloading 10%\rDownloading 50%\rDownloading 100%\rDone!\r\n")
+        // 4. Command finished: OSC 133;D (no exit code provided)
+        parser.processString("\u001b]133;D\u0007")
+
+        val blocks = buffer.oscState.commandBlocks
+        assertEquals(1, blocks.size)
+        val block = blocks[0]
+        assertEquals("curl -s https://example.com", block.cmdline)
+        assertNull("Exit code must be null when omitted, not 0", block.exitCode)
+        assertTrue(block.finished)
+        assertEquals("i", block.promptKind)
+
+        // Text extraction: LastCommandOutput should reflect only the final overwritten text "Done!"
+        val lastOutput = TerminalTextExtractor.extractText(buffer, ExtractionScope.LastCommandOutput)
+        assertTrue("Output should contain final overwritten line Done!", lastOutput.contains("Done!"))
+        assertFalse("Overwritten progress should not appear", lastOutput.contains("Downloading 10%"))
+
+        // Text extraction: CommandsOnly
+        val commands = TerminalTextExtractor.extractText(buffer, ExtractionScope.CommandsOnly)
+        assertEquals("curl -s https://example.com", commands.trim())
+    }
+
+    @Test
+    fun testAltScreenIsolationAndSoftWrapRejoining() {
+        val buffer = TerminalBuffer(cols = 40, rows = 10)
+        val parser = AnsiParser(buffer = buffer)
+
+        // Fill row 0 with 40 characters and let auto-wrap continue to row 1 (wrapped row)
+        parser.processString("\u001b]133;A\u0007")
+        parser.processString("\u001b]133;B\u0007")
+        parser.processString("\u001b]133;C\u0007")
+        val longString = "A".repeat(40) + "B".repeat(20)
+        parser.processString(longString)
+        parser.processString("\u001b]133;D;0\u0007")
+
+        // Switch to alternate screen (vim/less)
+        parser.processString("\u001b[?1049h")
+        assertTrue(buffer.isAlternateBuffer)
+        parser.processString("Vim fullscreen editor content\r\n")
+
+        // Alternate screen content must isolate primary scrollback extraction
+        val isolatedOutput = TerminalTextExtractor.extractText(
+            buffer,
+            ExtractionScope.LastCommandOutput,
+            ExtractionOptions(includeAlternateScreen = false)
+        )
+        assertEquals("Alt-screen active must isolate primary command output", "", isolatedOutput)
+
+        // Exit alternate screen
+        parser.processString("\u001b[?1049l")
+        assertFalse(buffer.isAlternateBuffer)
+
+        // Soft-wrapped rows rejoin into one continuous line without a hard newline
+        val rejoined = TerminalTextExtractor.extractText(
+            buffer,
+            ExtractionScope.LastCommandOutput,
+            ExtractionOptions(joinSoftWrappedRows = true)
+        )
+        assertTrue("Soft-wrapped rows should be rejoined into single string", rejoined.contains("A".repeat(40) + "B".repeat(20)))
+
+        // Nested prompt without D marks prior block superseded
+        parser.processString("\u001b]133;A\u0007")
+        parser.processString("\u001b]133;B\u0007interrupted command")
+        parser.processString("\u001b]133;A\u0007") // Next prompt without 133;D
+        val updatedBlocks = buffer.oscState.commandBlocks
+        val supersededBlock = updatedBlocks.firstOrNull { it.cmdline == null && it.finished && it.superseded }
+        assertNotNull("Nested incomplete prompt must mark block superseded", supersededBlock)
+    }
+
+    // =========================================================================
+    // PHASE 13: DEC MODE 2034 (SBQUERY) PROTOCOL
+    // =========================================================================
+
+    @Test
+    fun testDecMode2034ProtocolAndTokenLifecycle() {
+        val buffer = TerminalBuffer(cols = 80, rows = 24)
+        var responseOutput: String? = null
+        val parser = AnsiParser(
+            buffer = buffer,
+            onResponseNeeded = { bytes -> responseOutput = String(bytes, Charsets.UTF_8) }
+        )
+
+        // 1. DECRQM before enable answers reset (2)
+        parser.processString("\u001b[?2034\$p")
+        assertEquals("\u001b[?2034;2\$y", responseOutput)
+
+        // 2. Enable DEC mode 2034: CSI ? 2034 h
+        responseOutput = null
+        parser.processString("\u001b[?2034h")
+        assertNotNull("Enable must send DCS response", responseOutput)
+        assertTrue(responseOutput!!.startsWith("\u001bP>2034;1b"))
+        assertTrue(responseOutput!!.endsWith("\u001b\\"))
+
+        // Extract 4-part token
+        val tokenPayload = responseOutput!!.removePrefix("\u001bP>2034;1b").removeSuffix("\u001b\\")
+        val tokens = tokenPayload.split(';').map { it.toInt() }
+        assertEquals(4, tokens.size)
+        tokens.forEach { t -> assertTrue("Token part must be 0..65534", t in 0..65534) }
+
+        // DECRQM after enable answers set (1)
+        responseOutput = null
+        parser.processString("\u001b[?2034\$p")
+        assertEquals("\u001b[?2034;1\$y", responseOutput)
+
+        // Add a completed command block
+        parser.processString("\u001b]133;A\u0007")
+        parser.processString("\u001b]133;B\u0007")
+        parser.processString("\u001b]133;C;cmdline=uname%20-a\u0007Linux 6.1\r\n")
+        parser.processString("\u001b]133;D;0\u0007")
+
+        // 3. Query command block: CSI > 1 ; 0 ; T1 ; T2 ; T3 ; T4 b
+        responseOutput = null
+        parser.processString("\u001b[>1;0;${tokens[0]};${tokens[1]};${tokens[2]};${tokens[3]}b")
+        assertNotNull(responseOutput)
+        assertTrue("Valid query must respond with DCS > 1 b {json}", responseOutput!!.startsWith("\u001bP>1b{"))
+        assertTrue(responseOutput!!.contains("\"version\":1"))
+        assertTrue(responseOutput!!.contains("uname -a"))
+
+        // 4. Missing token (<6 params) returns CSI > 2 b
+        responseOutput = null
+        parser.processString("\u001b[>1;0b")
+        assertEquals("\u001b[>2b", responseOutput)
+
+        // 5. Wrong token returns CSI > 3 b
+        responseOutput = null
+        parser.processString("\u001b[>1;0;0;0;0;0b")
+        assertEquals("\u001b[>3b", responseOutput)
+
+        // 6. Token part >= 65535 or 20 digits returns CSI > 3 b
+        responseOutput = null
+        parser.processString("\u001b[>1;0;99999999999999999999;0;0;0b")
+        assertEquals("\u001b[>3b", responseOutput)
+
+        // 7. Disable: CSI ? 2034 l
+        responseOutput = null
+        parser.processString("\u001b[?2034l")
+        assertFalse(buffer.oscState.isSbqueryEnabled)
+
+        // Query while disabled returns CSI > 0 b
+        responseOutput = null
+        parser.processString("\u001b[>1;0;${tokens[0]};${tokens[1]};${tokens[2]};${tokens[3]}b")
+        assertEquals("\u001b[>0b", responseOutput)
+
+        // 8. Re-enable generates new token; old token returns CSI > 3 b
+        responseOutput = null
+        parser.processString("\u001b[?2034h")
+        responseOutput = null
+        parser.processString("\u001b[>1;0;${tokens[0]};${tokens[1]};${tokens[2]};${tokens[3]}b")
+        assertEquals("Old token must fail with > 3 b", "\u001b[>3b", responseOutput)
+    }
+
+    @Test
+    fun testDecMode2034WatermarkAndEscapingAndTruncation() {
+        val buffer = TerminalBuffer(cols = 80, rows = 24)
+        var responseOutput: String? = null
+        val parser = AnsiParser(
+            buffer = buffer,
+            onResponseNeeded = { bytes -> responseOutput = String(bytes, Charsets.UTF_8) }
+        )
+
+        // 1. Block started BEFORE mode enable
+        parser.processString("\u001b]133;A\u0007")
+        parser.processString("\u001b]133;B\u0007")
+        parser.processString("\u001b]133;C;cmdline=secret_old_command\u0007")
+        parser.processString("\u001b]133;D;0\u0007")
+
+        // 2. Enable mode 2034
+        parser.processString("\u001b[?2034h")
+        val tokenPayload = responseOutput!!.removePrefix("\u001bP>2034;1b").removeSuffix("\u001b\\")
+        val tokens = tokenPayload.split(';').map { it.toInt() }
+
+        // 3. Block started AFTER enable with percent-encoded ESC in command and >4096-byte command
+        val longCmd = "echo%20%1b%5b31m" + "x".repeat(5000)
+        parser.processString("\u001b]133;A\u0007")
+        parser.processString("\u001b]133;B\u0007")
+        parser.processString("\u001b]133;C;cmdline_url=$longCmd\u0007")
+        parser.processString("Output with \u001b[31mRed\u001b[0m\r\n")
+        parser.processString("\u001b]133;D\u0007") // exitCode is null
+
+        // Query completed block
+        responseOutput = null
+        parser.processString("\u001b[>1;0;${tokens[0]};${tokens[1]};${tokens[2]};${tokens[3]}b")
+        assertNotNull(responseOutput)
+
+        // Watermark: secret_old_command must NOT appear
+        assertFalse("Watermark must hide blocks started before enable", responseOutput!!.contains("secret_old_command"))
+
+        // Command must be truncated with ellipsis '…'
+        assertTrue("Overlong command must end with ellipsis", responseOutput!!.contains("\u2026"))
+
+        // Raw ESC (0x1b) must never appear unescaped in the JSON DCS payload
+        val dcsBody = responseOutput!!.removePrefix("\u001bP>1b").removeSuffix("\u001b\\")
+        assertFalse("DCS body must not contain raw ESC", dcsBody.contains('\u001b'))
+        assertTrue("DCS body must contain escaped \\u001b", dcsBody.contains("\\u001b"))
+
+        // exitCode was omitted, so it must serialize as -1 in JSON
+        assertTrue("Omitted exitCode must serialize as -1", responseOutput!!.contains("\"exitCode\":-1"))
+    }
 }
+

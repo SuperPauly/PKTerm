@@ -641,6 +641,10 @@ class AnsiParser(
                 buffer.clearTabStop(mode)
             }
             'b' -> {
+                if (privatePrefix == '>') {
+                    handleDecMode2034Query(startIdx, effectiveEnd)
+                    return
+                }
                 if (privatePrefix != '\u0000') return
                 parseCsiParams(startIdx, effectiveEnd)
                 if (csiParamCount >= 2 && csiParams[0] >= 0x20) {
@@ -786,6 +790,14 @@ class AnsiParser(
                             1007 -> buffer.alternateScrollMode = true
                             2004 -> buffer.bracketedPasteMode = true
                             2026 -> buffer.synchronizedOutputMode = true
+                            2034 -> {
+                                val token = buffer.oscState.enableSbquery()
+                                if (token != null) {
+                                    onResponseNeeded?.invoke(
+                                        "\u001bP>2034;1b${token[0]};${token[1]};${token[2]};${token[3]}\u001b\\".toByteArray(Charsets.UTF_8)
+                                    )
+                                }
+                            }
                         }
                     }
                 } else if (privatePrefix == '\u0000') {
@@ -817,6 +829,7 @@ class AnsiParser(
                             1007 -> buffer.alternateScrollMode = false
                             2004 -> buffer.bracketedPasteMode = false
                             2026 -> buffer.synchronizedOutputMode = false
+                            2034 -> buffer.oscState.disableSbquery()
                         }
                     }
                 } else if (privatePrefix == '\u0000') {
@@ -913,8 +926,42 @@ class AnsiParser(
             1007 -> if (buffer.alternateScrollMode) 1 else 2
             2004 -> if (buffer.bracketedPasteMode) 1 else 2
             2026 -> if (buffer.synchronizedOutputMode) 1 else 2
+            2034 -> if (buffer.oscState.isSbqueryEnabled) 1 else 2
             else -> 0
         }
+    }
+
+    private fun handleDecMode2034Query(startIdx: Int, effectiveEnd: Int) {
+        if (!buffer.oscState.isSbqueryEnabled) {
+            onResponseNeeded?.invoke("\u001b[>0b".toByteArray(Charsets.UTF_8))
+            return
+        }
+        parseCsiParams(startIdx, effectiveEnd)
+        if (csiParamCount < 6) {
+            onResponseNeeded?.invoke("\u001b[>2b".toByteArray(Charsets.UTF_8))
+            return
+        }
+        val t1 = csiParams[2]
+        val t2 = csiParams[3]
+        val t3 = csiParams[4]
+        val t4 = csiParams[5]
+        if (!buffer.oscState.validateSbqueryToken(t1, t2, t3, t4)) {
+            onResponseNeeded?.invoke("\u001b[>3b".toByteArray(Charsets.UTF_8))
+            return
+        }
+        val ps = csiParams[0]
+        val pn = csiParams[1]
+        if (ps !in 0..3) {
+            onResponseNeeded?.invoke("\u001b[>0b".toByteArray(Charsets.UTF_8))
+            return
+        }
+        val blocks = buffer.oscState.getCommandBlocksForSbquery(ps, pn)
+        if (blocks.isEmpty()) {
+            onResponseNeeded?.invoke("\u001b[>0b".toByteArray(Charsets.UTF_8))
+            return
+        }
+        val json = DecMode2034Formatter.formatBlocksJson(blocks, buffer)
+        onResponseNeeded?.invoke("\u001bP>1b$json\u001b\\".toByteArray(Charsets.UTF_8))
     }
 
     /**
@@ -1408,6 +1455,7 @@ class AnsiParser(
                 buffer.markAllDirty()
             }
             133 -> handleOsc133(payload)
+            633 -> handleOsc633(payload)
             777 -> handleOsc777(payload)
             1337 -> handleOsc1337(payload)
             3008 -> handleOsc3008(payload)
@@ -1760,17 +1808,65 @@ class AnsiParser(
     }
 
     private fun handleOsc133(payload: String) {
-        // OSC 133 ; A | B | C | D [;exit_code] ST (FinalTerm / iTerm2 Shell Integration)
+        // OSC 133 ; A [;k=...;redraw=1] | B | C [;cmdline=...;cmdline_url=...] | D [;exitCode] | P [;k=v] ST
         val parts = payload.split(';')
         val marker = parts.firstOrNull()?.trim()?.uppercase() ?: return
         when (marker) {
-            "A" -> buffer.oscState.onOsc133PromptStart(buffer.currentAbsoluteRow())
-            "B" -> buffer.oscState.onOsc133CommandStart()
-            "C" -> buffer.oscState.onOsc133CommandExecuting()
+            "A" -> {
+                var promptKind: String? = null
+                var redraw = false
+                for (i in 1 until parts.size) {
+                    val part = parts[i].trim()
+                    val eq = part.indexOf('=')
+                    if (eq > 0) {
+                        val k = part.substring(0, eq).trim().lowercase()
+                        val v = part.substring(eq + 1).trim()
+                        when (k) {
+                            "k" -> promptKind = v
+                            "redraw" -> redraw = (v == "1")
+                        }
+                    }
+                }
+                buffer.oscState.onCommandPromptStart(
+                    absRow = buffer.currentAbsoluteRowLong(),
+                    promptKind = promptKind,
+                    redraw = redraw
+                )
+            }
+            "B" -> {
+                buffer.oscState.onCommandInputStart(buffer.currentAbsoluteRowLong())
+            }
+            "C" -> {
+                var cmdline: String? = null
+                for (i in 1 until parts.size) {
+                    val part = parts[i].trim()
+                    val eq = part.indexOf('=')
+                    if (eq > 0) {
+                        val k = part.substring(0, eq).trim().lowercase()
+                        val v = part.substring(eq + 1).trim()
+                        when (k) {
+                            "cmdline_url", "cmdline" -> {
+                                val decoded = try {
+                                    java.net.URLDecoder.decode(v, "UTF-8")
+                                } catch (_: Exception) {
+                                    v
+                                }
+                                if (cmdline == null) cmdline = decoded
+                            }
+                        }
+                    }
+                }
+                buffer.oscState.onCommandOutputStart(buffer.currentAbsoluteRowLong(), cmdline)
+            }
             "D" -> {
-                val exitCode = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
-                val durationMs = buffer.oscState.onOsc133CommandFinished(exitCode)
-                if ((durationMs != null && durationMs >= 5000L) || (exitCode != 0 && (durationMs ?: 0L) >= 1500L)) {
+                val exitCodePart = parts.getOrNull(1)?.trim()
+                val exitCode = if (!exitCodePart.isNullOrEmpty()) {
+                    exitCodePart.toIntOrNull()
+                } else {
+                    null
+                }
+                val durationMs = buffer.oscState.onCommandExecutionFinished(buffer.currentAbsoluteRowLong(), exitCode)
+                if (exitCode != null && ((durationMs != null && durationMs >= 5000L) || (exitCode != 0 && (durationMs ?: 0L) >= 1500L))) {
                     val sec = ((durationMs ?: 0L) / 1000L).coerceAtLeast(1L)
                     val statusLabel = if (exitCode == 0) "Completed (${sec}s)" else "Failed (exit $exitCode, ${sec}s)"
                     onOscNotification?.invoke(
@@ -1780,6 +1876,38 @@ class AnsiParser(
                         null,
                         null
                     )
+                }
+            }
+            "P" -> {
+                for (i in 1 until parts.size) {
+                    buffer.oscState.setLastBlockPromptProperty(parts[i].trim())
+                }
+            }
+        }
+    }
+
+    private fun handleOsc633(payload: String) {
+        // OSC 633 ; A | B | C | D [; exitCode] | E ; cmdline | P ; k=v ST (VS Code Shell Integration)
+        val parts = payload.split(';', limit = 3)
+        val marker = parts.firstOrNull()?.trim()?.uppercase() ?: return
+        when (marker) {
+            "A" -> buffer.oscState.onCommandPromptStart(buffer.currentAbsoluteRowLong())
+            "B" -> buffer.oscState.onCommandInputStart(buffer.currentAbsoluteRowLong())
+            "C" -> buffer.oscState.onCommandOutputStart(buffer.currentAbsoluteRowLong())
+            "D" -> {
+                val codeStr = parts.getOrNull(1)?.trim()
+                val exitCode = if (!codeStr.isNullOrEmpty()) codeStr.toIntOrNull() else null
+                buffer.oscState.onCommandExecutionFinished(buffer.currentAbsoluteRowLong(), exitCode)
+            }
+            "E" -> {
+                val cmd = if (parts.size >= 2) {
+                    if (parts.size >= 3) parts[1] + ";" + parts[2] else parts[1]
+                } else ""
+                buffer.oscState.setLastBlockCommandLine(cmd.trim())
+            }
+            "P" -> {
+                for (i in 1 until parts.size) {
+                    buffer.oscState.setLastBlockPromptProperty(parts[i].trim())
                 }
             }
         }
@@ -1926,14 +2054,20 @@ class AnsiParser(
                     comm = kv["comm"] ?: kv["command"]
                 )
                 buffer.oscState.startContext3008(entry)
+                if (entry.type.equals("command", ignoreCase = true) || !entry.comm.isNullOrBlank()) {
+                    buffer.oscState.onCommandOutputStart(buffer.currentAbsoluteRowLong(), entry.comm)
+                }
                 if (!entry.cwd.isNullOrBlank()) {
                     onCwdChanged?.invoke(entry.cwd)
                 }
             }
             !endId.isNullOrBlank() -> {
+                val exitCodeStr = kv["exit"] ?: kv["status"]
+                val exitCode = exitCodeStr?.toIntOrNull()
+                buffer.oscState.onCommandExecutionFinished(buffer.currentAbsoluteRowLong(), exitCode)
                 buffer.oscState.endContext3008(
                     id = endId,
-                    exitCode = kv["exit"] ?: kv["status"],
+                    exitCode = exitCodeStr,
                     status = kv["status"]
                 )
             }

@@ -237,6 +237,25 @@ data class Osc133PromptState(
 )
 
 /**
+ * Structured command block model tracked via OSC 133, OSC 633, or OSC 3008.
+ * Capped at 256 blocks per session.
+ */
+data class CommandBlock(
+    val id: Long,
+    val promptStartRow: Long,
+    val commandStartRow: Long? = null,
+    val outputStartRow: Long? = null,
+    val outputEndRow: Long? = null,
+    val cmdline: String? = null,
+    val exitCode: Int? = null,
+    val finished: Boolean = false,
+    val promptKind: String? = null,
+    val superseded: Boolean = false,
+    val startTimeMs: Long = System.currentTimeMillis(),
+    val endTimeMs: Long? = null
+)
+
+/**
  * Scrollback mark set via OSC 1337;SetMark or OSC 133;A.
  */
 data class ScrollbackMark(
@@ -296,7 +315,9 @@ data class OscSessionSnapshot(
     val attentionRequested1337: Boolean = false,
     val marks: List<ScrollbackMark> = emptyList(),
     val pendingOsc52Read: PendingOsc52ReadRequest? = null,
-    val activeOsc99Notifications: Map<String, Boolean> = emptyMap() // id -> reportRequested
+    val activeOsc99Notifications: Map<String, Boolean> = emptyMap(), // id -> reportRequested
+    val commandBlocks: List<CommandBlock> = emptyList(),
+    val sbqueryEnabled: Boolean = false
 ) {
     /**
      * Returns the highest-priority active OSC 7501 task for compact header bar display.
@@ -336,6 +357,21 @@ class TerminalOscState {
 
     @Volatile
     var osc9PolicyConfig: Osc9PolicyConfig = Osc9PolicyConfig()
+
+    @Volatile
+    var decMode2034Policy: OscCommandPolicy = OscCommandPolicy.ALLOW
+
+    private var nextBlockId: Long = 1L
+    private val commandBlocksLock = Any()
+    private val _commandBlocks = ArrayList<CommandBlock>(256)
+    val commandBlocks: List<CommandBlock>
+        get() = synchronized(commandBlocksLock) { _commandBlocks.toList() }
+
+    private var sbqueryActiveToken: IntArray? = null
+    private var sbqueryWatermarkBlockId: Long = 0L
+
+    val isSbqueryEnabled: Boolean
+        get() = sbqueryActiveToken != null
 
     // Rate-limiting & deduplication state for untrusted OSC 9 desktop notifications
     private var lastOsc9NotificationMessage: String = ""
@@ -794,6 +830,206 @@ class TerminalOscState {
         return durationMs
     }
 
+    private fun publishCommandBlocks() {
+        val list = synchronized(commandBlocksLock) { _commandBlocks.toList() }
+        _snapshot.update { it.copy(commandBlocks = list) }
+    }
+
+    fun onCommandPromptStart(
+        absRow: Long,
+        promptKind: String? = null,
+        redraw: Boolean = false,
+        label: String = "Prompt"
+    ) {
+        synchronized(commandBlocksLock) {
+            val last = _commandBlocks.lastOrNull()
+            if ((redraw || promptKind == "r") && last != null && !last.finished && last.commandStartRow == null && last.outputStartRow == null) {
+                _commandBlocks[_commandBlocks.lastIndex] = last.copy(
+                    promptStartRow = absRow,
+                    promptKind = promptKind ?: last.promptKind
+                )
+                publishCommandBlocks()
+                onOsc133PromptStart(absRow.toInt(), label)
+                return
+            }
+            if (last != null && !last.finished) {
+                val isSuperseded = (last.outputStartRow == null)
+                _commandBlocks[_commandBlocks.lastIndex] = last.copy(
+                    superseded = isSuperseded,
+                    finished = true,
+                    endTimeMs = System.currentTimeMillis()
+                )
+            }
+            val newBlock = CommandBlock(
+                id = nextBlockId++,
+                promptStartRow = absRow,
+                promptKind = promptKind,
+                startTimeMs = System.currentTimeMillis()
+            )
+            _commandBlocks.add(newBlock)
+            if (_commandBlocks.size > MAX_COMMAND_BLOCKS) {
+                _commandBlocks.removeAt(0)
+            }
+            publishCommandBlocks()
+        }
+        onOsc133PromptStart(absRow.toInt(), label)
+    }
+
+    fun onCommandInputStart(absRow: Long) {
+        synchronized(commandBlocksLock) {
+            val last = _commandBlocks.lastOrNull()
+            if (last != null && !last.finished && last.commandStartRow == null) {
+                _commandBlocks[_commandBlocks.lastIndex] = last.copy(commandStartRow = absRow)
+                publishCommandBlocks()
+            }
+        }
+        onOsc133CommandStart()
+    }
+
+    fun onCommandOutputStart(
+        absRow: Long,
+        cmdline: String? = null,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        synchronized(commandBlocksLock) {
+            val last = _commandBlocks.lastOrNull()
+            if (last != null && !last.finished) {
+                _commandBlocks[_commandBlocks.lastIndex] = last.copy(
+                    outputStartRow = absRow,
+                    cmdline = cmdline ?: last.cmdline
+                )
+                publishCommandBlocks()
+            }
+        }
+        onOsc133CommandExecuting(nowMs)
+    }
+
+    fun onCommandExecutionFinished(
+        absRow: Long,
+        exitCode: Int?,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long? {
+        var durationMs: Long? = null
+        synchronized(commandBlocksLock) {
+            val last = _commandBlocks.lastOrNull()
+            if (last != null && !last.finished) {
+                durationMs = if (nowMs >= last.startTimeMs) nowMs - last.startTimeMs else null
+                _commandBlocks[_commandBlocks.lastIndex] = last.copy(
+                    outputEndRow = absRow,
+                    exitCode = exitCode,
+                    finished = true,
+                    endTimeMs = nowMs
+                )
+                publishCommandBlocks()
+            }
+        }
+        val elapsed = onOsc133CommandFinished(exitCode, nowMs)
+        return durationMs ?: elapsed
+    }
+
+    fun setLastBlockCommandLine(cmdline: String) {
+        synchronized(commandBlocksLock) {
+            val last = _commandBlocks.lastOrNull()
+            if (last != null && !last.finished) {
+                _commandBlocks[_commandBlocks.lastIndex] = last.copy(cmdline = cmdline)
+                publishCommandBlocks()
+            }
+        }
+    }
+
+    fun setLastBlockPromptProperty(prop: String) {
+        synchronized(commandBlocksLock) {
+            val last = _commandBlocks.lastOrNull()
+            if (last != null && !last.finished) {
+                val eq = prop.indexOf('=')
+                val k = if (eq > 0) prop.substring(0, eq).trim() else prop.trim()
+                val v = if (eq > 0) prop.substring(eq + 1).trim() else ""
+                if (k.equals("k", ignoreCase = true)) {
+                    _commandBlocks[_commandBlocks.lastIndex] = last.copy(promptKind = v)
+                    publishCommandBlocks()
+                }
+            }
+        }
+    }
+
+    fun enableSbquery(): IntArray? {
+        if (decMode2034Policy == OscCommandPolicy.IGNORE || decMode2034Policy == OscCommandPolicy.BLOCKED) {
+            return null
+        }
+        val rng = java.security.SecureRandom()
+        val token = intArrayOf(
+            rng.nextInt(65535),
+            rng.nextInt(65535),
+            rng.nextInt(65535),
+            rng.nextInt(65535)
+        )
+        sbqueryActiveToken = token
+        synchronized(commandBlocksLock) {
+            val last = _commandBlocks.lastOrNull()
+            sbqueryWatermarkBlockId = if (last != null) {
+                if (last.commandStartRow != null || last.outputStartRow != null || last.finished) {
+                    last.id + 1L
+                } else {
+                    last.id
+                }
+            } else {
+                1L
+            }
+        }
+        _snapshot.update { it.copy(sbqueryEnabled = true) }
+        return token
+    }
+
+    fun disableSbquery() {
+        sbqueryActiveToken = null
+        sbqueryWatermarkBlockId = 0L
+        _snapshot.update { it.copy(sbqueryEnabled = false) }
+    }
+
+    fun resetSbquery() {
+        disableSbquery()
+    }
+
+    fun validateSbqueryToken(t1: Int, t2: Int, t3: Int, t4: Int): Boolean {
+        val active = sbqueryActiveToken ?: return false
+        if (t1 !in 0..65534 || t2 !in 0..65534 || t3 !in 0..65534 || t4 !in 0..65534) return false
+        val diff = (active[0] xor t1) or (active[1] xor t2) or (active[2] xor t3) or (active[3] xor t4)
+        return diff == 0
+    }
+
+    fun getSbqueryWatermark(): Long = sbqueryWatermarkBlockId
+
+    fun getCommandBlocksForSbquery(ps: Int, pn: Int): List<CommandBlock> {
+        synchronized(commandBlocksLock) {
+            val valid = _commandBlocks.filter { block ->
+                block.id >= sbqueryWatermarkBlockId && !block.superseded
+            }
+            return when (ps) {
+                0, 1 -> {
+                    val completed = valid.filter { it.finished }
+                    val count = if (pn > 0) pn else 1
+                    completed.takeLast(count)
+                }
+                2 -> {
+                    val completed = valid.filter { it.finished }
+                    val count = if (pn > 0) pn else 1
+                    completed.takeLast(count)
+                }
+                3 -> {
+                    val inProgress = valid.filter { !it.finished && (it.commandStartRow != null || it.outputStartRow != null) }
+                    inProgress.takeLast(1)
+                }
+                else -> emptyList()
+            }
+        }
+    }
+
+    fun getCommandBlockById(id: Long): CommandBlock? {
+        return synchronized(commandBlocksLock) {
+            _commandBlocks.firstOrNull { it.id == id }
+        }
+    }
+
     fun setUserVar1337(name: String, value: String) {
         _snapshot.update { current ->
             val updatedVars = current.userVars1337 + (name to value)
@@ -928,6 +1164,7 @@ class TerminalOscState {
     }
 
     companion object {
+        const val MAX_COMMAND_BLOCKS = 256
         const val MAX_OSC9_ARG_LENGTH = 512
         const val MAX_TAB_TITLE_LENGTH = 160
         const val MAX_OSC9_SLEEP_MS = 10000

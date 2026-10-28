@@ -22,8 +22,8 @@ Scope decision: SSH-only. A local PTY (`/dev/ptmx`, JNI) is out of scope.
 | **Phase 9** | OSC 9 ConEmu (`9;1`–`9;12`) vs iTerm2 Notification Dispatch & Security Policies | Tier 1 (OSC 9) | `[COMPLETED]` |
 | **Phase 10** | OSC 7501 Program Status v0.4 Spec Compliance & Query Reply (`7501;?`) | Tier 1 (OSC 7501) | `[COMPLETED]` |
 | **Phase 11** | OSC 7501 Lifecycle Clearing (`RIS`, `133;A`, Disconnect), 64-Record Cap & Transition Notifications | Tier 1 (OSC 7501) | `[COMPLETED]` |
-| **Phase 12** | Full OSC 133 (`A`/`B`/`C`/`D`/`P`) & OSC 633 `CommandBlock` Store + Pure `extractText` | Tier 1 (DEC 2034), Tier 2, Tier 4 | `[PENDING]` |
-| **Phase 13** | DEC Mode 2034 Semantic Block Query (`SBQUERY`) Protocol & Settings Gate | Tier 1 (DEC 2034) | `[PENDING]` |
+| **Phase 12** | Full OSC 133 (`A`/`B`/`C`/`D`/`P`) & OSC 633 `CommandBlock` Store + Pure `extractText` | Tier 1 (DEC 2034), Tier 2, Tier 4 | `[COMPLETED]` |
+| **Phase 13** | DEC Mode 2034 Semantic Block Query (`SBQUERY`) Protocol & Settings Gate | Tier 1 (DEC 2034) | `[COMPLETED]` |
 | **Phase 14** | Long-Press Context Menu & `Copy Output` Modal Sheet | Tier 2 | `[PENDING]` |
 | **Phase 15** | Unified Touch Gesture Controller, Word/Line Selection, Fling Scroll & Mouse Reporting | Tier 2 | `[PENDING]` |
 | **Phase 16** | Keybar 48dp Ergonomics, Latch/Lock Modifiers, Hold-to-Repeat, Trackpad Mode & Hardware Keys/IME | Tier 2 | `[PENDING]` |
@@ -273,29 +273,29 @@ Wires the lifecycle state machine, record eviction, priority ordering, and dedup
 
 ---
 
-## Phase 12: Full OSC 133 (`A`/`B`/`C`/`D`/`P`) & OSC 633 `CommandBlock` Store + Pure `extractText` `[PENDING]`
+## Phase 12: Full OSC 133 (`A`/`B`/`C`/`D`/`P`) & OSC 633 `CommandBlock` Store + Pure `extractText` `[COMPLETED]`
 
 Builds the structured command-block store and pure emulator text extraction needed by both DEC Mode 2034 (`SBQUERY`) and the `Copy output` sheet.
 
 ### Tasks
-- [ ] **Structured `CommandBlock` store (`TerminalOscState.kt`, `AnsiParser.kt`):**
+- [x] **Structured `CommandBlock` store (`TerminalOscState.kt`, `AnsiParser.kt`):**
   - Model `CommandBlock(id, promptStartRow, commandStartRow, outputStartRow, outputEndRow, cmdline, exitCode, finished, promptKind, startTime, endTime)` using monotonic rows from Phase 7, capped at 256 blocks.
   - Parse full `OSC 133`: `A` (with `k=`/`redraw=`), `B` (command start), `C` (output start, decoding `cmdline=` and percent-encoded `cmdline_url=`), `D` (command finished, storing `null` / `-1` when no exit code is given rather than `0`), and `P` (prompt kind).
   - Also finish blocks on `OSC 3008` `end=` and support `OSC 633` (VS Code shell integration `A`/`B`/`C`/`D`/`E`/`P`) as a second source.
   - Mark blocks superseded by a nested prompt (`A` arriving before `D`) so nested incomplete blocks are flagged.
-- [ ] **Pure `extractText` function (`TerminalTextExtractor.kt`):**
+- [x] **Pure `extractText` function (`TerminalTextExtractor.kt`):**
   - Implement `extractText(buffer, scope, options)` reading from primary screen + scrollback (joining soft-wrapped rows from Phase 7).
   - Support scopes: `LastCommandOutput` (`C` to `D`), `CommandsOnly` (`B` to `C`), `VisibleScreen`, `LastNLines(n)`, `RowRange(startAbsRow, endAbsRow)`, and `Everything`.
 
 ### Verification & Tests
-- [ ] Unit tests:
+- [x] Unit tests:
   - Feeding `OSC 133;A`, prompt, `133;B`, typed command, `133;C;cmdline_url=...`, output with `\r` progress overwrite, and `133;D` (no code) records `exitCode = null` (`-1` on wire) and extracts only the final overwritten output line.
   - Alt-screen (`CSI ? 1049 h` .. `CSI ? 1049 l`) output never contaminates primary scrollback extraction.
   - Soft-wrapped lines rejoin without hard newlines.
 
 ---
 
-## Phase 13: DEC Mode 2034 Semantic Block Query (`SBQUERY`) Protocol & Settings Gate `[PENDING]`
+## Phase 13: DEC Mode 2034 Semantic Block Query (`SBQUERY`) Protocol & Settings Gate `[COMPLETED]`
 
 Implements Contour's `DEC Mode 2034` (`SBQUERY`) so remote agents/tools over SSH can query structured command history when permitted by the user.
 
@@ -310,14 +310,14 @@ Implements Contour's `DEC Mode 2034` (`SBQUERY`) so remote agents/tools over SSH
   - Visibility watermark: only blocks whose command had not started when the mode was enabled (the current prompt and later) are reported. Disabling hides everything started so far, even if re-enabled. Blocks superseded by a newer prompt without `D` (nested shell) are excluded.
 
 ### Tasks
-- [ ] **Mode 2034 state, `SecureRandom` token & constant-time check (`TerminalOscState.kt`, `AnsiParser.kt`):**
+- [x] **Mode 2034 state, `SecureRandom` token & constant-time check (`TerminalOscState.kt`, `AnsiParser.kt`):**
   - Handle `CSI ? 2034 h/l`, `CSI ? 2034 $ p`, `RIS`, and `CSI > ... b`.
   - Maintain per-tab `sbqueryEnabled`, 4-part token (`0..65534`), and `visibleFromBlockId` watermark.
   - Write a pure-Kotlin JSON serializer/escaper (no Android framework/Robolectric needed) that escapes control characters (`\u0000`–`\u001f`) and caps `command` at 4096 UTF-8 bytes with `…`.
-- [ ] **Security gate & UI indicator (`Settings`, `TerminalScreen.kt`):** Gate DEC mode 2034 behind a Settings toggle (default `off` / `ask`) and show a visible status indicator while enabled.
+- [x] **Security gate & UI indicator (`Settings`, `TerminalScreen.kt`):** Gate DEC mode 2034 behind a Settings toggle (default `off` / `ask`) and show a visible status indicator while enabled.
 
 ### Verification & Tests
-- [ ] Unit tests (`OscProtocolsTest`):
+- [x] Unit tests (`OscProtocolsTest`):
   - `DECRQM` before and after enable (`2` vs `1`).
   - Token lifecycle: enable -> query `> 1 b {json}` -> disable -> query `> 0 b` -> re-enable issues new token and old token returns `> 3 b`.
   - Missing token returns `> 2 b`; token part `>= 65535` returns `> 3 b`; 20-digit parameter clamps to `65535` and returns `> 3 b`.

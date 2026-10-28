@@ -240,6 +240,34 @@ class PrimitiveTerminalRow(cols: Int) {
         }
         return limit
     }
+
+    fun getRowText(colsLimit: Int, trimTrailingWhitespace: Boolean = true): String {
+        val limit = minOf(capacity, colsLimit)
+        if (limit <= 0) return ""
+        val effEnd = if (trimTrailingWhitespace && !wrapped) {
+            lastContentColExclusive(limit)
+        } else if (wrapped) {
+            wrappedContentLength(limit)
+        } else {
+            limit
+        }
+        val sb = StringBuilder(effEnd)
+        var c = 0
+        while (c < effEnd) {
+            if ((styleFlags[c] and TerminalBuffer.STYLE_WIDE_SPACER) != 0) {
+                c++
+                continue
+            }
+            val gr = graphemes[c]
+            if (gr != null) {
+                sb.append(gr)
+            } else {
+                sb.append(chars[c])
+            }
+            c++
+        }
+        return if (trimTrailingWhitespace && !wrapped) sb.toString().trimEnd() else sb.toString()
+    }
 }
 
 data class SavedCursorState(
@@ -1059,6 +1087,7 @@ class TerminalBuffer(
         resetHyperlinks()
         oscState.clearAll7501Tasks()
         oscState.updateProgress9(Osc9ProgressMode.HIDDEN, 0)
+        oscState.resetSbquery()
         for (r in 0 until rows) {
             primaryScreen[r].clear()
             alternateScreen[r].clear()
@@ -2075,10 +2104,30 @@ class TerminalBuffer(
         return state
     }
 
-    private fun getScrollbackRowAt(logicalIndex: Int): PrimitiveTerminalRow? {
+    internal fun getScrollbackRowAt(logicalIndex: Int): PrimitiveTerminalRow? {
         if (logicalIndex !in 0 until scrollbackSize) return null
         val physicalIndex = (scrollbackHead + logicalIndex) % ringCapacity
         return scrollbackRing[physicalIndex]
+    }
+
+    /**
+     * Retrieves the [PrimitiveTerminalRow] at [absoluteRow] from scrollback or active screen.
+     * Returns `null` if [absoluteRow] has been pruned or is beyond the screen row limit.
+     */
+    @Synchronized
+    fun getRowAtAbsolute(absoluteRow: Long, preferPrimary: Boolean = true): PrimitiveTerminalRow? {
+        val oldestScrollbackAbsRow = totalScrolledRows - scrollbackSize
+        if (absoluteRow < oldestScrollbackAbsRow) return null
+        if (absoluteRow < totalScrolledRows) {
+            val logicalIdx = (absoluteRow - oldestScrollbackAbsRow).toInt()
+            return getScrollbackRowAt(logicalIdx)
+        }
+        val screenIdx = (absoluteRow - totalScrolledRows).toInt()
+        if (screenIdx in 0 until rows) {
+            val screen = if (isAlternateBuffer && !preferPrimary) alternateScreen else primaryScreen
+            return screen[screenIdx]
+        }
+        return null
     }
 
     /**

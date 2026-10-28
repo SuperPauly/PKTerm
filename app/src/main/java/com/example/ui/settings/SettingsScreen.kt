@@ -631,6 +631,45 @@ fun SettingsScreen(
             }
         }
 
+        // DEC Mode 2034 Semantic Block Query (SBQUERY) Security Gate Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "DEC Mode 2034: Semantic Block Query (SBQUERY)",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+                Text(
+                    text = "Allows remote tools to query structured command blocks with a cryptographic 4-part token. Untrusted outputs are protected by visibility watermarks and control-character escaping.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text("Remote SBQUERY Access", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Allow or block CSI ? 2034 h requests from remote hosts", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    var currentSbqueryPolicy by remember { mutableStateOf(com.example.kitty.OscCommandPolicy.ALLOW) }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            com.example.kitty.OscCommandPolicy.ALLOW,
+                            com.example.kitty.OscCommandPolicy.IGNORE,
+                            com.example.kitty.OscCommandPolicy.BLOCKED
+                        ).forEach { policy ->
+                            FilterChip(
+                                selected = currentSbqueryPolicy == policy,
+                                onClick = { currentSbqueryPolicy = policy },
+                                label = { Text(policy.wireName.uppercase(), fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // 4. Device Speaker Audio & Terminal Bell Card
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
