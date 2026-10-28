@@ -13,15 +13,15 @@ Scope decision: SSH-only. A local PTY (`/dev/ptmx`, JNI) is out of scope.
 |---|---|---|---|
 | **Phase 1** | Stdin Backpressure, PTY Size Race & `TERM` Default | Tier 1 (#1, #10), Tier 2 | `[COMPLETED]` |
 | **Phase 2** | CSI Private Prefixes (`>`), Intermediate Bytes (`$`, `!`, `"`) & 65535 Parameter Clamp | Tier 1 (#2, #3), DEC 2034 | `[COMPLETED]` |
-| **Phase 3** | Cursor Movement (`LF`/`IND` vs `CR`) & Scroll Region Boundaries (`IL`/`DL`/`SU`/`SD`) | Tier 1 (#4, #5) | `[PENDING]` |
-| **Phase 4** | DEC Special Graphics (`ESC ( 0`, `SO`/`SI`) & Extended SGR / TrueColor Colons | Tier 1 (#7, #8) | `[PENDING]` |
-| **Phase 5** | Unicode Code-Point Stdin Encoding, `wcwidth` & Grapheme-Aware Cells | Tier 1 (#6) | `[PENDING]` |
-| **Phase 6** | Missing DECSET Modes (`2026`, `1004`, `7`, `6`, `1007`), Tab Stops, `IRM`, `REP`, `DECALN` & OSC Color Queries | Tier 1 (#8) | `[PENDING]` |
-| **Phase 7** | Soft-Wrap Flag, Monotonic Row Counter & Scrollback Resize / Reflow | Tier 1 (#9), Tier 2 Prereqs | `[PENDING]` |
-| **Phase 8** | OSC 8 Hyperlinks (Per-Cell Storage, Scrollback Survival, Underline & Confirm Dialog) | Tier 1 (OSC 8) | `[PENDING]` |
-| **Phase 9** | OSC 9 ConEmu (`9;1`–`9;12`) vs iTerm2 Notification Dispatch & Security Policies | Tier 1 (OSC 9) | `[PENDING]` |
-| **Phase 10** | OSC 7501 Program Status v0.4 Spec Compliance & Query Reply (`7501;?`) | Tier 1 (OSC 7501) | `[PENDING]` |
-| **Phase 11** | OSC 7501 Lifecycle Clearing (`RIS`, `133;A`, Disconnect), 64-Record Cap & Transition Notifications | Tier 1 (OSC 7501) | `[PENDING]` |
+| **Phase 3** | Cursor Movement (`LF`/`IND` vs `CR`) & Scroll Region Boundaries (`IL`/`DL`/`SU`/`SD`) | Tier 1 (#4, #5) | `[COMPLETED]` |
+| **Phase 4** | DEC Special Graphics (`ESC ( 0`, `SO`/`SI`) & Extended SGR / TrueColor Colons | Tier 1 (#7, #8) | `[COMPLETED]` |
+| **Phase 5** | Unicode Code-Point Stdin Encoding, `wcwidth` & Grapheme-Aware Cells | Tier 1 (#6) | `[COMPLETED]` |
+| **Phase 6** | Missing DECSET Modes (`2026`, `1004`, `7`, `6`, `1007`), Tab Stops, `IRM`, `REP`, `DECALN` & OSC Color Queries | Tier 1 (#8) | `[COMPLETED]` |
+| **Phase 7** | Soft-Wrap Flag, Monotonic Row Counter & Scrollback Resize / Reflow | Tier 1 (#9), Tier 2 Prereqs | `[COMPLETED]` |
+| **Phase 8** | OSC 8 Hyperlinks (Per-Cell Storage, Scrollback Survival, Underline & Confirm Dialog) | Tier 1 (OSC 8) | `[COMPLETED]` |
+| **Phase 9** | OSC 9 ConEmu (`9;1`–`9;12`) vs iTerm2 Notification Dispatch & Security Policies | Tier 1 (OSC 9) | `[COMPLETED]` |
+| **Phase 10** | OSC 7501 Program Status v0.4 Spec Compliance & Query Reply (`7501;?`) | Tier 1 (OSC 7501) | `[COMPLETED]` |
+| **Phase 11** | OSC 7501 Lifecycle Clearing (`RIS`, `133;A`, Disconnect), 64-Record Cap & Transition Notifications | Tier 1 (OSC 7501) | `[COMPLETED]` |
 | **Phase 12** | Full OSC 133 (`A`/`B`/`C`/`D`/`P`) & OSC 633 `CommandBlock` Store + Pure `extractText` | Tier 1 (DEC 2034), Tier 2, Tier 4 | `[PENDING]` |
 | **Phase 13** | DEC Mode 2034 Semantic Block Query (`SBQUERY`) Protocol & Settings Gate | Tier 1 (DEC 2034) | `[PENDING]` |
 | **Phase 14** | Long-Press Context Menu & `Copy Output` Modal Sheet | Tier 2 | `[PENDING]` |
@@ -216,7 +216,7 @@ Dispatch rules for OSC 9:
 
 ---
 
-## Phase 10: OSC 7501 Program Status v0.4 Spec Compliance & Query Reply (`7501;?`) `[PENDING]`
+## Phase 10: OSC 7501 Program Status v0.4 Spec Compliance & Query Reply (`7501;?`) `[COMPLETED]`
 
 Brings `handleOsc7501` into full compliance with OSC 7501 spec revision 0.4 (`program_status.zig` / `psmux`).
 
@@ -232,11 +232,11 @@ Brings `handleOsc7501` into full compliance with OSC 7501 spec revision 0.4 (`pr
 | **`kind` and `progress`.** `kind` is read only with `blocked` and only as `permission`, `question` or `auth` (otherwise null). `progress` is read only with `working` or `blocked`, as an unsigned whole number `0..100` (`[0-9]+` only, rejecting `+5`/`-5`). Out of range means `null` (indeterminate), not clamped. | Follow strict spec reads. |
 
 ### Tasks
-- [ ] **Terminator-preserving query reply (`AnsiParser.kt`):** Pass the OSC terminator (`\u0007` vs `\u001b\\`) into `executeOsc` and reply to `OSC 7501 ; ?` via `onResponseNeeded` before subsequent `DA1` (`ESC[c`) replies.
-- [ ] **Strict v0.4 parser & validator (`AnsiParser.kt`, `TerminalOscState.kt`):** Enforce body/field limits, `:`-only splitting, strict padded/unpadded Base64 decoding with control-character rejection for `title`/`msg`, plain `[A-Za-z0-9_.+-]` validation + ancestor inheritance for `app`, hierarchical `/` `id` validation with `""` root key and descendant clearing on `state=clear`, and strict `kind`/`progress` rules.
+- [x] **Terminator-preserving query reply (`AnsiParser.kt`):** Pass the OSC terminator (`\u0007` vs `\u001b\\`) into `executeOsc` and reply to `OSC 7501 ; ?` via `onResponseNeeded` before subsequent `DA1` (`ESC[c`) replies.
+- [x] **Strict v0.4 parser & validator (`AnsiParser.kt`, `TerminalOscState.kt`):** Enforce body/field limits, `:`-only splitting, strict padded/unpadded Base64 decoding with control-character rejection for `title`/`msg`, plain `[A-Za-z0-9_.+-]` validation + ancestor inheritance for `app`, hierarchical `/` `id` validation with `""` root key and descendant clearing on `state=clear`, and strict `kind`/`progress` rules.
 
 ### Verification & Tests
-- [ ] Unit tests (`OscProtocolsTest`):
+- [x] Unit tests (`OscProtocolsTest`):
   - `ESC]7501;?ESC\` then `ESC[c` yields the 7501 reply before the DA1 reply, and BEL-terminated queries get a BEL-terminated reply.
   - Unpadded base64 (`UGxhbg`) decodes to `"Plan"`. ESC, LF, or invalid base64 in `msg` discards the report. Oversize body (>4096) is discarded, not truncated.
   - Invalid `id` discards the report and leaves existing records untouched (including `state=clear` with a bad `id`). `state=clear` with `id=deploy` removes `deploy` and `deploy/us-east`. `app` inherits from the nearest ancestor.
@@ -244,7 +244,7 @@ Brings `handleOsc7501` into full compliance with OSC 7501 spec revision 0.4 (`pr
 
 ---
 
-## Phase 11: OSC 7501 Lifecycle Clearing (`RIS`, `133;A`, Disconnect), 64-Record Cap & Transition Notifications `[PENDING]`
+## Phase 11: OSC 7501 Lifecycle Clearing (`RIS`, `133;A`, Disconnect), 64-Record Cap & Transition Notifications `[COMPLETED]`
 
 Wires the lifecycle state machine, record eviction, priority ordering, and deduplicated transition notifications for OSC 7501.
 
@@ -254,18 +254,18 @@ Wires the lifecycle state machine, record eviction, priority ordering, and dedup
 - **Notifications:** Notify only on state transitions into `blocked`, `error`, or `done`. Skip system notifications when the originating tab is focused and the app is foregrounded. Rate-limit.
 
 ### Tasks
-- [ ] **Lifecycle hooks (`TerminalBuffer.kt`, `TerminalOscState.kt`, `SshClientManager.kt`):**
+- [x] **Lifecycle hooks (`TerminalBuffer.kt`, `TerminalOscState.kt`, `SshClientManager.kt`):**
   - Call `clearAll7501Tasks()` on `RIS` (`ESC c`), but preserve tasks on `DECSTR` (`CSI ! p`) and alt-screen switches.
   - On `OSC 133;A` / `OSC 9;12`, remove `idle`, `working`, and `blocked` records while keeping `done` and `error`.
   - On SSH session disconnect / channel close, remove `working` and `blocked` records.
-- [ ] **`seen` flag, 64-record LRU cap & priority ordering (`TerminalOscState.kt`):**
+- [x] **`seen` flag, 64-record LRU cap & priority ordering (`TerminalOscState.kt`):**
   - Add `seen: Boolean` to `Osc7501TaskStatus` (preserved when an identical report arrives; marked `true` when the tab is viewed).
   - Cap `tasks7501` at 64 records per tab, evicting the oldest `updatedAt` entry.
   - Order primary task selection as: `blocked` > unseen `error` > unseen `done` > `working` > `idle` / seen `done` & `error`.
-- [ ] **Transition-only notifications (`AnsiParser.kt`, `OscNotificationMonitorService.kt`):** Only emit a notification when a record's `(state, kind, title, msg)` transitions into `blocked`, `error`, or `done`, suppressing duplicates.
+- [x] **Transition-only notifications (`AnsiParser.kt`, `OscNotificationMonitorService.kt`):** Only emit a notification when a record's `(state, kind, title, msg)` transitions into `blocked`, `error`, or `done`, suppressing duplicates.
 
 ### Verification & Tests
-- [ ] Unit tests (`OscProtocolsTest`):
+- [x] Unit tests (`OscProtocolsTest`):
   - Lifecycle: `RIS` clears all; `OSC 133;A` drops `working`/`blocked`/`idle` and keeps `done`/`error`; disconnect drops `working` and `blocked`.
   - Inserting 70 distinct `id` records caps `tasks7501` at 64 by evicting the oldest.
   - Repeating an identical `state=blocked` report notifies only once.

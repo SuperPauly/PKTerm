@@ -264,9 +264,12 @@ class SessionManager(
     fun selectTab(tabId: String) {
         _activeTabId.value = tabId
         val tab = _tabs.value.find { it.id == tabId }
-        if (tab != null && tab.hasUnreadOutput) {
-            tab.hasUnreadOutput = false
-            refreshTabs()
+        if (tab != null) {
+            tab.buffer.oscState.markTasks7501Seen()
+            if (tab.hasUnreadOutput) {
+                tab.hasUnreadOutput = false
+                refreshTabs()
+            }
         }
     }
 

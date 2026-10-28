@@ -423,4 +423,230 @@ class OscProtocolsTest {
         assertEquals("9;12 and 133;A on the same row must be deduplicated into 1 mark", 1, marks.size)
         assertEquals(Osc133Phase.PROMPT_START, buffer.oscState.snapshot.value.prompt133.phase)
     }
+
+    // =========================================================================
+    // PHASE 10 & 11: OSC 7501 PROGRAM STATUS v0.4 & LIFECYCLE CLEARING
+    // =========================================================================
+
+    @Test
+    fun testOsc7501QueryReplyOrderingAndTerminatorPreservation() {
+        val buffer = TerminalBuffer(cols = 80, rows = 24)
+        val responses = mutableListOf<String>()
+        val parser = AnsiParser(
+            buffer = buffer,
+            onResponseNeeded = { responses.add(String(it, Charsets.UTF_8)) }
+        )
+
+        // 1. ST-terminated query: ESC]7501;?ESC\ followed by DA1 query: ESC[c
+        parser.processString("\u001b]7501;?\u001b\\\u001b[c")
+        assertEquals(2, responses.size)
+        assertEquals(
+            "\u001b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\u001b\\",
+            responses[0]
+        )
+        assertTrue("Second response must be DA1 reply", responses[1].startsWith("\u001b[?"))
+
+        // 2. BEL-terminated query: ESC]7501;?\u0007 gets a BEL-terminated reply
+        responses.clear()
+        parser.processString("\u001b]7501;?\u0007")
+        assertEquals(1, responses.size)
+        assertEquals(
+            "\u001b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\u0007",
+            responses[0]
+        )
+    }
+
+    @Test
+    fun testOsc7501Base64UnpaddedAndControlCharacterValidationAndBodyLimit() {
+        val buffer = TerminalBuffer(cols = 80, rows = 24)
+        val parser = AnsiParser(buffer = buffer)
+
+        // 1. Unpadded base64 (UGxhbg for "Plan") decodes successfully
+        parser.processString("\u001b]7501;state=working:id=task1:title=UGxhbg\u0007")
+        val task1 = buffer.oscState.snapshot.value.tasks7501["task1"]
+        assertNotNull(task1)
+        assertEquals("Plan", task1?.title)
+
+        // 2. Base64 containing ESC (\u001b) in msg discards the report
+        val escB64 = java.util.Base64.getEncoder().encodeToString("bad\u001bcode".toByteArray(Charsets.UTF_8))
+        parser.processString("\u001b]7501;state=working:id=task_esc:msg=$escB64\u0007")
+        assertNull(buffer.oscState.snapshot.value.tasks7501["task_esc"])
+
+        // 3. Base64 containing LF (\n) in msg discards the report
+        val lfB64 = java.util.Base64.getEncoder().encodeToString("bad\nline".toByteArray(Charsets.UTF_8))
+        parser.processString("\u001b]7501;state=working:id=task_lf:msg=$lfB64\u0007")
+        assertNull(buffer.oscState.snapshot.value.tasks7501["task_lf"])
+
+        // 4. Invalid base64 in msg discards the report
+        parser.processString("\u001b]7501;state=working:id=task_bad:msg=!!!invalid_b64!!!\u0007")
+        assertNull(buffer.oscState.snapshot.value.tasks7501["task_bad"])
+
+        // 5. Oversize body (>4096) is discarded, not truncated
+        val hugePayload = "state=working:id=huge:msg=" + "A".repeat(4100)
+        parser.processString("\u001b]7501;$hugePayload\u0007")
+        assertNull(buffer.oscState.snapshot.value.tasks7501["huge"])
+    }
+
+    @Test
+    fun testOsc7501IdValidationAncestorAppInheritanceAndHierarchicalClear() {
+        val buffer = TerminalBuffer(cols = 80, rows = 24)
+        val parser = AnsiParser(buffer = buffer)
+
+        // Root record has empty id ("")
+        parser.processString("\u001b]7501;state=working:app=build-tool\u0007")
+        val root = buffer.oscState.snapshot.value.tasks7501[""]
+        assertNotNull(root)
+        assertEquals("build-tool", root?.app)
+
+        // Parent record with app
+        parser.processString("\u001b]7501;state=working:id=deploy:app=my-service\u0007")
+        val deploy = buffer.oscState.snapshot.value.tasks7501["deploy"]
+        assertEquals("my-service", deploy?.app)
+
+        // Child record without app inherits from nearest ancestor "deploy"
+        parser.processString("\u001b]7501;state=working:id=deploy/us-east\u0007")
+        val child = buffer.oscState.snapshot.value.tasks7501["deploy/us-east"]
+        assertNotNull(child)
+        assertEquals("my-service", child?.app)
+
+        // Child of root without app inherits from root
+        parser.processString("\u001b]7501;state=working:id=test-runner\u0007")
+        val childOfRoot = buffer.oscState.snapshot.value.tasks7501["test-runner"]
+        assertNotNull(childOfRoot)
+        assertEquals("build-tool", childOfRoot?.app)
+
+        // Invalid id discards the report and leaves existing records untouched
+        parser.processString("\u001b]7501;state=working:id=/invalid/leading/slash\u0007")
+        assertNull(buffer.oscState.snapshot.value.tasks7501["/invalid/leading/slash"])
+        parser.processString("\u001b]7501;state=clear:id=/bad_id_clear\u0007")
+        assertEquals(4, buffer.oscState.snapshot.value.tasks7501.size)
+
+        // state=clear with id=deploy removes deploy and deploy/us-east, but leaves test-runner and root
+        parser.processString("\u001b]7501;state=clear:id=deploy\u0007")
+        val tasks = buffer.oscState.snapshot.value.tasks7501
+        assertNull(tasks["deploy"])
+        assertNull(tasks["deploy/us-east"])
+        assertNotNull(tasks["test-runner"])
+        assertNotNull(tasks[""])
+
+        // state=clear with empty id clears all records
+        parser.processString("\u001b]7501;state=clear:id=\u0007")
+        assertTrue(buffer.oscState.snapshot.value.tasks7501.isEmpty())
+    }
+
+    @Test
+    fun testOsc7501KindAndProgressStrictRules() {
+        val buffer = TerminalBuffer(cols = 80, rows = 24)
+        val parser = AnsiParser(buffer = buffer)
+
+        // kind is read only with blocked (permission, question, auth)
+        parser.processString("\u001b]7501;state=working:id=t1:kind=permission\u0007")
+        assertNull("kind without blocked reads as null", buffer.oscState.snapshot.value.tasks7501["t1"]?.kind)
+
+        parser.processString("\u001b]7501;state=blocked:id=t2:kind=permission\u0007")
+        assertEquals("permission", buffer.oscState.snapshot.value.tasks7501["t2"]?.kind)
+
+        parser.processString("\u001b]7501;state=blocked:id=t3:kind=custom_invalid\u0007")
+        assertNull("unrecognized kind reads as null", buffer.oscState.snapshot.value.tasks7501["t3"]?.kind)
+
+        // progress is read only with working or blocked, 0..100 whole unsigned number
+        parser.processString("\u001b]7501;state=working:id=p1:progress=50\u0007")
+        assertEquals(50, buffer.oscState.snapshot.value.tasks7501["p1"]?.progress)
+
+        parser.processString("\u001b]7501;state=working:id=p2:progress=101\u0007")
+        assertNull("progress > 100 reads as null", buffer.oscState.snapshot.value.tasks7501["p2"]?.progress)
+
+        parser.processString("\u001b]7501;state=working:id=p3:progress=+5\u0007")
+        assertNull("progress with + sign reads as null", buffer.oscState.snapshot.value.tasks7501["p3"]?.progress)
+
+        parser.processString("\u001b]7501;state=done:id=p4:progress=100\u0007")
+        assertNull("progress on done reads as null", buffer.oscState.snapshot.value.tasks7501["p4"]?.progress)
+    }
+
+    @Test
+    fun testOsc7501LifecycleClearingAnd64RecordLruCap() {
+        val buffer = TerminalBuffer(cols = 80, rows = 24)
+        val parser = AnsiParser(buffer = buffer)
+
+        // Inserting 70 distinct id records caps tasks7501 at 64 by evicting oldest
+        for (i in 1..70) {
+            parser.processString("\u001b]7501;state=working:id=task_$i\u0007")
+        }
+        val tasks = buffer.oscState.snapshot.value.tasks7501
+        assertEquals(64, tasks.size)
+        assertNull("Oldest task_1 should have been evicted", tasks["task_1"])
+        assertNotNull("Newest task_70 should exist", tasks["task_70"])
+
+        // Setup distinct states: idle, working, blocked, done, error
+        buffer.oscState.clearAll7501Tasks()
+        parser.processString("\u001b]7501;state=idle:id=t_idle\u0007")
+        parser.processString("\u001b]7501;state=working:id=t_working\u0007")
+        parser.processString("\u001b]7501;state=blocked:id=t_blocked:kind=auth\u0007")
+        parser.processString("\u001b]7501;state=done:id=t_done\u0007")
+        parser.processString("\u001b]7501;state=error:id=t_error\u0007")
+        assertEquals(5, buffer.oscState.snapshot.value.tasks7501.size)
+
+        // OSC 133;A (or 9;12) drops idle, working, and blocked, and keeps done and error
+        parser.processString("\u001b]133;A\u0007")
+        val postPromptTasks = buffer.oscState.snapshot.value.tasks7501
+        assertEquals(2, postPromptTasks.size)
+        assertNotNull(postPromptTasks["t_done"])
+        assertNotNull(postPromptTasks["t_error"])
+        assertNull(postPromptTasks["t_working"])
+        assertNull(postPromptTasks["t_blocked"])
+        assertNull(postPromptTasks["t_idle"])
+
+        // Re-add working and blocked
+        parser.processString("\u001b]7501;state=working:id=t_working2\u0007")
+        parser.processString("\u001b]7501;state=blocked:id=t_blocked2:kind=permission\u0007")
+        assertEquals(4, buffer.oscState.snapshot.value.tasks7501.size)
+
+        // Session disconnect drops working and blocked, but keeps done and error
+        buffer.oscState.onSessionDisconnected()
+        val postDisconnectTasks = buffer.oscState.snapshot.value.tasks7501
+        assertEquals(2, postDisconnectTasks.size)
+        assertNotNull(postDisconnectTasks["t_done"])
+        assertNotNull(postDisconnectTasks["t_error"])
+        assertNull(postDisconnectTasks["t_working2"])
+        assertNull(postDisconnectTasks["t_blocked2"])
+
+        // Full reset (RIS: ESC c) clears all records
+        parser.processString("\u001bc")
+        assertTrue("RIS must clear all OSC 7501 tasks", buffer.oscState.snapshot.value.tasks7501.isEmpty())
+    }
+
+    @Test
+    fun testOsc7501PriorityOrderingAndDeduplicatedNotifications() {
+        val buffer = TerminalBuffer(cols = 80, rows = 24)
+        val notifications = mutableListOf<String>()
+        val parser = AnsiParser(
+            buffer = buffer,
+            onOscNotification = { _, title, msg, _, _ -> notifications.add("$title|$msg") }
+        )
+
+        // 1. Repeating an identical state=blocked report notifies only once
+        parser.processString("\u001b]7501;state=blocked:id=auth_task:kind=auth\u0007")
+        assertEquals(1, notifications.size)
+        parser.processString("\u001b]7501;state=blocked:id=auth_task:kind=auth\u0007")
+        assertEquals("Repeating identical report must not notify again", 1, notifications.size)
+
+        // 2. Transitioning state triggers a notification
+        parser.processString("\u001b]7501;state=done:id=auth_task\u0007")
+        assertEquals(2, notifications.size)
+
+        // 3. Priority ordering: unseen done outranks working until marked seen
+        buffer.oscState.clearAll7501Tasks()
+        parser.processString("\u001b]7501;state=working:id=worker_task\u0007")
+        parser.processString("\u001b]7501;state=done:id=done_task\u0007")
+        // Both present: unseen done_task outranks worker_task
+        assertEquals("done_task", buffer.oscState.snapshot.value.primaryTask7501?.id)
+
+        // Mark seen -> working outranks seen done
+        buffer.oscState.markTasks7501Seen()
+        assertEquals("worker_task", buffer.oscState.snapshot.value.primaryTask7501?.id)
+
+        // Blocked always outranks working and seen done
+        parser.processString("\u001b]7501;state=blocked:id=blocker:kind=permission\u0007")
+        assertEquals("blocker", buffer.oscState.snapshot.value.primaryTask7501?.id)
+    }
 }

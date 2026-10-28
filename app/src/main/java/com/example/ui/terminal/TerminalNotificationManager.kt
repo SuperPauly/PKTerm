@@ -400,7 +400,7 @@ object TerminalNotificationManager {
             if (_isAppInForeground.value && cfg.popupEnabled) {
                 _latestInAppAlert.value = event
             }
-            val shouldPostSystemNotification = if (event.oscCode == 9) {
+            val shouldPostSystemNotification = if (event.oscCode == 9 || event.oscCode == 7501) {
                 !_isAppInForeground.value || fromBackgroundMonitor
             } else {
                 true

@@ -1411,7 +1411,7 @@ class AnsiParser(
             777 -> handleOsc777(payload)
             1337 -> handleOsc1337(payload)
             3008 -> handleOsc3008(payload)
-            7501 -> handleOsc7501(payload)
+            7501 -> handleOsc7501(payload, terminator)
             21337 -> handleOsc21337(payload)
         }
     }
@@ -1940,46 +1940,135 @@ class AnsiParser(
         }
     }
 
-    private fun handleOsc7501(payload: String) {
-        // Program Status Protocol (OSC 7501)
+    private fun handleOsc7501(payload: String, terminator: String = "\u001b\\") {
+        // Program Status Protocol (OSC 7501) v0.4 Spec Compliance
         // Spec: https://control-codes.page/proposals/osc-7501/ & https://www.superlogical.com/rex/docs/build/program-status
-        // Format: OSC 7501 ; state=<idle|working|blocked|done|error|clear>[:id=...:kind=...:progress=0..100:app=...:msg=<b64>:title=<b64>] ST
+        if (payload.length > TerminalOscState.MAX_OSC7501_BODY_LENGTH) {
+            return // Oversize body (>4096) is discarded, not truncated
+        }
+
         val trimmed = payload.trim()
         if (trimmed.isEmpty()) return
 
-        val kv = mutableMapOf<String, String>()
-        // Support both ':' and ';' delimiter between key=value pairs, or bare state string
-        val tokens = trimmed.split(':', ';').map { it.trim() }.filter { it.isNotEmpty() }
-        for (token in tokens) {
-            val eqIdx = token.indexOf('=')
-            if (eqIdx > 0) {
-                val k = token.substring(0, eqIdx).trim().lowercase()
-                val v = token.substring(eqIdx + 1).trim()
-                kv[k] = v
-            } else if (!kv.containsKey("state")) {
-                kv["state"] = token.lowercase()
-            }
+        if (trimmed == "?") {
+            // Support query (?): ended with the same terminator (BEL or ST) as query, sent before DA1 reply
+            val reply = "\u001b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth$terminator"
+            onResponseNeeded?.invoke(reply.toByteArray(Charsets.UTF_8))
+            return
         }
 
-        val stateStr = kv["state"] ?: return
-        val id = kv["id"] ?: ""
-        val kind = kv["kind"]
-        val progress = kv["progress"]?.toIntOrNull()
-        val app = kv["app"]?.let { TerminalOscState.decodeBase64OrPlain(it) }
-        val title = kv["title"]?.let { TerminalOscState.decodeBase64OrPlain(it) }
-        val message = (kv["msg"] ?: kv["message"])?.let { TerminalOscState.decodeBase64OrPlain(it) }
+        // Split on ':' ONLY (do not split on ';' or accept a bare token as state)
+        val tokens = trimmed.split(':')
+        val kv = mutableMapOf<String, String>()
+        for (token in tokens) {
+            if (token.isEmpty()) continue
+            val eqIdx = token.indexOf('=')
+            if (eqIdx <= 0) {
+                // Malformed pair without '=' or missing key is skipped
+                continue
+            }
+            val key = token.substring(0, eqIdx)
+            if (key.length > TerminalOscState.MAX_OSC7501_KEY_LENGTH) {
+                // Key length violation discards the whole report
+                return
+            }
+            val value = token.substring(eqIdx + 1)
+            // Last duplicate wins
+            kv[key.lowercase()] = value
+        }
 
-        val updated = buffer.oscState.update7501Task(
-            id = id,
-            stateStr = stateStr,
-            kind = kind,
-            progress = progress,
-            app = app,
-            title = title,
-            message = message
-        ) ?: return
+        val rawState = kv["state"] ?: return // Missing state discards report
+        val isClear = rawState.equals("clear", ignoreCase = true)
+        val parsedState = if (isClear) null else (Osc7501State.fromWire(rawState) ?: return) // Unknown state discards report
 
-        if (updated.state == Osc7501State.BLOCKED || updated.state == Osc7501State.ERROR || updated.state == Osc7501State.DONE) {
+        val rawId = kv["id"] ?: ""
+        if (!TerminalOscState.isValidOsc7501Id(rawId)) {
+            // Invalid id discards the report and leaves existing records untouched (including state=clear with bad id)
+            return
+        }
+
+        if (isClear) {
+            buffer.oscState.update7501Task(
+                id = rawId,
+                stateStr = "clear",
+                kind = null,
+                progress = null,
+                app = null,
+                title = null,
+                message = null
+            )
+            return
+        }
+
+        // Validate app: plain [A-Za-z0-9_.+-], length <= 32
+        val rawApp = kv["app"]
+        val validApp = if (rawApp != null) {
+            if (!TerminalOscState.isValidOsc7501App(rawApp)) {
+                return // Invalid app discards the whole report
+            }
+            rawApp
+        } else {
+            null
+        }
+
+        // Validate title: base64 with optional padding, max 256 b64 chars or 192 decoded chars, no control chars
+        val rawTitle = kv["title"]
+        val validTitle = if (rawTitle != null) {
+            val decoded = TerminalOscState.decodeOsc7501Base64(
+                raw = rawTitle,
+                maxB64Len = TerminalOscState.MAX_OSC7501_TITLE_B64_LENGTH,
+                maxDecodedChars = TerminalOscState.MAX_OSC7501_TITLE_DECODED_LENGTH
+            ) ?: return // Invalid base64 or control chars discards the whole report
+            decoded
+        } else {
+            null
+        }
+
+        // Validate msg: base64 with optional padding, max 2732 b64 chars or 2048 decoded chars, no control chars
+        val rawMsg = kv["msg"] ?: kv["message"]
+        val validMsg = if (rawMsg != null) {
+            val decoded = TerminalOscState.decodeOsc7501Base64(
+                raw = rawMsg,
+                maxB64Len = TerminalOscState.MAX_OSC7501_MSG_B64_LENGTH,
+                maxDecodedChars = TerminalOscState.MAX_OSC7501_MSG_DECODED_LENGTH
+            ) ?: return // Invalid base64 or control chars discards the whole report
+            decoded
+        } else {
+            null
+        }
+
+        // kind: read ONLY with state == BLOCKED and ONLY as "permission", "question", or "auth", otherwise null
+        val rawKind = kv["kind"]
+        val validKind = if (parsedState == Osc7501State.BLOCKED && (rawKind == "permission" || rawKind == "question" || rawKind == "auth")) {
+            rawKind
+        } else {
+            null
+        }
+
+        // progress: read ONLY with state == WORKING or BLOCKED, as unsigned whole number 0..100 ([0-9]+ only)
+        val rawProgress = kv["progress"]
+        val validProgress = if ((parsedState == Osc7501State.WORKING || parsedState == Osc7501State.BLOCKED) && rawProgress != null) {
+            if (rawProgress.matches(Regex("^[0-9]+$"))) {
+                val pInt = rawProgress.toIntOrNull()
+                if (pInt != null && pInt in 0..100) pInt else null
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+
+        val (updated, shouldNotify) = buffer.oscState.update7501Task(
+            id = rawId,
+            stateStr = rawState,
+            kind = validKind,
+            progress = validProgress,
+            app = validApp,
+            title = validTitle,
+            message = validMsg
+        )
+
+        if (updated != null && shouldNotify) {
             val appPrefix = updated.app?.let { "[$it] " } ?: ""
             val stateLabel = when (updated.state) {
                 Osc7501State.BLOCKED -> "Input Needed${updated.kind?.let { " ($it)" } ?: ""}"
@@ -1988,7 +2077,7 @@ class AnsiParser(
                 else -> updated.state.wireName
             }
             val notifTitle = updated.title ?: "$appPrefix$stateLabel"
-            val notifBody = updated.message ?: "$appPrefix$stateLabel (task: ${updated.id})"
+            val notifBody = updated.message ?: "$appPrefix$stateLabel${if (updated.id.isNotEmpty()) " (task: ${updated.id})" else ""}"
             onOscNotification?.invoke(
                 7501,
                 notifTitle,

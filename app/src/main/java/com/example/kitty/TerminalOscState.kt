@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 
@@ -29,14 +31,15 @@ enum class Osc7501State(val wireName: String) {
  * Single task status reported via OSC 7501.
  */
 data class Osc7501TaskStatus(
-    val id: String = "default",
+    val id: String = "",
     val state: Osc7501State = Osc7501State.IDLE,
     val kind: String? = null, // e.g., "permission", "question", "auth"
     val progress: Int? = null, // 0..100
     val app: String? = null,
     val title: String? = null,
     val message: String? = null,
-    val updatedAtMs: Long = System.currentTimeMillis()
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val seen: Boolean = false
 )
 
 /**
@@ -301,15 +304,18 @@ data class OscSessionSnapshot(
     val primaryTask7501: Osc7501TaskStatus?
         get() {
             if (tasks7501.isEmpty()) return null
-            val priority = listOf(
-                Osc7501State.BLOCKED,
-                Osc7501State.ERROR,
-                Osc7501State.WORKING,
-                Osc7501State.DONE,
-                Osc7501State.IDLE
-            )
+            fun rank(t: Osc7501TaskStatus): Int = when {
+                t.state == Osc7501State.BLOCKED -> 0
+                t.state == Osc7501State.ERROR && !t.seen -> 1
+                t.state == Osc7501State.DONE && !t.seen -> 2
+                t.state == Osc7501State.WORKING -> 3
+                t.state == Osc7501State.IDLE -> 4
+                t.state == Osc7501State.ERROR && t.seen -> 5
+                t.state == Osc7501State.DONE && t.seen -> 6
+                else -> 7
+            }
             return tasks7501.values.sortedWith(
-                compareBy<Osc7501TaskStatus> { priority.indexOf(it.state) }
+                compareBy<Osc7501TaskStatus> { rank(it) }
                     .thenByDescending { it.updatedAtMs }
             ).firstOrNull()
         }
@@ -372,34 +378,86 @@ class TerminalOscState {
         progress: Int?,
         app: String?,
         title: String?,
-        message: String?
-    ): Osc7501TaskStatus? {
-        val normalizedId = id.ifBlank { "default" }
+        message: String?,
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<Osc7501TaskStatus?, Boolean> {
         if (stateStr.equals("clear", ignoreCase = true)) {
             _snapshot.update { current ->
-                if (id.isBlank()) {
+                if (id.isEmpty()) {
                     current.copy(tasks7501 = emptyMap())
                 } else {
-                    current.copy(tasks7501 = current.tasks7501 - normalizedId)
+                    val remaining = current.tasks7501.filterNot { (k, _) ->
+                        k == id || k.startsWith("$id/")
+                    }
+                    current.copy(tasks7501 = remaining)
                 }
             }
-            return null
+            return Pair(null, false)
         }
 
-        val parsedState = Osc7501State.fromWire(stateStr) ?: return null
-        val updatedTask = Osc7501TaskStatus(
-            id = normalizedId,
-            state = parsedState,
-            kind = kind?.takeIf { it.isNotBlank() },
-            progress = progress?.coerceIn(0, 100),
-            app = app?.takeIf { it.isNotBlank() },
-            title = title?.takeIf { it.isNotBlank() },
-            message = message?.takeIf { it.isNotBlank() }
-        )
+        val parsedState = Osc7501State.fromWire(stateStr) ?: return Pair(null, false)
+        var resultingTask: Osc7501TaskStatus? = null
+        var shouldNotify = false
+
         _snapshot.update { current ->
-            current.copy(tasks7501 = current.tasks7501 + (normalizedId to updatedTask))
+            val resolvedApp = app ?: findAncestorApp(id, current.tasks7501)
+            val existing = current.tasks7501[id]
+            val isIdentical = existing != null &&
+                existing.state == parsedState &&
+                existing.kind == kind &&
+                existing.progress == progress &&
+                existing.app == resolvedApp &&
+                existing.title == title &&
+                existing.message == message
+
+            val newSeen = if (isIdentical) existing.seen else false
+            val task = Osc7501TaskStatus(
+                id = id,
+                state = parsedState,
+                kind = kind,
+                progress = progress,
+                app = resolvedApp,
+                title = title,
+                message = message,
+                updatedAtMs = nowMs,
+                seen = newSeen
+            )
+            resultingTask = task
+
+            val isTargetState = parsedState == Osc7501State.BLOCKED ||
+                parsedState == Osc7501State.ERROR ||
+                parsedState == Osc7501State.DONE
+            val hasTransitioned = existing == null ||
+                existing.state != parsedState ||
+                existing.kind != kind ||
+                existing.title != title ||
+                existing.message != message
+            shouldNotify = isTargetState && hasTransitioned
+
+            val updatedMap = if (existing == null && current.tasks7501.size >= MAX_OSC7501_RECORDS_PER_TAB) {
+                val oldestKey = current.tasks7501.minByOrNull { it.value.updatedAtMs }?.key
+                val mapWithEviction = if (oldestKey != null) current.tasks7501 - oldestKey else current.tasks7501
+                mapWithEviction + (id to task)
+            } else {
+                current.tasks7501 + (id to task)
+            }
+            current.copy(tasks7501 = updatedMap)
         }
-        return updatedTask
+
+        return Pair(resultingTask, shouldNotify)
+    }
+
+    fun markTasks7501Seen() {
+        _snapshot.update { current ->
+            val updated = current.tasks7501.mapValues { (_, task) ->
+                if (!task.seen && (task.state == Osc7501State.DONE || task.state == Osc7501State.ERROR)) {
+                    task.copy(seen = true)
+                } else {
+                    task
+                }
+            }
+            current.copy(tasks7501 = updated)
+        }
     }
 
     fun clearAll7501Tasks() {
@@ -601,11 +659,16 @@ class TerminalOscState {
 
     /**
      * Clears transient session-scoped OSC 9 state (progress bar `9;4`, reader pause `9;1`,
-     * wait-for-key `9;5`) when an SSH session disconnects.
+     * wait-for-key `9;5`) and drops active `working` and `blocked` OSC 7501 tasks when an SSH
+     * session disconnects (done and error tasks survive).
      */
     fun onSessionDisconnected() {
         _snapshot.update { current ->
+            val remaining7501 = current.tasks7501.filterValues { task ->
+                task.state != Osc7501State.WORKING && task.state != Osc7501State.BLOCKED
+            }
             current.copy(
+                tasks7501 = remaining7501,
                 progress9 = Osc9ProgressState(Osc9ProgressMode.HIDDEN, 0),
                 sleep9 = null,
                 waitKey9 = Osc9WaitKeyState(active = false)
@@ -672,9 +735,13 @@ class TerminalOscState {
             } else {
                 (current.marks + ScrollbackMark(absRow = absRow, label = label)).takeLast(100)
             }
+            val remaining7501 = current.tasks7501.filterValues { task ->
+                task.state == Osc7501State.DONE || task.state == Osc7501State.ERROR
+            }
             current.copy(
                 prompt133 = current.prompt133.copy(phase = Osc133Phase.PROMPT_START),
-                marks = nextMarks
+                marks = nextMarks,
+                tasks7501 = remaining7501
             )
         }
     }
@@ -869,6 +936,126 @@ class TerminalOscState {
         const val OSC9_DEDUPE_WINDOW_MS = 2000L
         const val OSC9_RATE_LIMIT_WINDOW_MS = 5000L
         const val OSC9_RATE_LIMIT_MAX_BURST = 5
+
+        const val MAX_OSC7501_BODY_LENGTH = 4096
+        const val MAX_OSC7501_KEY_LENGTH = 16
+        const val MAX_OSC7501_APP_LENGTH = 32
+        const val MAX_OSC7501_ID_LENGTH = 128
+        const val MAX_OSC7501_ID_SEGMENT_LENGTH = 32
+        const val MAX_OSC7501_ID_DEPTH = 8
+        const val MAX_OSC7501_TITLE_B64_LENGTH = 256
+        const val MAX_OSC7501_TITLE_DECODED_LENGTH = 192
+        const val MAX_OSC7501_MSG_B64_LENGTH = 2732
+        const val MAX_OSC7501_MSG_DECODED_LENGTH = 2048
+        const val MAX_OSC7501_RECORDS_PER_TAB = 64
+
+        /**
+         * Validates hierarchical `id` for OSC 7501:
+         * - Root record has no id (`""`).
+         * - Otherwise, 1..8 segments separated by `/`, each 1..32 chars, chars in `[A-Za-z0-9_.+-]`.
+         * - Total length <= 128 chars.
+         */
+        fun isValidOsc7501Id(id: String): Boolean {
+            if (id.isEmpty()) return true
+            if (id.length > MAX_OSC7501_ID_LENGTH) return false
+            if (id.startsWith('/') || id.endsWith('/') || id.contains("//")) return false
+            val segments = id.split('/')
+            if (segments.isEmpty() || segments.size > MAX_OSC7501_ID_DEPTH) return false
+            for (seg in segments) {
+                if (seg.isEmpty() || seg.length > MAX_OSC7501_ID_SEGMENT_LENGTH) return false
+                for (ch in seg) {
+                    val valid = (ch in 'A'..'Z') || (ch in 'a'..'z') || (ch in '0'..'9') ||
+                        ch == '_' || ch == '.' || ch == '+' || ch == '-'
+                    if (!valid) return false
+                }
+            }
+            return true
+        }
+
+        /**
+         * Validates `app` for OSC 7501: plain name from `[A-Za-z0-9_.+-]`, length 1..32 chars.
+         */
+        fun isValidOsc7501App(app: String): Boolean {
+            if (app.isEmpty() || app.length > MAX_OSC7501_APP_LENGTH) return false
+            for (ch in app) {
+                val valid = (ch in 'A'..'Z') || (ch in 'a'..'z') || (ch in '0'..'9') ||
+                    ch == '_' || ch == '.' || ch == '+' || ch == '-'
+                if (!valid) return false
+            }
+            return true
+        }
+
+        /**
+         * Resolves inherited `app` from the nearest ancestor record in [tasks] (`id/sub/child` -> `id/sub` -> `id` -> `""`).
+         */
+        fun findAncestorApp(id: String, tasks: Map<String, Osc7501TaskStatus>): String? {
+            if (id.isEmpty()) return null
+            var currentId = id
+            while (true) {
+                val slashIdx = currentId.lastIndexOf('/')
+                currentId = if (slashIdx >= 0) {
+                    currentId.substring(0, slashIdx)
+                } else {
+                    ""
+                }
+                val ancestor = tasks[currentId]
+                if (ancestor?.app != null) {
+                    return ancestor.app
+                }
+                if (currentId.isEmpty()) break
+            }
+            return null
+        }
+
+        /**
+         * Strict Base64 decoder with optional padding for OSC 7501 `title` and `msg`:
+         * - Allows optional padding (`=`): 0, 1, or 2 '=' at end.
+         * - Decodes to valid UTF-8.
+         * - Rejects any control characters (`< 0x20` or `0x7F..0x9F`).
+         * - Enforces [maxB64Len] and [maxDecodedChars] caps.
+         * Returns null on any violation (discarding the report).
+         */
+        fun decodeOsc7501Base64(raw: String, maxB64Len: Int, maxDecodedChars: Int): String? {
+            if (raw.length > maxB64Len) return null
+            if (raw.isEmpty()) return ""
+            var padCount = 0
+            var seenPad = false
+            for (i in raw.indices) {
+                val ch = raw[i]
+                if (ch == '=') {
+                    seenPad = true
+                    padCount++
+                    if (padCount > 2) return null
+                } else {
+                    if (seenPad) return null
+                    val isValidB64 = (ch in 'A'..'Z') || (ch in 'a'..'z') || (ch in '0'..'9') || ch == '+' || ch == '/'
+                    if (!isValidB64) return null
+                }
+            }
+            val normalized = when (raw.length % 4) {
+                0 -> raw
+                2 -> raw + "=="
+                3 -> raw + "="
+                else -> return null
+            }
+            return try {
+                val bytes = Base64.getDecoder().decode(normalized)
+                val decoder = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                val decoded = decoder.decode(ByteBuffer.wrap(bytes)).toString()
+                if (decoded.length > maxDecodedChars) return null
+                for (ch in decoded) {
+                    val code = ch.code
+                    if (code < 0x20 || code in 0x7F..0x9F) {
+                        return null
+                    }
+                }
+                decoded
+            } catch (_: Exception) {
+                null
+            }
+        }
 
         /**
          * Strips C0/C1 control characters (`< 0x20`, `0x7F`, `0x80..0x9F`) and truncates to [maxLength].

@@ -265,6 +265,7 @@ fun TerminalScreen(
     // Guard focusRequester so it only runs when BasicTextField is attached in composition
     LaunchedEffect(activeTabId, activeTab != null) {
         if (activeTab != null) {
+            activeTab.buffer.oscState.markTasks7501Seen()
             androidx.compose.runtime.withFrameNanos { }
             runCatching { focusRequester.requestFocus() }
         }
