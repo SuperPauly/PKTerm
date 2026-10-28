@@ -21,11 +21,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
@@ -79,7 +81,8 @@ fun OrchestratorScreen(
     sessionManager: SessionManager,
     agentRepository: AgentRepository = AgentRepository.shared,
     onOpenMenu: () -> Unit,
-    onNavigateToTerminalTab: (String) -> Unit
+    onNavigateToTerminalTab: (String) -> Unit,
+    onNavigateToAgents: () -> Unit = {}
 ) {
     BackHandler {
         onNavigateToTerminalTab(sessionManager.activeTabId.value)
@@ -165,6 +168,12 @@ fun OrchestratorScreen(
                 },
                 actions = {
                     IconButton(
+                        onClick = onNavigateToAgents,
+                        modifier = Modifier.testTag("orchestrator_open_agents_button")
+                    ) {
+                        Icon(Icons.Default.SmartToy, contentDescription = "ADE Agents")
+                    }
+                    IconButton(
                         onClick = { onNavigateToTerminalTab(sessionManager.activeTabId.value) },
                         modifier = Modifier.testTag("orchestrator_back_button")
                     ) {
@@ -186,6 +195,92 @@ fun OrchestratorScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            // ADE Agents Menu Card inside ADE Tree Menu
+            Card(
+                onClick = onNavigateToAgents,
+                colors = CardDefaults.cardColors(
+                    containerColor = Color(0xFF1E293B)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .border(1.dp, Color(0xFF10B981).copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                    .testTag("orchestrator_ade_agents_card"),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = Color(0xFF10B981).copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.SmartToy,
+                                contentDescription = null,
+                                tint = Color(0xFF10B981),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "ADE Agents",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = Color.White,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                color = Color(0xFF10B981).copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "ADE",
+                                    color = Color(0xFF10B981),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.padding(top = 2.dp))
+                        Text(
+                            text = "Cross-tab agent status, blocked approvals, replies & progress",
+                            fontSize = 12.sp,
+                            color = Color(0xFF94A3B8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 16.sp
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = Color(0xFF94A3B8),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
             // Filter bar for Host, App, and State
             Row(
                 modifier = Modifier

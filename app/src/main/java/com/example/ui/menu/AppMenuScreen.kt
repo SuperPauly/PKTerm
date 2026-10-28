@@ -363,16 +363,6 @@ fun AppMenuScreen(
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp)
             )
 
-            // ADE Cross-Tab Agents Card (Phase 19)
-            MenuActionCard(
-                icon = Icons.Default.SmartToy,
-                title = "ADE Agents (OSC 7501 & 3008)",
-                subtitle = "Cross-tab agent status, blocked approvals, replies & progress",
-                badge = "ADE",
-                badgeColor = Color(0xFF10B981),
-                onClick = onNavigateToAgents
-            )
-
             // ADE Orchestrator Hierarchy Tree Card (Phase 21)
             MenuActionCard(
                 icon = Icons.Default.AccountTree,
@@ -433,10 +423,10 @@ fun AppMenuScreen(
                 onClick = onNavigateToMacros
             )
 
-            // Settings & Themes Card
+            // Settings Card
             MenuActionCard(
                 icon = Icons.Default.Settings,
-                title = "Settings & Rainglow Themes",
+                title = "Settings",
                 subtitle = "35+ color themes, custom fonts, and cursor styles",
                 badge = "Themes",
                 badgeColor = Color(0xFFEC4899),

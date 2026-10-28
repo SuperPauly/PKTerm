@@ -86,8 +86,7 @@ fun AgentsScreen(
     onNavigateToOrchestrator: () -> Unit = {}
 ) {
     BackHandler {
-        val activeId = sessionManager.activeTabId.value
-        onNavigateToTerminalTab(activeId)
+        onNavigateToOrchestrator()
     }
 
     val tabs by sessionManager.tabs.collectAsState()

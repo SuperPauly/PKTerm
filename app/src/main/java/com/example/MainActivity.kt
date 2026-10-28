@@ -184,11 +184,12 @@ fun KittySshApp(
             keyManagerStartWithGenerate = false
             keyManagerStartWithImport = false
             currentDestination = keysPreviousDestination
+        } else if (currentDestination == NavDestination.AGENTS) {
+            currentDestination = NavDestination.ORCHESTRATOR
         } else if (currentDestination in listOf(
                 NavDestination.SFTP,
                 NavDestination.SETTINGS,
                 NavDestination.MACROS,
-                NavDestination.AGENTS,
                 NavDestination.ORCHESTRATOR
             )
         ) {
@@ -259,6 +260,9 @@ fun KittySshApp(
                                     sessionManager.selectTab(tabId)
                                 }
                                 currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS
+                            },
+                            onNavigateToAgents = {
+                                currentDestination = NavDestination.AGENTS
                             }
                         )
                     }
