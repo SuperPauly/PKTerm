@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
             }
 
             MyApplicationTheme {
-                KittySshApp(
+                VtNeoApp(
                     database = database,
                     initialSharedText = sharedText,
                     initialFocusTabId = focusTabId
@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun KittySshApp(
+fun VtNeoApp(
     database: AppDatabase,
     initialSharedText: String? = null,
     initialFocusTabId: String? = null

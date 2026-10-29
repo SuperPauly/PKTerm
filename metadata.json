@@ -1,5 +1,5 @@
 {
-  "name": "KittySSH",
+  "name": "VT-Neo",
   "description": "High-performance SSH & SFTP client featuring Kitty Terminal protocol v0.49.2, Rainglow color themes, multitab sessions, encrypted key storage, and remote code editor.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

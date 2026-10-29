@@ -54,9 +54,9 @@
             android:enabled="true"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.example.kittyssh.ACTION_AGENT_APPROVE" />
-                <action android:name="com.example.kittyssh.ACTION_AGENT_DENY" />
-                <action android:name="com.example.kittyssh.ACTION_AGENT_REPLY" />
+                <action android:name="com.example.vtneo.ACTION_AGENT_APPROVE" />
+                <action android:name="com.example.vtneo.ACTION_AGENT_DENY" />
+                <action android:name="com.example.vtneo.ACTION_AGENT_REPLY" />
             </intent-filter>
         </receiver>
     </application>

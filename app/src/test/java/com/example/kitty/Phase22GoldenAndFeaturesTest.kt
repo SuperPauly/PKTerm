@@ -106,9 +106,9 @@ class Phase22GoldenAndFeaturesTest {
             append("\u001b[?2034h")
             append("\u001b]7501;?\u0007")
             // 2. Report working directory via OSC 7 and git branch via OSC 1337 SetUserVar
-            append("\u001b]7;file://prod-box/workspace/kittyssh\u0007")
+            append("\u001b]7;file://prod-box/workspace/vtneo\u0007")
             // 3. Start OSC 3008 context + OSC 133 command prompt & execution
-            append("\u001b]3008;start=ctx-root;type=agent;user=dev;hostname=prod-box;cwd=/workspace/kittyssh\u001b\\")
+            append("\u001b]3008;start=ctx-root;type=agent;user=dev;hostname=prod-box;cwd=/workspace/vtneo\u001b\\")
             append("\u001b]133;A\u0007$ ")
             append("\u001b]133;B\u0007claude --fix\r\n")
             append("\u001b]133;C;cmdline=claude --fix\u0007")
@@ -117,7 +117,7 @@ class Phase22GoldenAndFeaturesTest {
             append("\u001b]7501;state=blocked:id=claude/sub-bash:kind=permission:title=$titleBlockedB64:msg=$msgBlockedB64\u0007")
             // 5. ConEmu OSC 9;4 progress bar + OSC 88 session resume spec + OSC 52 clipboard read request
             append("\u001b]9;4;1;60\u0007")
-            append("\u001b]88;arm;id=tmux-ade;cmd=tmux attach -t ade;cwd=/workspace/kittyssh;label=ADE Tmux\u0007")
+            append("\u001b]88;arm;id=tmux-ade;cmd=tmux attach -t ade;cwd=/workspace/vtneo;label=ADE Tmux\u0007")
             append("\u001b]52;c;?\u0007")
         }
 
@@ -141,7 +141,7 @@ class Phase22GoldenAndFeaturesTest {
         assertEquals("claude-code", records[0].app)
         assertEquals("Run gradle test", records[0].title)
         assertEquals("Allow ./gradlew test?", records[0].message)
-        assertEquals("/workspace/kittyssh", records[0].cwd)
+        assertEquals("/workspace/vtneo", records[0].cwd)
         assertEquals("claude --fix", records[0].lastCommand)
 
         val tree = AgentRepository.buildHierarchyTree(records)

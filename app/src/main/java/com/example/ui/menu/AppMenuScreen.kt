@@ -103,7 +103,7 @@ fun AppMenuScreen(
                 title = {
                     Column {
                         Text(
-                            text = "KittySSH Hub",
+                            text = "VT-Neo Hub",
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                             color = MaterialTheme.colorScheme.onSurface

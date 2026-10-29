@@ -235,7 +235,7 @@ private fun ThemeCard(
 
             // Sample terminal prompt
             Text(
-                text = "kitty@ssh:~$ neofetch --theme ${theme.name}",
+                text = "vtneo@ssh:~$ neofetch --theme ${theme.name}",
                 color = theme.foreground,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,

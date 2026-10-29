@@ -48,10 +48,10 @@ object SshKeyGenerator {
      */
     fun generateKeyPair(
         type: KeyType,
-        comment: String = "kittyssh@android",
+        comment: String = "vtneo@android",
         passphrase: String = ""
     ): GeneratedSshKey {
-        val cleanComment = comment.trim().ifEmpty { "kittyssh@android" }
+        val cleanComment = comment.trim().ifEmpty { "vtneo@android" }
         try {
             val jsch = JSch()
             val jschKeyPair = JschKeyPair.genKeyPair(jsch, type.jschType, type.size)
@@ -105,7 +105,7 @@ object SshKeyGenerator {
     fun inspectImportedPrivateKey(
         privateKeyPem: String,
         passphrase: String = "",
-        comment: String = "imported@kittyssh"
+        comment: String = "imported@vtneo"
     ): GeneratedSshKey? {
         return try {
             val jsch = JSch()
@@ -118,7 +118,7 @@ object SshKeyGenerator {
                 kpair.decrypt(passphrase.toByteArray(Charsets.UTF_8))
             }
             val pubOut = ByteArrayOutputStream()
-            kpair.writePublicKey(pubOut, comment.ifBlank { "imported@kittyssh" })
+            kpair.writePublicKey(pubOut, comment.ifBlank { "imported@vtneo" })
             val pubKeyStr = pubOut.toString(Charsets.UTF_8.name()).trim()
             val blob = kpair.publicKeyBlob
             val sha256 = if (blob != null) {

@@ -17,12 +17,12 @@
 --------- switch to main
 10-25 16:47:23.179 31953 31953 D VRI[MainActivity]: WindowInsets changed: ime:null 
 --------- switch to events
-10-25 16:47:23.219 31953 31953 I input_focus: window=ViewRootImpl focus=true for com.aistudio.kittyssh.terminal/com.example.MainActivity
+10-25 16:47:23.219 31953 31953 I input_focus: window=ViewRootImpl focus=true for com.aistudio.vtneo.terminal/com.example.MainActivity
 --------- switch to main
 10-25 16:47:23.228 31953 31953 W ImeBackCallbackProxy: Ime callback not found. Ignoring unregisterReceivedCallback. callbackId: 28338087 remaining callbacks: 0
 --------- switch to system
 10-25 16:47:23.261 31953 31953 D InsetsController: show(ime())
-10-25 16:47:23.265 31953 31953 I ImeTracker: com.aistudio.kittyssh.terminal:123f98ad: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+10-25 16:47:23.265 31953 31953 I ImeTracker: com.aistudio.vtneo.terminal:123f98ad: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
 --------- switch to main
 10-25 16:47:23.266 31953 31953 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
 10-25 16:47:23.267 31953 31953 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
@@ -34,17 +34,17 @@
 10-25 16:47:23.288 31953 31953 D WindowOnBackDispatcher: setTopOnBackInvokedCallback (unwrapped): android.view.ImeBackAnimationController@20a8d18
 10-25 16:47:23.308 31953 31953 D WindowOnBackDispatcher: setTopOnBackInvokedCallback (unwrapped): androidx.activity.OnBackPressedDispatcher$Api34Impl$createOnBackAnimationCallback$1@f8b04f4
 --------- switch to system
-10-25 16:47:23.317 31953 31953 I ImeTracker: com.aistudio.kittyssh.terminal:b8053a37: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+10-25 16:47:23.317 31953 31953 I ImeTracker: com.aistudio.vtneo.terminal:b8053a37: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
 --------- switch to main
 10-25 16:47:23.329 31953 31953 D VRI[MainActivity]: WindowInsets changed: ime:[0,0,0,986] 
 10-25 16:47:23.362 31953 31953 D WindowOnBackDispatcher: setTopOnBackInvokedCallback (unwrapped): android.view.ImeBackAnimationController@20a8d18
 --------- switch to system
 10-25 16:47:23.837 31953 31953 D InsetsController: show(ime())
-10-25 16:47:23.837 31953 31953 I ImeTracker: com.aistudio.kittyssh.terminal:26fcb12b: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT_BY_INSETS_API fromUser false userId 0 displayId 0
-10-25 16:47:23.838 31953 31953 I ImeTracker: com.aistudio.kittyssh.terminal:26fcb12b: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
-10-25 16:47:23.839 31953 31953 I ImeTracker: com.aistudio.kittyssh.terminal:f40085e1: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false userId 0 displayId 0
+10-25 16:47:23.837 31953 31953 I ImeTracker: com.aistudio.vtneo.terminal:26fcb12b: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT_BY_INSETS_API fromUser false userId 0 displayId 0
+10-25 16:47:23.838 31953 31953 I ImeTracker: com.aistudio.vtneo.terminal:26fcb12b: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+10-25 16:47:23.839 31953 31953 I ImeTracker: com.aistudio.vtneo.terminal:f40085e1: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false userId 0 displayId 0
 10-25 16:47:23.839 31953 31953 D InsetsController: show(ime())
-10-25 16:47:23.839 31953 31953 I ImeTracker: com.aistudio.kittyssh.terminal:f40085e1: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+10-25 16:47:23.839 31953 31953 I ImeTracker: com.aistudio.vtneo.terminal:f40085e1: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
 --------- switch to main
 10-25 16:47:24.517 31953 31953 W RemoteInputConnectionImpl: getSurroundingText on inactive InputConnection
 10-25 16:47:24.518 31953 31953 W RemoteInputConnectionImpl: getExtractedText on inactive InputConnection
@@ -94,10 +94,10 @@
 10-25 16:47:25.364 31953 31953 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
 10-25 16:47:25.365 31953 31953 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
 --------- switch to events
-10-25 16:47:25.994 31953 31953 I view_enqueue_input_event: [eventType=Motion - Cancel,action=com.aistudio.kittyssh.terminal/com.example.MainActivity]
+10-25 16:47:25.994 31953 31953 I view_enqueue_input_event: [eventType=Motion - Cancel,action=com.aistudio.vtneo.terminal/com.example.MainActivity]
 --------- switch to crash
 10-25 16:47:31.963 31953 31953 E AndroidRuntime: FATAL EXCEPTION: main
-10-25 16:47:31.963 31953 31953 E AndroidRuntime: Process: com.aistudio.kittyssh.terminal, PID: 31953
+10-25 16:47:31.963 31953 31953 E AndroidRuntime: Process: com.aistudio.vtneo.terminal, PID: 31953
 10-25 16:47:31.963 31953 31953 E AndroidRuntime: java.lang.IllegalStateException: 
 10-25 16:47:31.963 31953 31953 E AndroidRuntime:    FocusRequester is not initialized. Here are some possible fixes:
 10-25 16:47:31.963 31953 31953 E AndroidRuntime: 
@@ -128,9 +128,9 @@
 --------- switch to main
 10-25 16:47:31.979 31953 31953 I Process : Sending signal. PID: 31953 SIG: 9
 10-25 16:47:34.618  1097  1097 D Zygote  : FORCIBLY_ENABLE_MEMORY_TAGGING is set, enabling M_BIONIC_BLOCK_HEAP_TAGGING_LEVEL_DOWNGRADE and M_BIONIC_ENABLE_SIGCHAINLIB_MTE_SIGSEGV_INTERCEPTION
-10-25 16:47:34.622  1097  1097 I Zygote  : Process 1097 created for com.aistudio.kittyssh.terminal
-10-25 16:47:34.622  1097  1097 I ttyssh.terminal: Late-enabling -Xcheck:jni
-10-25 16:47:34.633  1097  1097 I ttyssh.terminal: Using generational CollectorTypeCMC GC.
+10-25 16:47:34.622  1097  1097 I Zygote  : Process 1097 created for com.aistudio.vtneo.terminal
+10-25 16:47:34.622  1097  1097 I vtneo.terminal: Late-enabling -Xcheck:jni
+10-25 16:47:34.633  1097  1097 I vtneo.terminal: Using generational CollectorTypeCMC GC.
 10-25 16:47:34.647  1097  1097 D nativeloader: Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
 10-25 16:47:34.708  1097  1097 E FeatureFlagsImplExport: android.os.flagging.AconfigStorageReadException: ERROR_PACKAGE_NOT_FOUND: package android.xr cannot be found on the device
 10-25 16:47:34.747  1097  1097 D DynCodeLoading: AppBindFlags: RESTRICT_MEMORY_DCL, RESTRICT_WEBVIEW_DCL, 
@@ -143,7 +143,7 @@
 10-25 16:47:35.350  1097  1097 D nativeloader:   com_android_i18n: libicui18n.so:libicuuc.so:libicu.so
 10-25 16:47:35.350  1097  1097 D nativeloader:   com_android_neuralnetworks: libneuralnetworks.so
 10-25 16:47:35.350  1097  1097 D nativeloader: InitDefaultPublicLibraries for_preload=0: libandroid.so:libaaudio.so:libamidi.so:libbinder_ndk.so:libc.so:libcamera2ndk.so:libclang_rt.hwasan-aarch64-android.so:libdl.so:libEGL.so:libGLESv1_CM.so:libGLESv2.so:libGLESv3.so:libjnigraphics.so:liblog.so:libmediandk.so:libm.so:libnativewindow.so:libOpenMAXAL.so:libOpenSLES.so:libRS.so:libstdc++.so:libsync.so:libvulkan.so:libwebviewchromium_plat_support.so:libz.so
-10-25 16:47:35.350  1097  1097 D nativeloader: Configuring clns-1 for other apk /data/app/~~RbQSGhJUpZrRIDtFtVtJ6g==/com.aistudio.kittyssh.terminal-GheA6M38bkmHny59MsMKQA==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~RbQSGhJUpZrRIDtFtVtJ6g==/com.aistudio.kittyssh.terminal-GheA6M38bkmHny59MsMKQA==/lib/arm64:/data/app/~~RbQSGhJUpZrRIDtFtVtJ6g==/com.aistudio.kittyssh.terminal-GheA6M38bkmHny59MsMKQA==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/com.aistudio.kittyssh.terminal
+10-25 16:47:35.350  1097  1097 D nativeloader: Configuring clns-1 for other apk /data/app/~~RbQSGhJUpZrRIDtFtVtJ6g==/com.aistudio.vtneo.terminal-GheA6M38bkmHny59MsMKQA==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~RbQSGhJUpZrRIDtFtVtJ6g==/com.aistudio.vtneo.terminal-GheA6M38bkmHny59MsMKQA==/lib/arm64:/data/app/~~RbQSGhJUpZrRIDtFtVtJ6g==/com.aistudio.vtneo.terminal-GheA6M38bkmHny59MsMKQA==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/com.aistudio.vtneo.terminal
 10-25 16:47:35.350  1097  1097 D nativeloader: InitExtendedPublicLibraries: 
 10-25 16:47:35.351  1097  1097 D nativeloader: InitApexLibraries:
 10-25 16:47:35.351  1097  1097 D nativeloader:   
@@ -153,11 +153,11 @@
 10-25 16:47:35.363  1097  1097 V GraphicsEnvironment: Currently set values for:
 10-25 16:47:35.363  1097  1097 V GraphicsEnvironment:   angle_gl_driver_selection_pkgs=[com.android.angle, com.google.android.apps.tachyon]
 10-25 16:47:35.363  1097  1097 V GraphicsEnvironment:   angle_gl_driver_selection_values=[angle, native]
-10-25 16:47:35.363  1097  1097 V GraphicsEnvironment: com.aistudio.kittyssh.terminal is not listed in per-application setting
+10-25 16:47:35.363  1097  1097 V GraphicsEnvironment: com.aistudio.vtneo.terminal is not listed in per-application setting
 10-25 16:47:35.363  1097  1097 V GraphicsEnvironment: No special selections for ANGLE, returning default driver choice
 10-25 16:47:35.365  1097  1097 V GraphicsEnvironment: Neither updatable production driver nor prerelease driver is supported.
 10-25 16:47:35.380  1097  1097 D nativeloader: Configuring clns-shared-2 for other apk /system/app/GmsCompatLib/GmsCompatLib.apk. target_sdk_version=37, uses_libraries=, library_path=/system/app/GmsCompatLib/lib/arm64:/system/lib64:/system_ext/lib64, permitted_path=/data:/mnt/expand::/system/app/GmsCompatLib:/system/lib64:/system_ext/lib64
-10-25 16:47:35.380  1097  1097 D GmcLib  : init: pkg: com.aistudio.kittyssh.terminal, process: com.aistudio.kittyssh.terminal
+10-25 16:47:35.380  1097  1097 D GmcLib  : init: pkg: com.aistudio.vtneo.terminal, process: com.aistudio.vtneo.terminal
 10-25 16:47:35.386  1097  1097 W FirebaseApp: Default FirebaseApp failed to initialize because no default options were found. This usually means that com.google.gms:google-services was not applied to your gradle project.
 10-25 16:47:35.386  1097  1097 I FirebaseInitProvider: FirebaseApp initialization unsuccessful
 --------- switch to system
@@ -167,7 +167,7 @@
 10-25 16:47:35.462  1097  1097 W FirebaseApp: Default FirebaseApp failed to initialize because no default options were found. This usually means that com.google.gms:google-services was not applied to your gradle project.
 10-25 16:47:35.462  1097  1097 W AppCheckInit: No debug token found in Intent extra.
 10-25 16:47:35.464  1097  1097 E AppCheckInit: Failed to initialize Firebase App Check
-10-25 16:47:35.464  1097  1097 E AppCheckInit: java.lang.IllegalStateException: Default FirebaseApp is not initialized in this process com.aistudio.kittyssh.terminal. Make sure to call FirebaseApp.initializeApp(Context) first.
+10-25 16:47:35.464  1097  1097 E AppCheckInit: java.lang.IllegalStateException: Default FirebaseApp is not initialized in this process com.aistudio.vtneo.terminal. Make sure to call FirebaseApp.initializeApp(Context) first.
 10-25 16:47:35.464  1097  1097 E AppCheckInit: 	at com.google.firebase.FirebaseApp.getInstance(FirebaseApp.java:178)
 10-25 16:47:35.464  1097  1097 E AppCheckInit: 	at com.google.firebase.appcheck.FirebaseAppCheck.getInstance(FirebaseAppCheck.java:29)
 10-25 16:47:35.464  1097  1097 E AppCheckInit: 	at com.example.core.AppCheckConfigKt.configureAppCheck(AppCheckConfig.kt:48)
@@ -195,8 +195,8 @@
 10-25 16:47:35.515  1097  1097 I wm_on_create_called: [Token=97398161,Component Name=com.example.MainActivity,Reason=performCreate,time=55ms]
 10-25 16:47:35.517  1097  1097 I wm_on_start_called: [Token=97398161,Component Name=com.example.MainActivity,Reason=handleStartActivity,time=0ms]
 --------- switch to main
-10-25 16:47:35.538  1097  1146 D vulkan  : searching for layers in '/data/app/~~RbQSGhJUpZrRIDtFtVtJ6g==/com.aistudio.kittyssh.terminal-GheA6M38bkmHny59MsMKQA==/lib/arm64'
-10-25 16:47:35.538  1097  1146 D vulkan  : searching for layers in '/data/app/~~RbQSGhJUpZrRIDtFtVtJ6g==/com.aistudio.kittyssh.terminal-GheA6M38bkmHny59MsMKQA==/base.apk!/lib/arm64-v8a'
+10-25 16:47:35.538  1097  1146 D vulkan  : searching for layers in '/data/app/~~RbQSGhJUpZrRIDtFtVtJ6g==/com.aistudio.vtneo.terminal-GheA6M38bkmHny59MsMKQA==/lib/arm64'
+10-25 16:47:35.538  1097  1146 D vulkan  : searching for layers in '/data/app/~~RbQSGhJUpZrRIDtFtVtJ6g==/com.aistudio.vtneo.terminal-GheA6M38bkmHny59MsMKQA==/base.apk!/lib/arm64-v8a'
 --------- switch to events
 10-25 16:47:35.545  1097  1097 I wm_on_resume_called: [Token=97398161,Component Name=com.example.MainActivity,Reason=RESUME_ACTIVITY,time=5ms]
 10-25 16:47:35.591  1097  1097 I wm_on_top_resumed_gained_called: [Token=97398161,Component Name=com.example.MainActivity,Reason=topStateChangedWhenResumed]
@@ -212,13 +212,13 @@
 10-25 16:47:35.871  1097  1097 D nativeloader: Load libstats_jni.so using APEX ns com_android_os_statsd for caller /apex/com.android.os.statsd/javalib/framework-statsd.jar: ok
 --------- switch to events
 10-25 16:47:35.962  1097  1097 I viewroot_draw_event: [window=VRI[MainActivity]1baba0e,event=reportDrawFinished seqId=1]
-10-25 16:47:35.995  1097  1097 I input_focus: window=ViewRootImpl focus=true for com.aistudio.kittyssh.terminal/com.example.MainActivity
+10-25 16:47:35.995  1097  1097 I input_focus: window=ViewRootImpl focus=true for com.aistudio.vtneo.terminal/com.example.MainActivity
 --------- switch to system
 10-25 16:47:36.190  1097  1097 D InsetsController: hide(ime())
-10-25 16:47:36.195  1097  1097 I ImeTracker: com.aistudio.kittyssh.terminal:e01b0732: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+10-25 16:47:36.195  1097  1097 I ImeTracker: com.aistudio.vtneo.terminal:e01b0732: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
 --------- switch to events
-10-25 16:47:37.894  1097  1097 I view_enqueue_input_event: [eventType=Motion - Cancel,action=com.aistudio.kittyssh.terminal/com.example.MainActivity]
-10-25 16:47:37.948  1097  1097 I input_focus: window=ViewRootImpl focus=false for com.aistudio.kittyssh.terminal/com.example.MainActivity
+10-25 16:47:37.894  1097  1097 I view_enqueue_input_event: [eventType=Motion - Cancel,action=com.aistudio.vtneo.terminal/com.example.MainActivity]
+10-25 16:47:37.948  1097  1097 I input_focus: window=ViewRootImpl focus=false for com.aistudio.vtneo.terminal/com.example.MainActivity
 --------- switch to main
 10-25 16:47:38.948  1097  1097 D VRI[MainActivity]: visibilityChanged oldVisibility=true newVisibility=false
 --------- switch to events
@@ -240,15 +240,15 @@
 10-25 16:47:40.149  1097  1097 I viewroot_draw_event: [window=VRI[MainActivity]1baba0e,event=applyTransactionOnDraw applyImmediately]
 10-25 16:47:40.151  1097  1097 I viewroot_draw_event: [window=VRI[MainActivity]1baba0e,event=Start draw after previous draw not visible]
 10-25 16:47:40.174  1097  1097 I viewroot_draw_event: [window=VRI[MainActivity]1baba0e,event=reportDrawFinished seqId=1]
-10-25 16:47:40.201  1097  1097 I input_focus: window=ViewRootImpl focus=true for com.aistudio.kittyssh.terminal/com.example.MainActivity
+10-25 16:47:40.201  1097  1097 I input_focus: window=ViewRootImpl focus=true for com.aistudio.vtneo.terminal/com.example.MainActivity
 --------- switch to system
 10-25 16:47:40.207  1097  1097 D InsetsController: hide(ime())
-10-25 16:47:40.207  1097  1097 I ImeTracker: com.aistudio.kittyssh.terminal:d7b35c3b: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+10-25 16:47:40.207  1097  1097 I ImeTracker: com.aistudio.vtneo.terminal:d7b35c3b: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
 --------- switch to events
-10-25 16:47:40.393  1097  1097 I view_enqueue_input_event: [eventType=Motion - Cancel,action=com.aistudio.kittyssh.terminal/com.example.MainActivity]
-10-25 16:47:40.453  1097  1097 I input_focus: window=ViewRootImpl focus=false for com.aistudio.kittyssh.terminal/com.example.MainActivity
+10-25 16:47:40.393  1097  1097 I view_enqueue_input_event: [eventType=Motion - Cancel,action=com.aistudio.vtneo.terminal/com.example.MainActivity]
+10-25 16:47:40.453  1097  1097 I input_focus: window=ViewRootImpl focus=false for com.aistudio.vtneo.terminal/com.example.MainActivity
 --------- switch to main
-10-25 16:47:40.937  1097  1195 D ProfileInstaller: Installing profile for com.aistudio.kittyssh.terminal
+10-25 16:47:40.937  1097  1195 D ProfileInstaller: Installing profile for com.aistudio.vtneo.terminal
 --------- switch to events
 10-25 16:47:43.035  1097  1097 I wm_on_top_resumed_lost_called: [Token=97398161,Component Name=com.example.MainActivity,Reason=topStateChangedWhenResumed]
 10-25 16:47:43.038  1097  1097 I wm_on_paused_called: [Token=97398161,Component Name=com.example.MainActivity,Reason=performPause,time=1ms]

@@ -1693,7 +1693,7 @@ fun TerminalScreen(
                                     )
                                     if (selectedText.isNotEmpty()) {
                                         val clipMgr = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        clipMgr?.setPrimaryClip(ClipData.newPlainText("KittySSH Selection", selectedText))
+                                        clipMgr?.setPrimaryClip(ClipData.newPlainText("VT-Neo Selection", selectedText))
                                         Toast.makeText(context, "Copied selection", Toast.LENGTH_SHORT).show()
                                     }
                                     selectionRange = null

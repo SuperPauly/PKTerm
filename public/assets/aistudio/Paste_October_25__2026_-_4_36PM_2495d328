@@ -1,11 +1,11 @@
 type: logcat
 osVersion: google/husky/husky:17/CP3A.261005.005/2026102101:user/release-keys
 flags: dev options enabled
-package: com.aistudio.kittyssh.terminal:11, targetSdk 36
+package: com.aistudio.vtneo.terminal:11, targetSdk 36
 buffers: main,system,crash,events,kernel
 level: l
 10-25 16:09:44.620 19268 19268 E AndroidRuntime: FATAL EXCEPTION: main
-10-25 16:09:44.620 19268 19268 E AndroidRuntime: Process: com.aistudio.kittyssh.terminal, PID: 19268
+10-25 16:09:44.620 19268 19268 E AndroidRuntime: Process: com.aistudio.vtneo.terminal, PID: 19268
 10-25 16:09:44.620 19268 19268 E AndroidRuntime: java.lang.IllegalStateException: 
 10-25 16:09:44.620 19268 19268 E AndroidRuntime:    FocusRequester is not initialized. Here are some possible fixes:
 10-25 16:09:44.620 19268 19268 E AndroidRuntime: 
@@ -440,7 +440,7 @@ level: l
 10-25 16:21:54.804 30256 30256 W RemoteInputConnectionImpl: getTextBeforeCursor on inactive InputConnection
 --------- switch to crash
 10-25 16:22:32.537 30256 30256 E AndroidRuntime: FATAL EXCEPTION: main
-10-25 16:22:32.537 30256 30256 E AndroidRuntime: Process: com.aistudio.kittyssh.terminal, PID: 30256
+10-25 16:22:32.537 30256 30256 E AndroidRuntime: Process: com.aistudio.vtneo.terminal, PID: 30256
 10-25 16:22:32.537 30256 30256 E AndroidRuntime: java.lang.IllegalStateException: 
 10-25 16:22:32.537 30256 30256 E AndroidRuntime:    FocusRequester is not initialized. Here are some possible fixes:
 10-25 16:22:32.537 30256 30256 E AndroidRuntime: 

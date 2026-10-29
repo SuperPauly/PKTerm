@@ -103,7 +103,7 @@ fun SavePrivateKeyToKeystoreDialog(
     var passphraseInput by remember { mutableStateOf("") }
     var showPassphrase by remember { mutableStateOf(false) }
     var selectedAlgorithm by remember { mutableStateOf(SshKeyGenerator.KeyType.ED25519) }
-    var keyComment by remember { mutableStateOf("kittyssh@keystore") }
+    var keyComment by remember { mutableStateOf("vtneo@keystore") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
 
@@ -429,7 +429,7 @@ fun SavePrivateKeyToKeystoreDialog(
                                 } else {
                                     val generated = SshKeyGenerator.generateKeyPair(
                                         type = selectedAlgorithm,
-                                        comment = keyComment.trim().ifBlank { "kittyssh@keystore" },
+                                        comment = keyComment.trim().ifBlank { "vtneo@keystore" },
                                         passphrase = passphraseInput
                                     )
                                     val encryptedPriv = KeystoreManager.encrypt(generated.privateKeyPem)

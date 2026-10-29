@@ -470,7 +470,7 @@ fun SettingsScreen(
                             context = context,
                             event = TerminalOscNotification(
                                 oscCode = 9,
-                                title = "KittySSH Test Alert",
+                                title = "VT-Neo Test Alert",
                                 message = "Pop-up=${notificationConfig.popupEnabled}, Vibrate=${notificationConfig.vibrateEnabled}, Sound=${notificationConfig.soundEnabled}"
                             )
                         )

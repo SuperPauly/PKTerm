@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "KittySSH"
+rootProject.name = "VT-Neo"
 
 include(":app")

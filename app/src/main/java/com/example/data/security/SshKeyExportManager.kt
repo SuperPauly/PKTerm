@@ -14,12 +14,12 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Handles exporting and importing SSH private/public keys in both:
  * 1. Standard Private Key PEM format (with optional passphrase encryption)
- * 2. Portable JSON Key Backup Bundle format (.kittykeys.json) supporting single or multiple keys
+ * 2. Portable JSON Key Backup Bundle format (.vtneokeys.json) supporting single or multiple keys
  *    with optional PBKDF2-HMAC-SHA256 + AES-256-GCM passphrase encryption.
  */
 object SshKeyExportManager {
 
-    private const val BUNDLE_FORMAT_ID = "kittyssh-key-bundle"
+    private const val BUNDLE_FORMAT_ID = "vtneo-key-bundle"
     private const val BUNDLE_VERSION = 1
     private const val PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA256"
     private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
@@ -29,8 +29,8 @@ object SshKeyExportManager {
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
 
-    private const val ENCRYPTED_PEM_HEADER = "-----BEGIN KITTYSSH ENCRYPTED PRIVATE KEY-----"
-    private const val ENCRYPTED_PEM_FOOTER = "-----END KITTYSSH ENCRYPTED PRIVATE KEY-----"
+    private const val ENCRYPTED_PEM_HEADER = "-----BEGIN VT-NEO ENCRYPTED PRIVATE KEY-----"
+    private const val ENCRYPTED_PEM_FOOTER = "-----END VT-NEO ENCRYPTED PRIVATE KEY-----"
 
     data class ExportedKeyItem(
         val name: String,
@@ -86,7 +86,7 @@ object SshKeyExportManager {
     }
 
     /**
-     * Exports a single key or a full list of [SshKeyEntity] items into a portable JSON bundle (`.kittykeys.json`).
+     * Exports a single key or a full list of [SshKeyEntity] items into a portable JSON bundle (`.vtneokeys.json`).
      * Supports optional AES-256-GCM passphrase encryption.
      */
     fun exportKeyBundleJson(
@@ -131,7 +131,7 @@ object SshKeyExportManager {
     }
 
     /**
-     * Checks whether raw input text represents a KittySSH JSON bundle or encrypted PEM block.
+     * Checks whether raw input text represents a VT-Neo JSON bundle or encrypted PEM block.
      */
     fun isJsonKeyBundle(rawInput: String): Boolean {
         val trimmed = rawInput.trim()
@@ -144,8 +144,8 @@ object SshKeyExportManager {
 
     /**
      * Parses any supported import payload:
-     * 1. KittySSH JSON Key Bundle (`.kittykeys.json`, encrypted or unencrypted)
-     * 2. KittySSH Passphrase-Encrypted Single PEM (`-----BEGIN KITTYSSH ENCRYPTED PRIVATE KEY-----`)
+     * 1. VT-Neo JSON Key Bundle (`.vtneokeys.json`, encrypted or unencrypted)
+     * 2. VT-Neo Passphrase-Encrypted Single PEM (`-----BEGIN VT-NEO ENCRYPTED PRIVATE KEY-----`)
      * 3. Standard OpenSSH / RSA / ECDSA / PKCS#8 Private Key PEM (`-----BEGIN ... PRIVATE KEY-----`)
      *
      * Returns a list of [ExportedKeyItem] ready to be encrypted into Android Keystore and inserted into Room.
@@ -159,7 +159,7 @@ object SshKeyExportManager {
         val trimmed = rawPayload.trim()
         require(trimmed.isNotEmpty()) { "Key input cannot be empty" }
 
-        // Case 1: KittySSH JSON Key Bundle (.kittykeys.json)
+        // Case 1: VT-Neo JSON Key Bundle (.vtneokeys.json)
         if (isJsonKeyBundle(trimmed)) {
             val root = JSONObject(trimmed)
             val isEncrypted = root.optBoolean("encrypted", false)
@@ -187,7 +187,7 @@ object SshKeyExportManager {
                 val inspected = SshKeyGenerator.inspectImportedPrivateKey(
                     privateKeyPem = pem,
                     passphrase = "",
-                    comment = "$name@kittyssh"
+                    comment = "$name@vtneo"
                 )
                 val pubKey = item.optString("publicKey", "").trim().ifEmpty {
                     inspected?.publicKeyOpenSsh ?: fallbackPublicKey.ifEmpty { "ssh-ed25519 (imported)" }
@@ -213,7 +213,7 @@ object SshKeyExportManager {
             return result
         }
 
-        // Case 2: KittySSH Passphrase-Encrypted Single PEM block
+        // Case 2: VT-Neo Passphrase-Encrypted Single PEM block
         if (isEncryptedPemBlock(trimmed)) {
             require(passphrase.isNotEmpty()) {
                 "This exported key is passphrase-protected. Please enter the export passphrase."
@@ -253,7 +253,7 @@ object SshKeyExportManager {
         val inspected = SshKeyGenerator.inspectImportedPrivateKey(
             privateKeyPem = trimmed,
             passphrase = passphrase,
-            comment = "$cleanName@kittyssh"
+            comment = "$cleanName@vtneo"
         )
         val resolvedPub = fallbackPublicKey.trim().ifEmpty {
             inspected?.publicKeyOpenSsh ?: "ssh-rsa (imported)"

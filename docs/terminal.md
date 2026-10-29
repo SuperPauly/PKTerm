@@ -1,8 +1,8 @@
-# KittySSH — Technical Terminal Emulation & Protocol Reference
+# VT-Neo — Technical Terminal Emulation & Protocol Reference
 
-> **Looking for the high-level feature overview?** Return to the main [**KittySSH README**](../README.md).
+> **Looking for the high-level feature overview?** Return to the main [**VT-Neo README**](../README.md).
 
-This document provides the deep technical specification for terminal authors, CLI/TUI engineers, and systems programmers interested in KittySSH's terminal emulation engine, zero-allocation memory layout, parser state machine, and supported **ANSI**, **DEC**, **CSI**, **SGR**, **OSC**, **DCS**, and **Kitty** protocols.
+This document provides the deep technical specification for terminal authors, CLI/TUI engineers, and systems programmers interested in VT-Neo's terminal emulation engine, zero-allocation memory layout, parser state machine, and supported **ANSI**, **DEC**, **CSI**, **SGR**, **OSC**, **DCS**, and **Kitty** protocols.
 
 ---
 
@@ -31,7 +31,7 @@ This document provides the deep technical specification for terminal authors, CL
 
 ## 1. Terminal Engine Architecture & Zero-Allocation Ring Buffer
 
-KittySSH renders terminal output directly onto a hardware-accelerated Jetpack Compose `Canvas` backed by Android's `nativeCanvas` without allocating per-cell Kotlin objects on the hot path.
+VT-Neo renders terminal output directly onto a hardware-accelerated Jetpack Compose `Canvas` backed by Android's `nativeCanvas` without allocating per-cell Kotlin objects on the hot path.
 
 ### Primitive Cell Representation (`PrimitiveTerminalRow`)
 Each terminal row is backed by contiguous primitive arrays rather than boxed `TerminalCell` instances:
@@ -88,7 +88,7 @@ Each terminal row is backed by contiguous primitive arrays rather than boxed `Te
 
 ### DEC Private Modes (`CSI ? Pm h` / `CSI ? Pm l` & `DECRQM` `CSI ? Pm $ p`)
 
-| Mode | Name | Behavior in KittySSH |
+| Mode | Name | Behavior in VT-Neo |
 | :--- | :--- | :--- |
 | `?1` | `DECCKM` | Application Cursor Keys (`ESC O A..D` vs `CSI A..D`). |
 | `?6` | `DECOM` | Origin Mode (cursor addressing relative to active `DECSTBM` scroll margins). |
@@ -106,7 +106,7 @@ Each terminal row is backed by contiguous primitive arrays rather than boxed `Te
 
 ## 4. SGR Typography, Underlines & 24-Bit TrueColor
 
-KittySSH supports both legacy semicolon-delimited SGR (`CSI ... m`) and modern ITU T.416 / Kitty colon-delimited subparameters:
+VT-Neo supports both legacy semicolon-delimited SGR (`CSI ... m`) and modern ITU T.416 / Kitty colon-delimited subparameters:
 
 * **Standard & Bright ANSI (16 colors):** `30`–`37`, `40`–`47`, `90`–`97`, `100`–`107` (mapped dynamically to the active Rainglow theme palette).
 * **256-Color Indexed Palette:** `38;5;n` / `48;5;n` and `38:5:n` / `48:5:n`.
@@ -125,7 +125,7 @@ KittySSH supports both legacy semicolon-delimited SGR (`CSI ... m`) and modern I
 
 ## 5. Kitty Graphics Protocol (`APC G`)
 
-KittySSH implements the **Kitty Graphics Protocol** (`ESC _ G <control-keys> ; <base64-payload> ESC \`) in `KittyGraphicsStore.kt`:
+VT-Neo implements the **Kitty Graphics Protocol** (`ESC _ G <control-keys> ; <base64-payload> ESC \`) in `KittyGraphicsStore.kt`:
 
 * **Actions (`a=`):**
   * `a=t` — Transmit image data (supports chunked multi-frame transfers via `m=1` ... `m=0`).
@@ -169,7 +169,7 @@ Tracks autonomous CLI coding agents (`Claude Code`, `Codex`, `OpenCode`, `Gemini
 
 ### 7.2 `DEC Mode 2034` — Status Bar Query (`SBQUERY`) & Handshake
 Allows remote agents and shells to discover whether the terminal supports `OSC 7501` status rendering:
-* When `CSI ? 2034 h` is received and user policy is `AUTO` (or approved via `ASK`), KittySSH replies with its capability string:
+* When `CSI ? 2034 h` is received and user policy is `AUTO` (or approved via `ASK`), VT-Neo replies with its capability string:
   `ESC ] 7501 ; cap ; v=1 ; states=idle,working,blocked,done,error,clear ; fields=id,app,msg,kind,pct,step ESC \`
 * Supports `DECRQM` (`CSI ? 2034 $ p` → `CSI ? 2034 ; 1 $ y` when set, `2` when reset) and `DECRQSS` (`DCS $ q ? 2034 ST` → `DCS 1 $ r 1 ? 2034 h ST`).
 
@@ -179,7 +179,7 @@ Allows remote agents and shells to discover whether the terminal supports `OSC 7
 * `OSC 133 ; C` — Command Executed (output begins)
 * `OSC 133 ; D ; <exit_code>` — Command Finished with exit status
 * `OSC 633 ; E ; <command_line>` — Explicit command line capture
-* Powers KittySSH's floating prompt-jump buttons (`↑` / `↓`), exit-code pill badges, command duration timing, and **"Copy Last Command Output"** extraction.
+* Powers VT-Neo's floating prompt-jump buttons (`↑` / `↓`), exit-code pill badges, command duration timing, and **"Copy Last Command Output"** extraction.
 
 ### 7.4 `OSC 3008` — UAPI Hierarchical Context Tracking
 Tracks nested execution contexts (`agent`, `tool`, `subshell`, `remote`, `container`, `privilege`, `session`):
@@ -222,7 +222,7 @@ Registers an automatic or one-tap session recovery command when a connection dro
 
 ## 8. SSH Transport, Reconnection Manager & Hardware Keystore
 
-* **Hardware-Backed Keystore (`KeystoreManager.kt`):** Generates a non-exportable 256-bit AES-GCM master key (`KittySshMasterKey_v1`) inside the Android Keystore (`AndroidKeyStore`). All saved SSH private keys (`Ed25519`, `RSA-4096`, `ECDSA`) and passphrases are encrypted with a fresh 12-byte random IV and 128-bit GCM authentication tag before being persisted in Room.
+* **Hardware-Backed Keystore (`KeystoreManager.kt`):** Generates a non-exportable 256-bit AES-GCM master key (`VtNeoMasterKey_v1`) inside the Android Keystore (`AndroidKeyStore`). All saved SSH private keys (`Ed25519`, `RSA-4096`, `ECDSA`) and passphrases are encrypted with a fresh 12-byte random IV and 128-bit GCM authentication tag before being persisted in Room.
 * **Mobile Reconnection Manager (`SshReconnectionManager.kt` & `SshReconnectPolicy.kt`):**
   * Registers a `ConnectivityManager.NetworkCallback` monitoring `TRANSPORT_WIFI`, `TRANSPORT_CELLULAR`, and `TRANSPORT_ETHERNET`.
   * Distinguishes clean shell exits (`exit-status == 0` or user-initiated tab closure) from unexpected mobile drops (`ERROR` or `DISCONNECTED` with `exitCode == null`, `-1`, or non-zero).

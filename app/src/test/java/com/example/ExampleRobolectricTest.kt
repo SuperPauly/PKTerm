@@ -24,7 +24,7 @@ class ExampleRobolectricTest {
     fun `read string from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("KittySSH", appName)
+        assertEquals("VT-Neo", appName)
     }
 
     @Test
@@ -89,8 +89,8 @@ class ExampleRobolectricTest {
         val buffer = TerminalBuffer(cols = 40, rows = 10)
         val parser = AnsiParser(buffer, RainglowThemes.Aztec)
 
-        parser.processString("Hello KittySSH\r\n")
-        assertEquals("Hello KittySSH", buffer.getVisibleRow(0).take(14).map { it.char }.joinToString(""))
+        parser.processString("Hello VT-Neo\r\n")
+        assertEquals("Hello VT-Neo", buffer.getVisibleRow(0).take(12).map { it.char }.joinToString(""))
 
         // Test TrueColor SGR
         parser.processString("\u001b[38;2;255;100;50mColored\u001b[0m")
@@ -219,7 +219,7 @@ class ExampleRobolectricTest {
 
         // Generate transcript log
         val fullTranscript = com.example.data.ssh.TranscriptManager.generateTranscript(snapshot, tab.title)
-        assertTrue(fullTranscript.contains("KittySSH Terminal Transcript Log"))
+        assertTrue(fullTranscript.contains("VT-Neo Terminal Transcript Log"))
         assertTrue(fullTranscript.contains("Test Command Output"))
 
         // Save transcript to local text file
@@ -289,11 +289,11 @@ class ExampleRobolectricTest {
         // Generate RSA-2048 client keypair
         val generated = com.example.data.security.SshKeyGenerator.generateKeyPair(
             type = com.example.data.security.SshKeyGenerator.KeyType.RSA_2048,
-            comment = "test@kittyssh"
+            comment = "test@vtneo"
         )
         assertNotNull(generated)
         assertTrue(generated.publicKeyOpenSsh.startsWith("ssh-rsa"))
-        assertTrue(generated.publicKeyOpenSsh.contains("test@kittyssh"))
+        assertTrue(generated.publicKeyOpenSsh.contains("test@vtneo"))
 
         // Encrypt with hardware Keystore AES-256
         val encryptedPriv = com.example.data.security.KeystoreManager.encrypt(generated.privateKeyPem)
@@ -502,9 +502,9 @@ class ExampleRobolectricTest {
     @Test
     fun `verify ssh key export and import for single pem and encrypted json bundle`() {
         val samplePem1 = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABlwAAAAdzc2gtcn\n-----END OPENSSH PRIVATE KEY-----"
-        val samplePub1 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeyOnePublic vps1@kittyssh"
+        val samplePub1 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeyOnePublic vps1@vtneo"
         val samplePem2 = "-----BEGIN OPENSSH PRIVATE KEY-----\nc2Vjb25kLWtleS1wYXlsb2FkLWJhc2U2NC1kYXRhLWZvci10ZXN0aW5nLWJ1bmRsZQ==\n-----END OPENSSH PRIVATE KEY-----"
-        val samplePub2 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeyTwoPublic vps2@kittyssh"
+        val samplePub2 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeyTwoPublic vps2@vtneo"
 
         val key1 = com.example.data.model.SshKeyEntity(
             name = "prod_vps_ed25519",

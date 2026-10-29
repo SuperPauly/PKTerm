@@ -15,7 +15,7 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object KeystoreManager {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-    private const val MASTER_KEY_ALIAS = "KittySshMasterKey_v1"
+    private const val MASTER_KEY_ALIAS = "VtNeoMasterKey_v1"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val GCM_IV_LENGTH = 12
     private const val GCM_TAG_LENGTH = 128

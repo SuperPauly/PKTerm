@@ -27,9 +27,9 @@ class AgentNotificationActionReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_AGENT_APPROVE = "com.example.kittyssh.ACTION_AGENT_APPROVE"
-        const val ACTION_AGENT_DENY = "com.example.kittyssh.ACTION_AGENT_DENY"
-        const val ACTION_AGENT_REPLY = "com.example.kittyssh.ACTION_AGENT_REPLY"
+        const val ACTION_AGENT_APPROVE = "com.example.vtneo.ACTION_AGENT_APPROVE"
+        const val ACTION_AGENT_DENY = "com.example.vtneo.ACTION_AGENT_DENY"
+        const val ACTION_AGENT_REPLY = "com.example.vtneo.ACTION_AGENT_REPLY"
 
         const val EXTRA_SESSION_ID = "extra_ade_session_id"
         const val EXTRA_AGENT_ID = "extra_ade_agent_id"

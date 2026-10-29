@@ -182,7 +182,7 @@ abstract class AppDatabase : RoomDatabase() {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "kittyssh_database"
+                    "vtneo_database"
                 )
                     .addMigrations(*ALL_MIGRATIONS)
                     .build()

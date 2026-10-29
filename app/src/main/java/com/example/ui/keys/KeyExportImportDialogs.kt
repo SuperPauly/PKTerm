@@ -156,9 +156,9 @@ fun ExportSshKeyDialog(
             "${safeName}${cleanPassSuffix}.pem"
         } else if (!exportAllInBundle && targetKey != null) {
             val safeName = targetKey.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            "${safeName}${cleanPassSuffix}.kittykeys.json"
+            "${safeName}${cleanPassSuffix}.vtneokeys.json"
         } else {
-            "kittyssh_keys_backup${cleanPassSuffix}.kittykeys.json"
+            "vtneo_keys_backup${cleanPassSuffix}.vtneokeys.json"
         }
     }
 
@@ -415,7 +415,7 @@ fun ExportSshKeyDialog(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
-                                text = "JSON Key Backup Bundle (.kittykeys.json)",
+                                text = "JSON Key Backup Bundle (.vtneokeys.json)",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
@@ -506,7 +506,7 @@ fun ExportSshKeyDialog(
 /**
  * Enhanced Import SSH Key Dialog supporting:
  * - Pasting a single Private Key PEM (unencrypted or passphrase-protected)
- * - Pasting or loading a `.kittykeys.json` Multi-Key Backup Bundle
+ * - Pasting or loading a `.vtneokeys.json` Multi-Key Backup Bundle
  * - Loading `.pem`, `.key`, or `.json` files directly from device storage via SAF OpenDocument
  */
 @Composable
@@ -581,7 +581,7 @@ fun ImportSshKeyDialog(
                 ) {
                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Load from File (.pem / .kittykeys.json)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Load from File (.pem / .vtneokeys.json)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
 
                 if (isBundleDetected) {
@@ -591,7 +591,7 @@ fun ImportSshKeyDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "KittySSH Key Backup Bundle detected! All keys in the bundle will be restored with their original names and public keys.",
+                            text = "VT-Neo Key Backup Bundle detected! All keys in the bundle will be restored with their original names and public keys.",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(8.dp)
@@ -616,7 +616,7 @@ fun ImportSshKeyDialog(
                         errorMessage = null
                     },
                     label = { Text("Private Key PEM or JSON Backup Bundle") },
-                    placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY----- or {\"format\":\"kittyssh-key-bundle\"...") },
+                    placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY----- or {\"format\":\"vtneo-key-bundle\"...") },
                     maxLines = 6,
                     modifier = Modifier
                         .fillMaxWidth()

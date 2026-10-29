@@ -28,9 +28,9 @@ class ExampleUnitTest {
 
         val ed25519Key = SshKeyGenerator.generateKeyPair(
             type = SshKeyGenerator.KeyType.ED25519,
-            comment = "vps@kittyssh"
+            comment = "vps@vtneo"
         )
-        assertTrue(ed25519Key.publicKeyOpenSsh.contains("vps@kittyssh"))
+        assertTrue(ed25519Key.publicKeyOpenSsh.contains("vps@vtneo"))
         assertTrue(ed25519Key.privateKeyPem.contains("PRIVATE KEY"))
         assertTrue(ed25519Key.fingerprintSha256.startsWith("SHA256:"))
 

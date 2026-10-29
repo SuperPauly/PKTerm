@@ -17,7 +17,7 @@ import com.example.MainActivity
 
 /**
  * Foreground Service that keeps active SSH terminal sessions alive when the Android screen
- * goes to sleep or when KittySSH is running in the background.
+ * goes to sleep or when VT-Neo is running in the background.
  *
  * Acquires:
  * 1. A partial CPU [PowerManager.WakeLock] (`PARTIAL_WAKE_LOCK`) so the kernel does not suspend
@@ -97,8 +97,8 @@ class SshKeepAliveService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             val timeoutNotification = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
-                .setContentTitle("KittySSH Background Time Limit Reached")
-                .setContentText("Android paused background keep-alive. Open KittySSH to resume your SSH sessions.")
+                .setContentTitle("VT-Neo Background Time Limit Reached")
+                .setContentText("Android paused background keep-alive. Open VT-Neo to resume your SSH sessions.")
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .build()
@@ -123,7 +123,7 @@ class SshKeepAliveService : Service() {
                 val pm = applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
                 wakeLock = pm?.newWakeLock(
                     PowerManager.PARTIAL_WAKE_LOCK,
-                    "KittySSH::SshSessionKeepAliveWakeLock"
+                    "VT-Neo::SshSessionKeepAliveWakeLock"
                 )?.apply {
                     setReferenceCounted(false)
                 }
@@ -144,7 +144,7 @@ class SshKeepAliveService : Service() {
                 } else {
                     WifiManager.WIFI_MODE_FULL_HIGH_PERF
                 }
-                wifiLock = wm?.createWifiLock(lockMode, "KittySSH::SshSessionWifiLock")?.apply {
+                wifiLock = wm?.createWifiLock(lockMode, "VT-Neo::SshSessionWifiLock")?.apply {
                     setReferenceCounted(false)
                 }
             }
@@ -179,7 +179,7 @@ class SshKeepAliveService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("KittySSH • $activeCount Connected Session${if (activeCount == 1) "" else "s"}")
+            .setContentTitle("VT-Neo • $activeCount Connected Session${if (activeCount == 1) "" else "s"}")
             .setContentText("$summary (Keep-Alive & WakeLock Active)")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -190,7 +190,7 @@ class SshKeepAliveService : Service() {
     }
 
     companion object {
-        const val CHANNEL_ID = "kittyssh_keep_alive_channel"
+        const val CHANNEL_ID = "vtneo_keep_alive_channel"
         const val NOTIFICATION_ID = 4101
         const val ACTION_START_OR_UPDATE = "com.example.data.ssh.KEEP_ALIVE_UPDATE"
         const val ACTION_STOP = "com.example.data.ssh.KEEP_ALIVE_STOP"

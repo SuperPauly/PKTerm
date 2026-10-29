@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🐾 KittySSH
+# ⚡ VT-Neo
 ### Your AI Coding Agents & Cloud Servers — Right in Your Pocket
 
 **Run Claude Code, OpenCode, Codex, Cursor Agent, and Aider on your remote servers from your Android phone or tablet.**  
@@ -15,19 +15,19 @@
 
 ---
 
-## ✨ What is KittySSH?
+## ✨ What is VT-Neo?
 
 Most mobile server apps were designed decades ago for system administrators typing cryptic commands on tiny keyboards.
 
-**KittySSH is built for modern Vibe Coders, indie hackers, and AI-first builders.** Whether you are away from your desk, on the couch, or commuting, KittySSH turns your Android phone or foldable into a remote mission control center for your AI coding agents and cloud workspaces.
+**VT-Neo is built for modern Vibe Coders, indie hackers, and AI-first builders.** Whether you are away from your desk, on the couch, or commuting, VT-Neo turns your Android phone or foldable into a remote mission control center for your AI coding agents and cloud workspaces.
 
 > [!TIP]
 > **Are you a terminal expert or systems engineer?**  
-> We kept this README jargon-free! If you want the deep technical breakdown of our 60fps rendering engine, Kitty graphics/keyboard support, and terminal control codes, check out [**`docs/terminal.md`**](docs/terminal.md).
+> We kept this README jargon-free! If you want the deep technical breakdown of our 60fps rendering engine, inline graphics/keyboard support, and terminal control codes, check out [**`docs/terminal.md`**](docs/terminal.md).
 
 ---
 
-## 🚀 Why Vibe Coders Love KittySSH
+## 🚀 Why Vibe Coders Love VT-Neo
 
 ### 1. 🤖 Control Your AI Agents From Anywhere
 Running **Claude Code**, **OpenCode**, **Codex**, **Gemini CLI**, or **Aider** on a cloud server or home Mac/Linux box?
@@ -38,24 +38,24 @@ Running **Claude Code**, **OpenCode**, **Codex**, **Gemini CLI**, or **Aider** o
 ### 2. 🔔 Phone Notifications That Actually Let You Reply
 Don't stare at a loading spinner while your AI refactors your project.
 * Put your phone in your pocket and go grab a coffee.
-* The moment your AI agent needs permission or finishes its task, **KittySSH pops up a native Android notification**.
+* The moment your AI agent needs permission or finishes its task, **VT-Neo pops up a native Android notification**.
 * Tap **Approve**, **Deny**, or type a follow-up prompt **directly inside the notification banner** without even switching tabs.
 
 ### 3. 🌐 Preview Your Web App Live on Your Phone
 Building a Next.js, Vite, React, Python, or Node app on a remote server?
 * Open **Port Forwarding** and tap a 1-click preset (`:3000`, `:5173`, `:8000`, `:8888`).
-* KittySSH tunnels your remote dev server straight to your phone and opens a **built-in Live Web Preview** so you can test your UI changes immediately.
+* VT-Neo tunnels your remote dev server straight to your phone and opens a **built-in Live Web Preview** so you can test your UI changes immediately.
 
 ### 4. 🔐 Android Keystore Vault (Zero-Stress SSH Keys)
 Passwords are easy to forget, and managing key files by hand is painful.
-* **Encrypted Hardware Vault:** Generate a new key or paste an existing key directly into KittySSH's **Android Keystore Vault**, protected by your phone's hardware encryption.
+* **Encrypted Hardware Vault:** Generate a new key or paste an existing key directly into VT-Neo's **Android Keystore Vault**, protected by your phone's hardware encryption.
 * **Pick a Key & Connect:** Link any saved key to your servers with a tap, or use **Add to VPS** to automatically install your key onto a new server so you never have to type your password again.
 * **Easy Import & Export:** Moving to a new device? Import and export your keys anytime without losing your setup.
 
 ### 5. 📶 Built for Real-World Mobile Networks (Auto-Reconnect)
 Walking out of your house from Wi-Fi onto 5G? Stepping into an elevator?
-* KittySSH's **Reconnection Manager** watches your mobile signal in real time.
-* When your connection briefly drops or switches between Wi-Fi and cellular data, KittySSH **automatically reconnects your session and puts you right back in the folder you were working in**.
+* VT-Neo's **Reconnection Manager** watches your mobile signal in real time.
+* When your connection briefly drops or switches between Wi-Fi and cellular data, VT-Neo **automatically reconnects your session and puts you right back in the folder you were working in**.
 
 ---
 
@@ -82,6 +82,6 @@ Walking out of your house from Wi-Fi onto 5G? Stepping into an elevator?
 
 ## 📚 Deep Technical Documentation
 
-Want to know how KittySSH achieves 60fps zero-allocation rendering, inline graphics, keyboard disambiguation, shell integration, and agent telemetry under the hood?
+Want to know how VT-Neo achieves 60fps zero-allocation rendering, inline graphics, keyboard disambiguation, shell integration, and agent telemetry under the hood?
 
 👉 **[Read the Technical Terminal & Protocol Specification (`docs/terminal.md`)](docs/terminal.md)**

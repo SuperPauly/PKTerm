@@ -122,7 +122,7 @@ object SshService {
             val passphraseBytes = resolvedSecret.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
             val pubKeyBytes = publicKeyOpenSsh?.trim()?.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
             jsch.addIdentity(
-                hostConfig.label.ifBlank { "kittyssh-key" },
+                hostConfig.label.ifBlank { "vtneo-key" },
                 privateKeyPem.trim().toByteArray(Charsets.UTF_8),
                 pubKeyBytes,
                 passphraseBytes

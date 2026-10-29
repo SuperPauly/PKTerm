@@ -159,7 +159,7 @@ object KeybarDefaults {
         }
     }
 
-    private const val PREFS_NAME = "kittyssh_keybar_prefs"
+    private const val PREFS_NAME = "vtneo_keybar_prefs"
     private const val PREF_KEY_ITEMS_JSON = "key_items_json_v2"
 
     fun loadSavedKeyOrder(context: Context): List<KeybarItem> {

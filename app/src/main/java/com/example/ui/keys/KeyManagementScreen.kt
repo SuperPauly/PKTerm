@@ -492,7 +492,7 @@ fun KeyManagementScreen(
     if (showGenerateDialog) {
         var selectedType by remember { mutableStateOf(SshKeyGenerator.KeyType.ED25519) }
         var keyName by remember { mutableStateOf("id_ed25519_vps") }
-        var comment by remember { mutableStateOf("kittyssh@android") }
+        var comment by remember { mutableStateOf("vtneo@android") }
         var passphrase by remember { mutableStateOf("") }
         var openVpsDeployAfterCreate by remember { mutableStateOf(true) }
 

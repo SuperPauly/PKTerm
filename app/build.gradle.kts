@@ -19,7 +19,7 @@ android {
   defaultConfig {
     // Stable applicationId and monotonically increasing versionCode ensure Android APK updates
     // install cleanly over prior builds signed with the same keystore certificate.
-    applicationId = "com.aistudio.kittyssh.terminal"
+    applicationId = "com.aistudio.vtneo.terminal"
     minSdk = 24
     targetSdk = 36
     versionCode = 11

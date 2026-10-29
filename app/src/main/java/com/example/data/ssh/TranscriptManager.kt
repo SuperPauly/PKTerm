@@ -90,7 +90,7 @@ object TranscriptManager {
         if (includeHeader) {
             val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
             sb.appendLine("==================================================")
-            sb.appendLine("       KittySSH Terminal Transcript Log           ")
+            sb.appendLine("        VT-Neo Terminal Transcript Log            ")
             sb.appendLine("==================================================")
             sb.appendLine("Session: $sessionTitle")
             sb.appendLine("Exported: ${sdf.format(Date())}")
