@@ -36,6 +36,8 @@ data class SessionTab(
 
     val reconnectController: SshReconnectController = SshReconnectController()
     var reconnectJob: kotlinx.coroutines.Job? = null
+    @Volatile
+    var userInitiatedClose: Boolean = false
 
     private val _portForwards = MutableStateFlow<List<PortForwardRule>>(emptyList())
     val portForwards = _portForwards.asStateFlow()
@@ -177,36 +179,22 @@ class SessionManager(
     private val _notificationPermissionPromptTrigger = MutableStateFlow(0L)
     val notificationPermissionPromptTrigger = _notificationPermissionPromptTrigger.asStateFlow()
 
+    val reconnectionManager = SshReconnectionManager(scope = scope)
+
     init {
         registerNetworkCallbackIfPossible()
     }
 
     private fun registerNetworkCallbackIfPossible() {
         val ctx = appContext ?: return
-        try {
-            val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
-            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: android.net.Network) {
-                    _tabs.value.forEach { tab ->
-                        val prevPhase = tab.reconnectController.snapshot.phase
-                        val snap = tab.reconnectController.onNetworkRestored()
-                        if (prevPhase == ReconnectPhase.WAITING_FOR_NETWORK && snap.phase == ReconnectPhase.SCHEDULED_RETRY) {
-                            scheduleTabReconnectLoop(tab)
-                        }
-                    }
-                    refreshTabs()
-                }
-
-                override fun onLost(network: android.net.Network) {
-                    _tabs.value.forEach { tab ->
-                        tab.reconnectController.onNetworkLost()
-                    }
-                    refreshTabs()
-                }
-            })
-        } catch (_: Exception) {
-            // Safe guard in JVM unit test environments
-        }
+        reconnectionManager.registerAndroidNetworkMonitor(
+            context = ctx,
+            tabsProvider = { _tabs.value },
+            onTriggerReconnect = { tab, delayMs ->
+                scheduleTabReconnectLoop(tab, overrideDelayMs = delayMs)
+            },
+            onRefresh = { refreshTabs() }
+        )
     }
 
     private fun triggerNotificationPermissionCheckOnSessionInit() {
@@ -486,30 +474,36 @@ class SessionManager(
                 onStatusChanged = { newStatus, errorMsg ->
                     tab.status = newStatus
                     if (newStatus == SshConnectionStatus.DISCONNECTED || newStatus == SshConnectionStatus.ERROR) {
+                        // Capture working directory & OSC 88 state before clearing session state
+                        reconnectionManager.captureTabRestoreContext(tab)
                         tab.buffer.oscState.onSessionDisconnected()
                         val exitCode = tab.sshClient?.lastExitStatus
-                        // If disconnected due to error or without a clean 0 exit status, schedule auto-reconnect
-                        if (newStatus == SshConnectionStatus.ERROR || (exitCode != null && exitCode != 0)) {
-                            val snap = tab.reconnectController.onUnexpectedDisconnect(errorMsg)
-                            if (snap.phase == ReconnectPhase.SCHEDULED_RETRY) {
-                                scheduleTabReconnectLoop(tab)
+                        if (reconnectionManager.shouldAutoReconnect(
+                                tab = tab,
+                                newStatus = newStatus,
+                                exitCode = exitCode,
+                                userInitiatedClose = tab.userInitiatedClose
+                            )
+                        ) {
+                            reconnectionManager.onUnexpectedSessionDisconnect(
+                                tab = tab,
+                                reason = errorMsg
+                            ) { targetTab, delayMs ->
+                                scheduleTabReconnectLoop(targetTab, overrideDelayMs = delayMs)
                             }
                         }
                     }
                     if (newStatus == SshConnectionStatus.CONNECTED) {
                         val wasReconnecting = isReconnect || tab.reconnectController.snapshot.attempt > 0
-                        tab.reconnectController.onConnected()
+                        reconnectionManager.onSessionRestored(tab)
                         tab.sshClient?.lastHandshakeInfo?.let { info ->
                             val bannerLine = "\u001b[1;32m[SSH Handshake] Connected via ${info.authMethod} (${info.serverVersion}, ${info.handshakeLatencyMs}ms)\u001b[0m\r\n"
                             tab.parser.processString(bannerLine)
                             tab.appendTranscript("[SSH Handshake] Connected via ${info.authMethod} (${info.serverVersion})")
                         }
                         if (wasReconnecting) {
-                            val spec88 = tab.buffer.oscState.snapshot.value.resumeSpec88?.takeIf { !it.isExpired() }
-                            val autoResumeCmd = SshReconnectController.resolveAutoResumeCommand(
-                                osc88Command = spec88?.command,
-                                osc88Cwd = spec88?.cwd
-                            )
+                            tab.parser.processString("\u001b[1;36m[Reconnection Manager] SSH session automatically restored.\u001b[0m\r\n")
+                            val autoResumeCmd = reconnectionManager.resolvePostReconnectCommand(tab)
                             if (autoResumeCmd != null) {
                                 tab.sshClient?.sendText(autoResumeCmd)
                                 tab.buffer.oscState.dismissResume88Banner()
@@ -557,17 +551,27 @@ class SessionManager(
         }
     }
 
-    private fun scheduleTabReconnectLoop(tab: SessionTab) {
+    private fun scheduleTabReconnectLoop(tab: SessionTab, overrideDelayMs: Long? = null) {
         val host = tab.host ?: return
         tab.reconnectJob?.cancel()
         tab.reconnectJob = scope.launch(Dispatchers.IO) {
-            val totalSecs = tab.reconnectController.snapshot.remainingSeconds.coerceAtLeast(1)
-            for (remaining in totalSecs downTo 1) {
-                tab.reconnectController.updateCountdownSeconds(remaining)
+            val delayMs = overrideDelayMs ?: tab.reconnectController.snapshot.nextRetryDelayMs
+            if (delayMs < 1000L) {
+                tab.reconnectController.updateCountdownSeconds(1)
                 refreshTabs()
-                kotlinx.coroutines.delay(1000L)
+                kotlinx.coroutines.delay(delayMs.coerceAtLeast(150L))
                 if (tab.reconnectController.snapshot.phase != ReconnectPhase.SCHEDULED_RETRY) {
                     return@launch
+                }
+            } else {
+                val totalSecs = ((delayMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                for (remaining in totalSecs downTo 1) {
+                    tab.reconnectController.updateCountdownSeconds(remaining)
+                    refreshTabs()
+                    kotlinx.coroutines.delay(1000L)
+                    if (tab.reconnectController.snapshot.phase != ReconnectPhase.SCHEDULED_RETRY) {
+                        return@launch
+                    }
                 }
             }
             tab.reconnectController.markReconnecting()
@@ -579,6 +583,7 @@ class SessionManager(
     fun triggerImmediateReconnect(tabId: String = _activeTabId.value) {
         val tab = _tabs.value.find { it.id == tabId } ?: getActiveTab() ?: return
         val host = tab.host ?: return
+        tab.userInitiatedClose = false
         tab.reconnectJob?.cancel()
         tab.reconnectController.markReconnecting()
         refreshTabs()
@@ -736,6 +741,7 @@ class SessionManager(
 
     fun closeTab(tabId: String) {
         val tab = _tabs.value.find { it.id == tabId } ?: return
+        tab.userInitiatedClose = true
         tab.buffer.oscState.onSessionDisconnected()
         tab.sshClient?.disconnect()
         tab.closeResources()

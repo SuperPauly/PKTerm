@@ -1,78 +1,87 @@
-# KittySSH — Android Terminal & Agentic Development Environment (ADE)
+<div align="center">
 
-**KittySSH** is a native, hardware-accelerated Android SSH client, terminal emulator, and **Agentic Development Environment (ADE)** built with Kotlin and Jetpack Compose. Designed for engineers orchestrating remote Linux servers, cloud workstations, and autonomous CLI coding agents (`Claude Code`, `Codex`, `Gemini CLI`, `Aider`, `Cursor Agent`) from phones, foldables, and tablets.
+# 🐾 KittySSH
+### Your AI Coding Agents & Cloud Servers — Right in Your Pocket
+
+**Run Claude Code, OpenCode, Codex, Cursor Agent, and Aider on your remote servers from your Android phone or tablet.**  
+*Get a phone notification when your AI finishes a feature or asks for permission, tap **Approve** or **Reply** from your lock screen, and preview your live web app without touching a laptop.*
+
+[![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Foldables%20%7C%20Tablets-3DDC84?logo=android&logoColor=white)](#)
+[![AI Ready](https://img.shields.io/badge/Built%20For-Vibe%20Coders%20%26%20Builders-8B5CF6)](#)
+[![Security](https://img.shields.io/badge/Security-Android%20Keystore%20Vault-10B981)](#)
+[![Technical Docs](https://img.shields.io/badge/Deep%20Dive-Technical%20Terminal%20Spec-0EA5E9)](docs/terminal.md)
+
+</div>
 
 ---
 
-## Why KittySSH?
+## ✨ What is KittySSH?
 
-Traditional mobile SSH clients treat your phone as a tiny 1980s VT100 glass teletype. **KittySSH** combines a zero-allocation, 60fps Kitty-compatible terminal engine with first-class **Agentic Development Environment (ADE)** telemetry so you can monitor, approve, prompt, diff, and preview remote coding agents across multiple servers at once—even when the app is in the background.
+Most mobile server apps were designed decades ago for system administrators typing cryptic commands on tiny keyboards.
 
-### Highlighted Capabilities
+**KittySSH is built for modern Vibe Coders, indie hackers, and AI-first builders.** Whether you are away from your desk, on the couch, or commuting, KittySSH turns your Android phone or foldable into a remote mission control center for your AI coding agents and cloud workspaces.
 
-| Capability Domain | What KittySSH Delivers |
+> [!TIP]
+> **Are you a terminal expert or systems engineer?**  
+> We kept this README jargon-free! If you want the deep technical breakdown of our 60fps rendering engine, Kitty graphics/keyboard support, and terminal control codes, check out [**`docs/terminal.md`**](docs/terminal.md).
+
+---
+
+## 🚀 Why Vibe Coders Love KittySSH
+
+### 1. 🤖 Control Your AI Agents From Anywhere
+Running **Claude Code**, **OpenCode**, **Codex**, **Gemini CLI**, or **Aider** on a cloud server or home Mac/Linux box?
+* **ADE Orchestrator & Agent Dashboard:** See every AI agent working across all your servers in one visual dashboard—who is actively coding, who is waiting on your answer, and who just finished.
+* **One-Tap Approve & Deny:** When an agent asks *"Can I edit `App.tsx` and run tests?"*, you don't have to hunt for tiny keys—just tap the big **Approve**, **Deny**, or **Reply** button.
+* **Multi-Line Prompt Composer:** Write long, detailed vibe-coding prompts comfortably in a dedicated composer sheet with saved prompt templates, history, and voice dictation—then send the whole prompt cleanly in one tap.
+
+### 2. 🔔 Phone Notifications That Actually Let You Reply
+Don't stare at a loading spinner while your AI refactors your project.
+* Put your phone in your pocket and go grab a coffee.
+* The moment your AI agent needs permission or finishes its task, **KittySSH pops up a native Android notification**.
+* Tap **Approve**, **Deny**, or type a follow-up prompt **directly inside the notification banner** without even switching tabs.
+
+### 3. 🌐 Preview Your Web App Live on Your Phone
+Building a Next.js, Vite, React, Python, or Node app on a remote server?
+* Open **Port Forwarding** and tap a 1-click preset (`:3000`, `:5173`, `:8000`, `:8888`).
+* KittySSH tunnels your remote dev server straight to your phone and opens a **built-in Live Web Preview** so you can test your UI changes immediately.
+
+### 4. 🔐 Android Keystore Vault (Zero-Stress SSH Keys)
+Passwords are easy to forget, and managing key files by hand is painful.
+* **Encrypted Hardware Vault:** Generate a new key or paste an existing key directly into KittySSH's **Android Keystore Vault**, protected by your phone's hardware encryption.
+* **Pick a Key & Connect:** Link any saved key to your servers with a tap, or use **Add to VPS** to automatically install your key onto a new server so you never have to type your password again.
+* **Easy Import & Export:** Moving to a new device? Import and export your keys anytime without losing your setup.
+
+### 5. 📶 Built for Real-World Mobile Networks (Auto-Reconnect)
+Walking out of your house from Wi-Fi onto 5G? Stepping into an elevator?
+* KittySSH's **Reconnection Manager** watches your mobile signal in real time.
+* When your connection briefly drops or switches between Wi-Fi and cellular data, KittySSH **automatically reconnects your session and puts you right back in the folder you were working in**.
+
+---
+
+## 🛠️ Everything You Need in One App
+
+| Feature | How It Helps You Build Faster |
 | :--- | :--- |
-| **60fps Hardware Canvas** | Zero-allocation primitive cell ring buffer (`PrimitiveTerminalRow` backed by contiguous `CharArray`/`IntArray` arrays), dirty-row tracking, synchronized output (`DEC ?2026`), and logical-line reflow on screen rotation or split-pane resize. |
-| **Kitty Protocols (`APC G` & `CSI u`)** | Full **Kitty Graphics Protocol** (inline PNG/RGB/RGBA, zlib decompression, placements, z-index layering, memory-capped LRU eviction) and **Kitty Keyboard Protocol** (`CSI > flags u`, push/pop stack, modifier disambiguation). |
-| **Agentic Development Environment (ADE)** | Native support for **OSC 7501** Program Status, **OSC 133 / 633** Shell Integration, **OSC 3008** UAPI Context stacks, **OSC 21337** Session Status, **OSC 88** Terminal Resume, and **DEC Mode 2034** (`SBQUERY`). |
-| **Cross-Host Agent Orchestration** | Dedicated **ADE Agents** dashboard and **Orchestrator Tree** view across all open tabs and hosts, sorted by attention priority (`blocked` > unseen `error` > unseen `done` > `working` > `idle`), with 48dp+ one-tap **Approve**, **Deny**, and **Reply** actions. |
-| **Actionable Background Notifications** | Dedicated Android notification channels (**Needs you**, **Finished**, **Running**) with lock-screen-authenticated **Approve**, **Deny**, and inline `RemoteInput` **Reply** actions routed strictly to the originating `(sessionId, agentId)`. |
-| **Multi-Line Prompt Composer & Git Review** | Compose multi-line prompts with reusable templates, history, Android Share sheet receiver, and SFTP file-drop path insertion—sent cleanly inside `DEC ?2004` bracketed paste. Inspect `git status` and unified diffs over background SSH `exec` channels without disturbing your interactive PTY. |
-| **SSH Port Forwarding (`-L` / `-R`) & Dev Preview** | Manage Local (`-L`) and Remote (`-R`) port forwards with one-tap presets (`:3000`, `:5173`, `:8000`, `:8888`, `:5432`) and a locked-down in-app `127.0.0.1` web preview for forwarded dev servers. |
-| **Split Panes & Scrollback Regex Search** | Side-by-side (`Split ◫`) and stacked (`Split ⊟`) multi-tab split panes for foldables and tablets, plus instant substring and regex search across the entire scrollback ring buffer and active screen. |
-| **Enterprise Security & Resilience** | Android Keystore AES-256-GCM encrypted SSH keys, interactive TOFU & MITM host key fingerprint verification, optional Biometric/Device-Credential key gate, `FLAG_SECURE` recents/screenshot protection, and Android 15+ Foreground Service survival with exponential backoff auto-reconnect. |
+| **🎨 320+ Themes & Coding Fonts** | Customize every server tab with over 320 colorful **Rainglow themes** and crisp developer fonts, plus smooth pinch-to-zoom text sizing. |
+| **🔍 Git Diff & Code Review** | Tap the **Git Review** button to see every file your AI agent just changed, inspect green/red line diffs, and open files in the built-in code editor. |
+| **📁 Visual File Manager (SFTP)** | Browse your server's folders like a normal file app—upload images from your phone, download builds, or edit code files directly. |
+| **◫ Split-Screen Multitasking** | View two server tabs side-by-side or stacked on top of each other—keep your AI agent on one side and your dev server logs on the other. |
+| **⚡ Custom Macro Buttons** | Pin your favorite commands (`npm run dev`, `git status`, `claude --resume`) to the bottom toolbar as 1-tap color-coded buttons. |
+| **🛡️ Secret Redaction** | Sharing terminal output to Discord, Slack, or X? Turn on **Redact Secrets** when copying output so API keys and tokens are automatically masked. |
 
 ---
 
-## Core Terminal Emulation Engine
+## ⚡ Quick Start in 60 Seconds
 
-### 1. VT / xterm / Kitty Escape Sequence Fidelity
-* **CSI & Cursor Mechanics:** Complete support for `ICH` (`CSI @`), `DCH` (`CSI P`), `ECH` (`CSI X`), `IL` (`CSI L`), `DL` (`CSI M`), `SU` (`CSI S`), `SD` (`CSI T`), `VPA` (`CSI d`), `CHA`/`HPA` (`CSI G`/`'`), `CNL`/`CPL` (`CSI E`/`F`), `REP` (`CSI b`), `DECSTBM` (`CSI r`), `DECOM` (`?6`), and `DECAWM` (`?7`) delayed-wrap state machine.
-* **Rich SGR Typography & Color:** 16 ANSI colors, 256-color indexed palette, 24-bit TrueColor (`38;2;r;g;b` and colon-delimited subparameters `38:2::r:g:b`), curly/double/dotted/dashed underlines (`4:1`–`4:5`), custom underline color (`58:2::r:g:b`), overline (`53`/`55`), inverse, dim, italic, strikethrough, and DEC Special Graphics box-drawing (`ESC ( 0`).
-* **Unicode & Wide-Character Correctness:** Streaming UTF-8 decoder across arbitrary SSH packet boundaries, East Asian Wide (`wcwidth == 2`) lead + spacer cell pairing, zero-width combining marks, Variation Selector-16 (`U+FE0F`), and Emoji ZWJ sequences.
-* **320+ Rainglow Themes & Bundled Coding Fonts:** Instant per-tab switching across 320+ curated Rainglow color schemes and bundled Nerd Font / coding typefaces with pinch-to-zoom font scaling.
-
-### 2. Touch Gestures, Keybar Ergonomics & Hardware Keyboards
-* **Unified Gesture Controller:** Single-finger inertia fling scrollback, double-tap word selection, triple-tap line selection, draggable selection handles with floating Copy/Share bar, and seamless SGR Mouse Reporting (`?1000`/`?1002`/`?1003` + `?1006`) with two-finger local scrollback bypass.
-* **One-Tap Copy Output & Secret Redaction:** Inspect an immutable snapshot of recent terminal output or the last `OSC 133` command block with an optional **"Redact Secrets"** toggle (`sk-...`, `ghp_...`, `AKIA...`, Bearer tokens, PEM private keys).
-* **48dp Virtual Keybar & Spacebar Trackpad:** Tap-to-latch and double-tap-to-lock `Ctrl`, `Alt`, and `Shift` modifiers, hold-to-repeat arrow keys, vertical swipe alternates, expandable `F1`–`F12` / `Home` / `End` / `PgUp` / `PgDn` row, customizable macro keys, and horizontal/vertical spacebar drag trackpad cursor control.
+1. **Create or Save a Key (Optional):** Open **SSH Keys** from the menu and tap **New Key** (or **Keystore** to save an existing key into the Android Keystore Vault).
+2. **Add Your Server:** Open **Saved Sessions**, tap **+**, and enter your server's IP/hostname, username, and choose your Password or saved Keystore Key.
+3. **Start Vibe Coding:** Tap your server to connect! Launch your favorite AI coding tool (`claude`, `opencode`, `codex`, `aider`), and open the **ADE Orchestrator** menu anytime to monitor and control your agents visually.
 
 ---
 
-## Agentic Development Environment (ADE) Protocol Suite
+## 📚 Deep Technical Documentation
 
-KittySSH implements a defense-in-depth parser (`TerminalOscState` + `AnsiParser`) for modern terminal and agentic protocols:
+Want to know how KittySSH achieves 60fps zero-allocation rendering, inline graphics, keyboard disambiguation, shell integration, and agent telemetry under the hood?
 
-| Protocol | Wire Sequence | Role in KittySSH ADE |
-| :--- | :--- | :--- |
-| **OSC 7501** | `ESC ] 7501 ; state=<state>;id=<id>;... ST` | Primary agent state feed (`idle`, `working`, `blocked` with `kind=permission\|question\|auth`, `done`, `error`, `clear`). Slash-delimited IDs (`claude/sub-bash`) build the live parent-child agent hierarchy. |
-| **DEC Mode 2034** | `CSI ? 2034 h / l` + `CSI ? 2034 $ p` | Status Bar Query Mode (`SBQUERY`). Advertises KittySSH's `OSC 7501` capability handshake (`OSC 7501;cap;v=1;states=...`) according to user policy (`Auto`, `Ask`, `Off`). |
-| **OSC 133 / 633** | `ESC ] 133 ; A / B / C / D [;exit] ST` | FinalTerm / VS Code shell integration marks for prompt navigation (`↑`/`↓` floating buttons), command duration, exit code badges, and single-command output extraction. |
-| **OSC 3008** | `ESC ] 3008 ; start=<id>;type=<type>;... ST` | UAPI Nested Context hierarchy (`agent`, `tool`, `subshell`, `remote`, `container`, ` privilege`) providing fallback context trees and exit status tracking. |
-| **OSC 21337 / 1337** | `ESC ] 21337 ; status=... ST` | Live session status pill, `SetUserVar` metadata (`model`, `tokens`, `git_branch`), and current working directory tracking. |
-| **OSC 88** | `ESC ] 88 ; id=<id>;cmd=<cmd>;cwd=<dir> ST` | Terminal Resume Protocol. Registers sanitised `tmux`/`zellij`/agent resume commands triggered automatically on network reconnect or via the one-tap Resume banner. |
-| **ConEmu OSC 9** | `ESC ] 9 ; 1..12 ; ... ST` | Determinate/indeterminate progress bars (`9;4`), queued message dialogs (`9;2`), wait-key banners (`9;5`), remote macro triggers (`9;6`), and working directory updates (`9;9`). |
-| **OSC 8 & OSC 52** | `ESC ] 8 ; params ; uri ST` / `ESC ] 52 ; c ; ... ST` | Verified clickable hyperlinks (with target URI confirmation dialog) and base64 clipboard write/read (gated behind an explicit user confirmation banner). |
-
----
-
-## Integrated Developer Workflows
-
-* **ADE Agents & Orchestrator Screens:** View every active agent and sub-agent across all connected SSH hosts. Filter by host, application, or state, and trigger targeted **Approve**, **Deny**, **Reply**, **Interrupt (`Ctrl+C`)**, **Restart**, or **Kill** actions with explicit `(host, tab, agent)` confirmation.
-* **Git Review Surface:** Inspect `git status --porcelain=v1 -b` and unified diffs via background JSch `ChannelExec` channels without interrupting your interactive shell, and jump directly into the **Fed Remote Code Editor** with syntax highlighting and SFTP save.
-* **SFTP Explorer & Remote Code Editor:** Browse remote filesystems, upload/download files, manage permissions, and edit remote source files in place.
-* **SSH Port Forwarding & Dev Server Preview:** Forward local (`-L`) and remote (`-R`) ports on live SSH sessions and preview forwarded web apps in an integrated, localhost-restricted WebView.
-
----
-
-## Building & Running Tests
-
-### Run Unit & Golden Byte-Stream Replay Tests
-```bash
-gradle :app:testDebugUnitTest
-```
-
-### Assemble Debug APK
-```bash
-gradle :app:assembleDebug
-```
+👉 **[Read the Technical Terminal & Protocol Specification (`docs/terminal.md`)](docs/terminal.md)**

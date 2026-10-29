@@ -1159,12 +1159,14 @@ fun TerminalScreen(
             }
         }
 
-        // Phase 17.2 Persistent In-Terminal Auto-Reconnect Status Banner
+        // Persistent In-Terminal Mobile Reconnection Manager Status Banner
+        val reconnectionState by sessionManager.reconnectionManager.state.collectAsState()
         activeTab?.reconnectController?.snapshot?.let { recon ->
             if (recon.phase == com.example.data.ssh.ReconnectPhase.SCHEDULED_RETRY ||
                 recon.phase == com.example.data.ssh.ReconnectPhase.WAITING_FOR_NETWORK ||
                 recon.phase == com.example.data.ssh.ReconnectPhase.RECONNECTING
             ) {
+                val restoreCtx = sessionManager.reconnectionManager.getTabRestoreContext(activeTab.id)
                 Surface(
                     color = Color(0xFF3B1D0A),
                     modifier = Modifier
@@ -1178,21 +1180,30 @@ fun TerminalScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        val transportBadge = reconnectionState.activeTransport.label
                         val statusText = when (recon.phase) {
                             com.example.data.ssh.ReconnectPhase.WAITING_FOR_NETWORK ->
-                                "Waiting for network handoff (Attempt #${recon.attempt})..."
+                                "Reconnection Manager ($transportBadge): Waiting for mobile signal (Attempt #${recon.attempt})..."
                             com.example.data.ssh.ReconnectPhase.RECONNECTING ->
-                                "Reconnecting to ${activeTab.host?.host.orEmpty()} (Attempt #${recon.attempt})..."
+                                "Reconnection Manager ($transportBadge): Restoring ${activeTab.host?.host.orEmpty()} (Attempt #${recon.attempt})..."
                             else ->
-                                "Reconnecting in ${recon.remainingSeconds}s (Attempt #${recon.attempt})..."
+                                "Reconnection Manager ($transportBadge): Restoring session in ${recon.remainingSeconds}s (Attempt #${recon.attempt})..."
                         }
-                        Text(
-                            text = statusText,
-                            color = Color(0xFFFDE68A),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = statusText,
+                                color = Color(0xFFFDE68A),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            restoreCtx?.lastWorkingDirectory?.takeIf { it.isNotBlank() }?.let { cwd ->
+                                Text(
+                                    text = "Preserving directory: $cwd",
+                                    color = Color(0xFFFDE68A).copy(alpha = 0.8f),
+                                    fontSize = 9.5.sp
+                                )
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(
                                 onClick = { sessionManager.triggerImmediateReconnect(activeTab.id) },

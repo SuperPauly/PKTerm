@@ -227,4 +227,83 @@ class Phase22GoldenAndFeaturesTest {
         buffer.scrollToAbsoluteRow(regexMatches[0].absoluteRow.toInt())
         assertTrue(buffer.scrollOffset > 0)
     }
+
+    @Test
+    fun `reconnection manager handles brief network interruption and restores working directory`() {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        val manager = com.example.data.ssh.SshReconnectionManager(scope = scope, fastRetryDelayMs = 500L)
+        val host = SshHost(label = "Prod VPS", host = "10.0.0.50", port = 22, username = "ubuntu")
+        val tab = com.example.data.ssh.SessionTab(
+            title = "Prod VPS",
+            host = host,
+            theme = RainglowThemes.Aztec
+        )
+        tab.parser = AnsiParser(buffer = tab.buffer, theme = tab.theme)
+
+        // Simulate shell reporting current working directory via OSC 1337
+        tab.parser.processString("\u001b]1337;CurrentDir=/home/ubuntu/workspace/app\u0007")
+
+        // Verify unexpected disconnect detection when socket drops without clean exit 0
+        assertTrue(
+            manager.shouldAutoReconnect(
+                tab = tab,
+                newStatus = com.example.data.ssh.SshConnectionStatus.DISCONNECTED,
+                exitCode = null,
+                userInitiatedClose = false
+            )
+        )
+        // Clean exit 0 should NOT auto-reconnect
+        assertEquals(
+            false,
+            manager.shouldAutoReconnect(
+                tab = tab,
+                newStatus = com.example.data.ssh.SshConnectionStatus.DISCONNECTED,
+                exitCode = 0,
+                userInitiatedClose = false
+            )
+        )
+
+        var scheduledDelayMs = -1L
+        val snap = manager.onUnexpectedSessionDisconnect(tab, "Connection reset by peer") { _, delay ->
+            scheduledDelayMs = delay
+        }
+        assertEquals(com.example.data.ssh.ReconnectPhase.SCHEDULED_RETRY, snap.phase)
+        assertEquals(500L, scheduledDelayMs)
+
+        // Simulate brief network loss & restoration on Cellular
+        manager.onNetworkLost(listOf(tab)) {}
+        assertEquals(com.example.data.ssh.ReconnectPhase.WAITING_FOR_NETWORK, tab.reconnectController.snapshot.phase)
+
+        var triggeredFromNetworkRestore = false
+        manager.onNetworkAvailable(
+            transport = com.example.data.ssh.MobileNetworkTransport.CELLULAR,
+            networkHandle = 42L,
+            tabs = listOf(tab),
+            onTriggerReconnect = { _, delay ->
+                triggeredFromNetworkRestore = true
+                scheduledDelayMs = delay
+            },
+            onRefresh = {}
+        )
+        assertTrue(triggeredFromNetworkRestore)
+        assertEquals(500L, scheduledDelayMs)
+
+        // Verify post-reconnect command restores the pre-disconnect working directory
+        val restoreCmd = manager.resolvePostReconnectCommand(tab)
+        assertEquals("cd '/home/ubuntu/workspace/app'\r", restoreCmd)
+
+        manager.onSessionRestored(tab)
+        assertEquals(1, manager.state.value.totalRestoredSessions)
+        tab.closeResources()
+    }
+
+    @Test
+    fun `keystore manager envelope validation identifies valid IV and ciphertext format`() {
+        val samplePem = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmU=\n-----END OPENSSH PRIVATE KEY-----"
+        val envelope = com.example.data.security.KeystoreManager.encrypt(samplePem)
+        assertTrue(com.example.data.security.KeystoreManager.isKeystoreEncryptedEnvelope(envelope))
+        assertEquals(samplePem, com.example.data.security.KeystoreManager.decrypt(envelope))
+        val preview = com.example.data.security.KeystoreManager.formatEncryptedEnvelopePreview(envelope)
+        assertTrue(preview.contains("AES-256-GCM"))
+    }
 }

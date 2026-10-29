@@ -311,6 +311,8 @@ fun EditSessionDialog(
                 }
 
                 if (authType == SshAuthType.PRIVATE_KEY) {
+                    var showKeystoreSelector by remember { mutableStateOf(false) }
+
                     // Private Key Selector Dropdown
                     if (availableKeys.isEmpty()) {
                         Surface(
@@ -320,13 +322,13 @@ fun EditSessionDialog(
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(
-                                    text = "No SSH keys generated yet in Key Manager.",
+                                    text = "No SSH keys stored in Android Keystore yet.",
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     fontSize = 12.sp
                                 )
                                 Text(
-                                    text = "Generate or import a key in SSH Key Manager, or switch to Password authentication.",
+                                    text = "Generate, import, or save a key in SSH Keys & Verification, or switch to Password authentication.",
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     fontSize = 11.sp
                                 )
@@ -346,7 +348,7 @@ fun EditSessionDialog(
                                 value = displayText,
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("Associated Private Key") },
+                                label = { Text("Android Keystore Private Key") },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = keyDropdownExpanded) },
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
@@ -363,7 +365,7 @@ fun EditSessionDialog(
                                     DropdownMenuItem(
                                         text = {
                                             Column {
-                                                Text("${key.name} • ${key.keyType}", fontWeight = FontWeight.Bold)
+                                                Text("${key.name} • ${key.keyType} (Keystore AES-256)", fontWeight = FontWeight.Bold)
                                                 Text(
                                                     text = key.fingerprint.take(28) + "...",
                                                     fontFamily = FontFamily.Monospace,
@@ -379,6 +381,29 @@ fun EditSessionDialog(
                                     )
                                 }
                             }
+                        }
+
+                        OutlinedButton(
+                            onClick = { showKeystoreSelector = true },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("open_keystore_key_selector_button")
+                        ) {
+                            Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Choose from Android Keystore Vault (${availableKeys.size})", fontSize = 12.sp)
+                        }
+
+                        if (showKeystoreSelector) {
+                            com.example.ui.keys.KeystoreKeySelectorDialog(
+                                availableKeys = availableKeys,
+                                selectedKeyId = selectedKeyId,
+                                onSelectKey = { chosen ->
+                                    selectedKeyId = chosen.id
+                                },
+                                onDismiss = { showKeystoreSelector = false }
+                            )
                         }
 
                         OutlinedTextField(

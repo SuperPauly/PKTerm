@@ -79,6 +79,22 @@ object KeystoreManager {
         }
     }
 
+    private fun encodeB64(bytes: ByteArray): String {
+        return try {
+            Base64.encodeToString(bytes, Base64.NO_WRAP) ?: java.util.Base64.getEncoder().encodeToString(bytes)
+        } catch (_: Throwable) {
+            java.util.Base64.getEncoder().encodeToString(bytes)
+        }
+    }
+
+    private fun decodeB64(encoded: String): ByteArray {
+        return try {
+            Base64.decode(encoded, Base64.NO_WRAP) ?: java.util.Base64.getDecoder().decode(encoded)
+        } catch (_: Throwable) {
+            java.util.Base64.getDecoder().decode(encoded)
+        }
+    }
+
     /**
      * Encrypts plaintext string using AES-256-GCM with hardware-backed key.
      * Returns Base64-encoded string in format "IV:CIPHERTEXT"
@@ -90,8 +106,8 @@ object KeystoreManager {
             cipher.init(Cipher.ENCRYPT_MODE, getSecretKey())
             val iv = cipher.iv
             val cipherBytes = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
-            val ivBase64 = Base64.encodeToString(iv, Base64.NO_WRAP)
-            val cipherBase64 = Base64.encodeToString(cipherBytes, Base64.NO_WRAP)
+            val ivBase64 = encodeB64(iv)
+            val cipherBase64 = encodeB64(cipherBytes)
             "$ivBase64:$cipherBase64"
         } catch (e: Exception) {
             e.printStackTrace()
@@ -108,8 +124,8 @@ object KeystoreManager {
         if (parts.size != 2) return encryptedText // not encrypted with this format
 
         return try {
-            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
-            val cipherBytes = Base64.decode(parts[1], Base64.NO_WRAP)
+            val iv = decodeB64(parts[0])
+            val cipherBytes = decodeB64(parts[1])
             val spec = GCMParameterSpec(GCM_TAG_LENGTH, iv)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, getSecretKey(), spec)
@@ -119,5 +135,59 @@ object KeystoreManager {
             e.printStackTrace()
             ""
         }
+    }
+
+    /**
+     * Returns true if [encryptedText] is a valid Android Keystore AES-256-GCM `IV:CIPHERTEXT`
+     * envelope that can be authenticated and decrypted by the active Keystore master key.
+     */
+    fun isKeystoreEncryptedEnvelope(encryptedText: String): Boolean {
+        if (encryptedText.isBlank()) return false
+        val parts = encryptedText.split(":")
+        if (parts.size != 2) return false
+        return try {
+            val iv = decodeB64(parts[0])
+            val cipherBytes = decodeB64(parts[1])
+            iv.size == GCM_IV_LENGTH && cipherBytes.size > 16 && decrypt(encryptedText).isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Returns a masked preview of the encrypted `IV:CIPHERTEXT` envelope stored in Room.
+     */
+    fun formatEncryptedEnvelopePreview(encryptedText: String): String {
+        val parts = encryptedText.split(":")
+        if (parts.size != 2) return "Unsealed"
+        val ivPart = parts[0].take(8)
+        val cipherPart = parts[1].take(16)
+        return "AES-256-GCM[$ivPart…:$cipherPart…]"
+    }
+
+    data class KeystoreVaultStatus(
+        val provider: String,
+        val keyAlias: String,
+        val transformation: String,
+        val keySizeBits: Int,
+        val gcmTagBits: Int,
+        val hardwareKeystoreActive: Boolean
+    )
+
+    fun getVaultStatus(): KeystoreVaultStatus {
+        val hardwareActive = try {
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            ks.containsAlias(MASTER_KEY_ALIAS)
+        } catch (_: Exception) {
+            false
+        }
+        return KeystoreVaultStatus(
+            provider = ANDROID_KEYSTORE,
+            keyAlias = MASTER_KEY_ALIAS,
+            transformation = TRANSFORMATION,
+            keySizeBits = 256,
+            gcmTagBits = GCM_TAG_LENGTH,
+            hardwareKeystoreActive = hardwareActive
+        )
     }
 }

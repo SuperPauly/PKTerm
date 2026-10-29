@@ -71,6 +71,20 @@ fun EditHostDialog(
 
     var themeDropdownExpanded by remember { mutableStateOf(false) }
     var keyDropdownExpanded by remember { mutableStateOf(false) }
+    var showKeystoreSelector by remember { mutableStateOf(false) }
+
+    if (showKeystoreSelector) {
+        com.example.ui.keys.KeystoreKeySelectorDialog(
+            availableKeys = availableKeys,
+            selectedKeyId = selectedKeyId,
+            onSelectKey = { chosenKey ->
+                selectedKeyId = chosenKey.id
+                authType = SshAuthType.PRIVATE_KEY
+                showKeystoreSelector = false
+            },
+            onDismiss = { showKeystoreSelector = false }
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -144,10 +158,10 @@ fun EditHostDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
-                    // Key selection dropdown
+                    // Key selection dropdown + Android Keystore Vault Selector
                     if (availableKeys.isEmpty()) {
                         Text(
-                            text = "No SSH keys generated yet. Create one in Key Manager or use password.",
+                            text = "No SSH keys saved in Android Keystore yet. Save or generate one in Key Manager.",
                             color = androidx.compose.ui.graphics.Color(0xFFE57373)
                         )
                     } else {
@@ -155,12 +169,16 @@ fun EditHostDialog(
                             expanded = keyDropdownExpanded,
                             onExpandedChange = { keyDropdownExpanded = it }
                         ) {
-                            val activeKeyName = availableKeys.find { it.id == selectedKeyId }?.name ?: "Select Key"
+                            val activeKey = availableKeys.find { it.id == selectedKeyId }
+                            val activeKeyName = activeKey?.let {
+                                val ksTag = if (KeystoreManager.isKeystoreEncryptedEnvelope(it.encryptedPrivateKey)) " [Keystore AES-256]" else ""
+                                "${it.name}$ksTag"
+                            } ?: "Select Key"
                             OutlinedTextField(
                                 value = activeKeyName,
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("Private Key") },
+                                label = { Text("Private Key (Android Keystore)") },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = keyDropdownExpanded) },
                                 modifier = Modifier.menuAnchor().fillMaxWidth()
                             )
@@ -170,7 +188,7 @@ fun EditHostDialog(
                             ) {
                                 for (key in availableKeys) {
                                     DropdownMenuItem(
-                                        text = { Text("${key.name} (${key.keyType})") },
+                                        text = { Text("${key.name} (${key.keyType} • Keystore AES-256)") },
                                         onClick = {
                                             selectedKeyId = key.id
                                             keyDropdownExpanded = false
@@ -178,6 +196,15 @@ fun EditHostDialog(
                                     )
                                 }
                             }
+                        }
+
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { showKeystoreSelector = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("open_host_keystore_key_selector_button")
+                        ) {
+                            Text("Choose from Android Keystore Vault (${availableKeys.size} keys)")
                         }
 
                         OutlinedTextField(

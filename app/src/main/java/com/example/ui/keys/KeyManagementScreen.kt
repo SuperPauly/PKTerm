@@ -119,11 +119,14 @@ fun KeyManagementScreen(
     val scope = rememberCoroutineScope()
     val keys by database.sshKeyDao().getAllKeys().collectAsState(initial = emptyList())
     val hosts by database.sshHostDao().getAllHosts().collectAsState(initial = emptyList())
+    val savedSessions by database.savedSessionDao().getAllSessions().collectAsState(initial = emptyList())
     val knownHosts by database.knownHostDao().getAllKnownHosts().collectAsState(initial = emptyList())
 
     var selectedSectionTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var showGenerateDialog by remember { mutableStateOf(startWithGenerate) }
     var showImportDialog by remember { mutableStateOf(startWithImport) }
+    var showKeystoreVaultDialog by remember { mutableStateOf(false) }
+    var keyToAssignServers by remember { mutableStateOf<SshKeyEntity?>(null) }
     var keyToExport by remember { mutableStateOf<SshKeyEntity?>(null) }
     var showExportAllDialog by remember { mutableStateOf(false) }
     var keyToDelete by remember { mutableStateOf<SshKeyEntity?>(null) }
@@ -284,6 +287,19 @@ fun KeyManagementScreen(
                             Text("Export Key", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
+                    OutlinedButton(
+                        onClick = { showKeystoreVaultDialog = true },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .testTag("keystore_vault_save_button")
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Keystore", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
                     Button(
                         onClick = { showGenerateDialog = true },
                         shape = RoundedCornerShape(10.dp),
@@ -301,12 +317,14 @@ fun KeyManagementScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Security & VPS Deployment Banner
+                // Security & Android Keystore Encrypted Storage Banner
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showKeystoreVaultDialog = true }
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -315,16 +333,24 @@ fun KeyManagementScreen(
                         Icon(
                             imageVector = Icons.Default.Shield,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = Color(0xFF10B981),
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Generate Ed25519, RSA-4096, or ECDSA keypairs and push them directly to your VPS ~/.ssh/authorized_hosts & ~/.ssh/authorized_keys over JSch.",
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 16.sp
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Android Keystore Encrypted Storage (AES-256-GCM)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Save SSH private keys locally in Android Keystore, select keys for server connections, or import/export keys.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 15.sp
+                            )
+                        }
                     }
                 }
 
@@ -375,7 +401,7 @@ fun KeyManagementScreen(
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Generate an SSH key pair and add it to your VPS .ssh/authorized_hosts to connect",
+                                    text = "Generate an SSH key pair or save a private key into Android Keystore to connect",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.5.sp,
                                     lineHeight = 18.sp,
@@ -434,10 +460,13 @@ fun KeyManagementScreen(
                             .fillMaxWidth()
                     ) {
                         items(keys, key = { it.id }) { key ->
-                            val linkedHosts = hosts.filter { it.keyId == key.id }
+                            val linkedHostLabels = (
+                                hosts.filter { it.keyId == key.id }.map { it.label.ifEmpty { it.host } } +
+                                    savedSessions.filter { it.privateKeyId == key.id }.map { it.name.ifEmpty { it.host } }
+                                ).distinct()
                             KeyCard(
                                 key = key,
-                                linkedHostNames = linkedHosts.map { it.label.ifEmpty { it.host } },
+                                linkedHostNames = linkedHostLabels,
                                 onCopyPublic = { copyToClipboard("Public Key", key.publicKey) },
                                 onCopyAuthorizedHostsCmd = {
                                     val cmd = SshKeyGenerator.buildAuthorizedKeysInstallCommand(
@@ -446,6 +475,7 @@ fun KeyManagementScreen(
                                     )
                                     copyToClipboard("VPS .ssh/authorized_hosts install command", cmd)
                                 },
+                                onAssignToServers = { keyToAssignServers = key },
                                 onExportKey = { keyToExport = key },
                                 onDeployToVps = { keyToDeployToVps = key },
                                 onRunRemoteExec = { keyForRemoteExec = key },
@@ -618,6 +648,23 @@ fun KeyManagementScreen(
         )
     }
 
+    // Android Keystore Encrypted Vault Dialog
+    if (showKeystoreVaultDialog) {
+        SavePrivateKeyToKeystoreDialog(
+            database = database,
+            onDismiss = { showKeystoreVaultDialog = false }
+        )
+    }
+
+    // Assign Key to Server Connections Dialog
+    keyToAssignServers?.let { key ->
+        AssignKeyToServersDialog(
+            key = key,
+            database = database,
+            onDismiss = { keyToAssignServers = null }
+        )
+    }
+
     // Import Key or Bundle Dialog
     if (showImportDialog) {
         ImportSshKeyDialog(
@@ -699,6 +746,7 @@ private fun KeyCard(
     linkedHostNames: List<String>,
     onCopyPublic: () -> Unit,
     onCopyAuthorizedHostsCmd: () -> Unit,
+    onAssignToServers: () -> Unit = {},
     onExportKey: () -> Unit,
     onDeployToVps: () -> Unit,
     onRunRemoteExec: () -> Unit,
@@ -760,6 +808,19 @@ private fun KeyCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        color = Color(0xFF10B981).copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(5.dp)
+                    ) {
+                        Text(
+                            text = "Keystore AES-256",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF10B981),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -807,7 +868,7 @@ private fun KeyCard(
             if (linkedHostNames.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Linked VPS: ${linkedHostNames.joinToString(", ")}",
+                    text = "Linked Servers: ${linkedHostNames.joinToString(", ")}",
                     fontSize = 11.sp,
                     color = Color(0xFF10B981),
                     fontWeight = FontWeight.Medium
@@ -860,6 +921,19 @@ private fun KeyCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                OutlinedButton(
+                    onClick = onAssignToServers,
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .testTag("assign_key_to_servers_${key.name}")
+                ) {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(13.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Servers", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+
                 OutlinedButton(
                     onClick = onExportKey,
                     shape = RoundedCornerShape(8.dp),
