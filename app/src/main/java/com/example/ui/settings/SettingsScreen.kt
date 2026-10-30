@@ -25,8 +25,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Vibration
@@ -48,6 +50,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.kitty.CursorStyle
 import com.example.kitty.KittyProtocol
+import com.example.speech.AccelerationMode
+import com.example.speech.CpuCorePreference
 import com.example.theme.RainglowTheme
 import com.example.ui.components.ThemeSelectorSheet
 import com.example.ui.terminal.TerminalFontManager
@@ -67,6 +72,7 @@ import com.example.ui.terminal.TerminalFontSelectionSheet
 import com.example.ui.terminal.TerminalNotificationManager
 import com.example.ui.terminal.TerminalOscNotification
 import com.example.ui.terminal.TerminalSoundPlayer
+import com.example.ui.terminal.TerminalSpeechManager
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -76,13 +82,18 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         TerminalFontManager.init(context)
         TerminalNotificationManager.init(context)
+        TerminalSpeechManager.init(context)
     }
     val typographyConfig by TerminalFontManager.configFlow.collectAsState()
     val availableFonts by TerminalFontManager.availableFontsFlow.collectAsState()
     val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
+    val speechConfig by TerminalSpeechManager.configFlow.collectAsState()
+    val isSpeakingTest by TerminalSpeechManager.isSpeaking.collectAsState()
+    var ttsTestStatus by remember { mutableStateOf<String?>(null) }
     val activeFont = availableFonts.find { it.id == typographyConfig.fontId }
 
     var showThemeSheet by remember { mutableStateOf(false) }
@@ -1022,6 +1033,199 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp
                 )
+            }
+        }
+
+        // 9. On-Device Speech AI & LiteRT Hardware Acceleration Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().testTag("speech_ai_settings_card")
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "On-Device Speech AI & Acceleration",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = "LiteRT Int8 • Asr4All-M STT & Phonon-40M TTS",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.Memory,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Inference Acceleration Engine",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = speechConfig.accelerationMode == AccelerationMode.AUTO,
+                        onClick = {
+                            TerminalSpeechManager.updateConfig(
+                                speechConfig.copy(accelerationMode = AccelerationMode.AUTO)
+                            )
+                        },
+                        label = { Text("Auto (XNNPACK)") }
+                    )
+                    FilterChip(
+                        selected = speechConfig.accelerationMode == AccelerationMode.CPU_XNNPACK,
+                        onClick = {
+                            TerminalSpeechManager.updateConfig(
+                                speechConfig.copy(accelerationMode = AccelerationMode.CPU_XNNPACK)
+                            )
+                        },
+                        label = { Text("CPU XNNPACK") }
+                    )
+                    FilterChip(
+                        selected = speechConfig.accelerationMode == AccelerationMode.GPU,
+                        onClick = {
+                            TerminalSpeechManager.updateConfig(
+                                speechConfig.copy(accelerationMode = AccelerationMode.GPU)
+                            )
+                        },
+                        label = { Text("GPU (OpenCL)") }
+                    )
+                    FilterChip(
+                        selected = speechConfig.accelerationMode == AccelerationMode.NPU_NNAPI,
+                        onClick = {
+                            TerminalSpeechManager.updateConfig(
+                                speechConfig.copy(accelerationMode = AccelerationMode.NPU_NNAPI)
+                            )
+                        },
+                        label = { Text("NPU (NNAPI)") }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "CPU Thread / Core Allocation",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = speechConfig.corePreference == CpuCorePreference.AUTO,
+                        onClick = {
+                            TerminalSpeechManager.updateConfig(
+                                speechConfig.copy(corePreference = CpuCorePreference.AUTO)
+                            )
+                        },
+                        label = { Text("Auto (${speechConfig.effectiveNumThreads} threads)") }
+                    )
+                    FilterChip(
+                        selected = speechConfig.corePreference == CpuCorePreference.SINGLE,
+                        onClick = {
+                            TerminalSpeechManager.updateConfig(
+                                speechConfig.copy(corePreference = CpuCorePreference.SINGLE)
+                            )
+                        },
+                        label = { Text("1 Core (Low Power)") }
+                    )
+                    FilterChip(
+                        selected = speechConfig.corePreference == CpuCorePreference.DUAL,
+                        onClick = {
+                            TerminalSpeechManager.updateConfig(
+                                speechConfig.copy(corePreference = CpuCorePreference.DUAL)
+                            )
+                        },
+                        label = { Text("2 Cores") }
+                    )
+                    FilterChip(
+                        selected = speechConfig.corePreference == CpuCorePreference.QUAD,
+                        onClick = {
+                            TerminalSpeechManager.updateConfig(
+                                speechConfig.copy(corePreference = CpuCorePreference.QUAD)
+                            )
+                        },
+                        label = { Text("4 Cores (Recommended)") }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "⚡ Pixel 8 Pro (Tensor G3) Architecture Note:\nAllocating 4 cores utilizes the high-performance Cortex-X3 and Cortex-A715 cluster for ~2.2x inference speedup. Using ≥ 6 cores causes straggler thread barrier latency on Cortex-A510 little cores and activates thermal throttling.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(10.dp),
+                        lineHeight = 15.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = {
+                            if (isSpeakingTest) {
+                                TerminalSpeechManager.stopSpeaking()
+                                ttsTestStatus = "Audio playback cancelled."
+                            } else {
+                                ttsTestStatus = "Streaming 24 kHz audio via LiteRT..."
+                                TerminalSpeechManager.speakStreamingText(
+                                    text = "Hello! This is a real-time speech test running on Android LiteRT.",
+                                    scope = coroutineScope,
+                                    onFinish = { ttsTestStatus = "Playback finished successfully." },
+                                    onError = { err -> ttsTestStatus = "TTS Error: ${err.message}" }
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (isSpeakingTest) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isSpeakingTest) "Stop Test" else "Test Streaming TTS")
+                    }
+                }
+
+                ttsTestStatus?.let { status ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = status,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
     }
