@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "VT-Neo"
 
 include(":app")
+include(":speech")
