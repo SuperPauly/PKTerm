@@ -9,10 +9,17 @@
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
 .DS_Store
-/build
+build/
 /captures
 .externalNativeBuild
 .cxx
 local.properties
 .env
 debug.keystore
+lib/speech-debug.aar
+
+# Local tooling cache
+/graft/.cache/
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
