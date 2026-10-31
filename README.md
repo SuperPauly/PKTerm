@@ -13,6 +13,22 @@
 
 </div>
 
+## Cloning with binary artifacts
+
+Install [Git LFS](https://git-lfs.com/) before cloning, then run:
+
+```sh
+git lfs install
+git clone https://github.com/SuperPauly/PKTerm.git
+cd PKTerm
+```
+
+Git LFS downloads `lib/speech-debug.aar` and `app/build/outputs/apk/debug/app-debug.apk` automatically during checkout. These artifacts are available on `feat/offline-speech-terminal` until its pull request is merged; use `git clone --branch feat/offline-speech-terminal https://github.com/SuperPauly/PKTerm.git` to fetch them before then.
+
+For an existing clone, install Git LFS, check out the branch containing the artifacts, and run `git lfs pull`. Without Git LFS installed, or with `GIT_LFS_SKIP_SMUDGE=1`, checkout leaves small pointer files instead of the binaries. GitHub LFS storage and download limits apply.
+
+Other generated build output stays ignored. The APK is a debug build, not a release distribution.
+
 ---
 
 ## ✨ What is VT-Neo?

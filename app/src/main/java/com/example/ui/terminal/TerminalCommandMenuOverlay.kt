@@ -1,10 +1,17 @@
 package com.example.ui.terminal
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -177,25 +184,40 @@ fun TerminalCommandMenuOverlay(
     var executeImmediatelyOnSend by remember { mutableStateOf(true) }
     var voiceStatusMessage by remember { mutableStateOf<String?>(null) }
 
-    val speechLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val spokenText = matches?.firstOrNull()?.trim().orEmpty()
-            if (spokenText.isNotEmpty()) {
-                multiLineDraft = if (multiLineDraft.isBlank()) {
-                    spokenText
-                } else {
-                    "$multiLineDraft $spokenText"
+    val coroutineScope = rememberCoroutineScope()
+    val isListening by TerminalSpeechManager.isListening.collectAsState()
+    val isSpeaking by TerminalSpeechManager.isSpeaking.collectAsState()
+
+    LaunchedEffect(Unit) {
+        TerminalSpeechManager.init(context)
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            voiceStatusMessage = "Listening & streaming on-device speech..."
+            TerminalSpeechManager.startStreamingDictation(
+                scope = coroutineScope,
+                onPartialDelta = { delta ->
+                    multiLineDraft += delta
+                    voiceStatusMessage = "Streaming speech (Asr4All Int8)..."
+                },
+                onError = { err ->
+                    voiceStatusMessage = "STT Error: ${err.message}"
                 }
-                voiceStatusMessage = "✓ Dictated: \"$spokenText\""
-            }
+            )
+        } else {
+            voiceStatusMessage = "Microphone permission required for voice dictation."
         }
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            TerminalSpeechManager.stopDictation()
+            TerminalSpeechManager.stopSpeaking()
+            onDismiss()
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -310,28 +332,89 @@ fun TerminalCommandMenuOverlay(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Voice Dictation + Clipboard Paste Bar
+                        // Voice Dictation + TTS Audio + Clipboard Bar
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
                                 onClick = {
-                                    runCatching {
-                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak prompt or terminal command...")
+                                    if (isListening) {
+                                        TerminalSpeechManager.stopDictation()
+                                        voiceStatusMessage = "Dictation stopped."
+                                    } else {
+                                        val hasPerm = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.RECORD_AUDIO
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (hasPerm) {
+                                            voiceStatusMessage = "Listening & streaming on-device speech..."
+                                            TerminalSpeechManager.startStreamingDictation(
+                                                scope = coroutineScope,
+                                                onPartialDelta = { delta ->
+                                                    multiLineDraft += delta
+                                                    voiceStatusMessage = "Streaming speech (Asr4All Int8)..."
+                                                },
+                                                onError = { err ->
+                                                    voiceStatusMessage = "STT Error: ${err.message}"
+                                                }
+                                            )
+                                        } else {
+                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         }
-                                        speechLauncher.launch(intent)
-                                    }.onFailure {
-                                        voiceStatusMessage = "Voice recognition is not available on this device."
                                     }
                                 },
-                                modifier = Modifier.weight(1f).testTag("voice_dictation_button")
+                                modifier = Modifier.weight(1f).testTag("voice_dictation_button"),
+                                border = if (isListening) androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFEF4444)) else null
                             ) {
-                                Icon(Icons.Default.Mic, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(16.dp))
+                                Icon(
+                                    imageVector = if (isListening) Icons.Default.Stop else Icons.Default.Mic,
+                                    contentDescription = null,
+                                    tint = if (isListening) Color(0xFFEF4444) else Color(0xFF38BDF8),
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Voice Dictation", fontSize = 12.sp)
+                                Text(
+                                    text = if (isListening) "Stop Mic" else "Dictate",
+                                    fontSize = 11.sp,
+                                    color = if (isListening) Color(0xFFEF4444) else Color.Unspecified
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (isSpeaking) {
+                                        TerminalSpeechManager.stopSpeaking()
+                                        voiceStatusMessage = "Audio stopped."
+                                    } else {
+                                        if (multiLineDraft.isBlank()) {
+                                            voiceStatusMessage = "Draft is empty to speak."
+                                        } else {
+                                            voiceStatusMessage = "Streaming TTS audio (Phonon Int8)..."
+                                            TerminalSpeechManager.speakStreamingText(
+                                                text = multiLineDraft,
+                                                scope = coroutineScope,
+                                                onFinish = { voiceStatusMessage = "Finished TTS playback." },
+                                                onError = { err -> voiceStatusMessage = "TTS Error: ${err.message}" }
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).testTag("tts_stream_button"),
+                                border = if (isSpeaking) androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF38BDF8)) else null
+                            ) {
+                                Icon(
+                                    imageVector = if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                                    contentDescription = null,
+                                    tint = if (isSpeaking) Color(0xFF38BDF8) else Color(0xFFA78BFA),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isSpeaking) "Stop TTS" else "Speak",
+                                    fontSize = 11.sp,
+                                    color = if (isSpeaking) Color(0xFF38BDF8) else Color.Unspecified
+                                )
                             }
 
                             OutlinedButton(
@@ -345,7 +428,7 @@ fun TerminalCommandMenuOverlay(
                             ) {
                                 Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Insert Clipboard", fontSize = 12.sp)
+                                Text("Clipboard", fontSize = 11.sp)
                             }
                         }
 
