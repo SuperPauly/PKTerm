@@ -16,7 +16,6 @@ build/
 local.properties
 .env
 debug.keystore
-lib/speech-debug.aar
 
 # Local tooling cache
 /graft/.cache/
