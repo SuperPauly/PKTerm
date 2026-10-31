@@ -1,8 +1,14 @@
 package com.example.speech
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class SpeechConfigTest {
 
     @Test
@@ -36,5 +42,17 @@ class SpeechConfigTest {
         assertEquals(CpuCorePreference.DUAL, CpuCorePreference.fromId("2"))
         assertEquals(CpuCorePreference.QUAD, CpuCorePreference.fromId("4"))
         assertEquals(CpuCorePreference.AUTO, CpuCorePreference.fromId("auto"))
+    }
+
+    @Test
+    fun speechKitCreatesSharedAudioHelpersWithoutLoadingModels() {
+        val kit = SpeechKit.create(ApplicationProvider.getApplicationContext<Context>())
+
+        val recorder = kit.createMicrophoneRecorder()
+        assertEquals(Asr4AllRecognizer.SAMPLE_RATE, recorder.sampleRate)
+        assertEquals(MicrophoneStreamRecorder.DEFAULT_CHUNK_SAMPLES, recorder.chunkSamples)
+        assertSame(kit.createAudioPlayer(), kit.createAudioPlayer())
+
+        kit.close()
     }
 }

@@ -25,4 +25,5 @@ dependencyResolutionManagement {
 rootProject.name = "VT-Neo"
 
 include(":app")
-include(":speech")
+include(":lib:speech-kit")
+project(":lib:speech-kit").projectDir = file("lib/speech-kit")

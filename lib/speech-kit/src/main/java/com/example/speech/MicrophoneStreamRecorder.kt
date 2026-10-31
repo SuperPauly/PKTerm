@@ -22,6 +22,7 @@ class MicrophoneStreamRecorder(
 ) {
     companion object {
         private const val TAG = "MicrophoneStreamRecorder"
+        const val DEFAULT_CHUNK_SAMPLES = 1600
     }
 
     private var audioRecord: AudioRecord? = null
