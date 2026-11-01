@@ -124,6 +124,27 @@ class AnsiParser(
         )
     }
 
+    @Synchronized
+    fun updateTheme(newTheme: RainglowTheme) {
+        val oldTheme = this.theme
+        this.theme = newTheme
+        fun remapColor(c: Color?): Color? {
+            if (c == null) return null
+            if (c == oldTheme.foreground) return newTheme.foreground
+            if (c == oldTheme.background) return newTheme.background
+            if (c == oldTheme.cursor) return newTheme.cursor
+            if (c == oldTheme.selection) return newTheme.selection
+            for (i in 0 until 16) {
+                if (c == oldTheme.getAnsiColor(i)) return newTheme.getAnsiColor(i)
+            }
+            return c
+        }
+        currentFg = remapColor(currentFg)
+        currentBg = remapColor(currentBg)
+        currentUnderlineColor = remapColor(currentUnderlineColor)
+        refreshCachedPrimitiveStyle()
+    }
+
     /**
      * Decodes incoming UTF-8 bytes incrementally (preserving split multi-byte codepoints across TCP reads)
      * and processes the entire chunk under a single buffer lock, emitting a single frame version bump.

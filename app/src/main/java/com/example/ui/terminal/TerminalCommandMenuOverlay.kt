@@ -223,7 +223,7 @@ fun TerminalCommandMenuOverlay(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
-                .heightIn(max = 640.dp)
+                .heightIn(max = 680.dp)
                 .border(1.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
                 .testTag("terminal_command_menu_overlay"),
             shape = RoundedCornerShape(16.dp),
@@ -589,9 +589,10 @@ fun TerminalCommandMenuOverlay(
                         Text(
                             text = "Control remote tmux sessions and panes with 1 tap (no awkward Ctrl+B chord typing required).",
                             fontSize = 11.sp,
+                            lineHeight = 14.sp,
                             color = Color(0xFF94A3B8)
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
                         Button(
                             onClick = {
@@ -599,14 +600,21 @@ fun TerminalCommandMenuOverlay(
                                 onDismiss()
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier.fillMaxWidth().testTag("tmux_attach_main_button")
                         ) {
                             Icon(Icons.Default.GridView, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Attach or Create 'main' Session (tmux new -A -s main)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Attach or Create 'main' Session (tmux new -A -s main)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
                         val tmuxControls = listOf(
                             Triple("Split Right (%)", "\u0002%", "Vertical divider"),
@@ -622,8 +630,9 @@ fun TerminalCommandMenuOverlay(
                         )
 
                         LazyColumn(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(tmuxControls.chunked(2)) { rowPair ->
                                 Row(
@@ -634,6 +643,7 @@ fun TerminalCommandMenuOverlay(
                                         Surface(
                                             color = Color(0xFF1E293B),
                                             shape = RoundedCornerShape(10.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155)),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .clickable {
@@ -641,16 +651,25 @@ fun TerminalCommandMenuOverlay(
                                                     onDismiss()
                                                 }
                                         ) {
-                                            Column(modifier = Modifier.padding(10.dp)) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
                                                 Text(
                                                     text = item.first,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 12.sp,
+                                                    lineHeight = 15.sp,
+                                                    maxLines = 1,
+                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                                     color = Color.White
                                                 )
                                                 Text(
                                                     text = item.third,
                                                     fontSize = 10.sp,
+                                                    lineHeight = 13.sp,
+                                                    maxLines = 1,
+                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                                     color = Color(0xFF94A3B8)
                                                 )
                                             }

@@ -1494,25 +1494,41 @@ fun TerminalScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
                                             text = "Split Pane: ${secondarySplitTab.title}",
-                                            fontSize = 10.5.sp,
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
                                         )
-                                        TextButton(
+                                        Surface(
                                             onClick = {
                                                 val prevActive = activeTab.id
                                                 secondarySplitTabId = prevActive
                                                 sessionManager.selectTab(secondarySplitTab.id)
                                             },
-                                            modifier = Modifier.height(24.dp)
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier.testTag("split_pane_focus_button")
                                         ) {
-                                            Text("Focus Pane", fontSize = 10.sp)
+                                            Text(
+                                                text = "Focus",
+                                                fontSize = 11.sp,
+                                                lineHeight = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
                                         }
                                     }
                                 }

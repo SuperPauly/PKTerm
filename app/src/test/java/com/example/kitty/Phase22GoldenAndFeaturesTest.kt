@@ -306,4 +306,50 @@ class Phase22GoldenAndFeaturesTest {
         val preview = com.example.data.security.KeystoreManager.formatEncryptedEnvelopePreview(envelope)
         assertTrue(preview.contains("AES-256-GCM"))
     }
+
+    @Test
+    fun `real time theme switching remaps existing ANSI and TUI TrueColor cells to selected theme such as Tron`() {
+        val initialTheme = RainglowThemes.Aztec
+        val tronTheme = RainglowThemes.Tron
+        assertEquals("Tron", tronTheme.name)
+
+        val buffer = TerminalBuffer(cols = 60, rows = 6, maxScrollback = 50)
+        val parser = AnsiParser(buffer = buffer, theme = initialTheme)
+
+        // 1. Emit ANSI 16-color text + TUI 256-color/TrueColor text (like OpenCode / tmux)
+        // Row 0: ANSI green (\e[32m) and ANSI bright red (\e[91m)
+        // Row 1: TUI TrueColor near-white fg (\e[38;2;248;250;252m) on dark gray bg (\e[48;2;15;20;25m)
+        // Row 2: TUI muted gray comment (\e[38;2;100;116;139m)
+        parser.processString("\u001b[32m+ 4 commands\u001b[0m \u001b[91mError: HTTP 502\u001b[0m\r\n")
+        parser.processString("\u001b[38;2;248;250;252;48;2;15;20;25mAdded lib/speech-debug.aar to .gitignore\u001b[0m\r\n")
+        parser.processString("\u001b[38;2;100;116;139mBuild . oneprovider/gpt-6-sol . 1m 19s\u001b[0m")
+
+        // Verify initial row 0 cell 0 has Aztec ANSI 2 (green)
+        val initialPalette = com.example.theme.ThemeRenderPalette(initialTheme)
+        val row0Before = buffer.getVisiblePrimitiveRow(0)
+        assertEquals(initialPalette.ansiArgb[2], row0Before.fgArgb[0])
+
+        // 2. Switch theme in real time to "Tron"
+        parser.updateTheme(tronTheme)
+        buffer.applyThemeChange(initialTheme, tronTheme)
+
+        // Verify existing ANSI cells were remapped in-place to Tron's ANSI palette
+        val tronPalette = com.example.theme.ThemeRenderPalette(tronTheme)
+        val row0After = buffer.getVisiblePrimitiveRow(0)
+        assertEquals(tronPalette.ansiArgb[2], row0After.fgArgb[0])
+
+        // Verify ThemeRenderPalette harmonizes TUI TrueColor near-white text & dark background to Tron's blue/cyan palette
+        val row1After = buffer.getVisiblePrimitiveRow(1)
+        val renderedTuiFg = tronPalette.resolveCellFg(row1After.fgArgb[0])
+        val renderedTuiBg = tronPalette.resolveCellBg(row1After.bgArgb[0])
+        assertTrue(renderedTuiFg != row1After.fgArgb[0])
+        assertEquals(tronPalette.bgArgb, renderedTuiBg)
+
+        // Verify muted gray TUI status line harmonizes to Tron's muted palette color
+        val row2After = buffer.getVisiblePrimitiveRow(2)
+        val renderedMutedFg = tronPalette.resolveCellFg(row2After.fgArgb[0])
+        assertTrue(renderedMutedFg != row2After.fgArgb[0])
+    }
 }
+
+

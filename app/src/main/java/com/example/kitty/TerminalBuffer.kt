@@ -1054,6 +1054,38 @@ class TerminalBuffer(
     }
 
     /**
+     * Immediately applies [newTheme] across the primary screen, alternate screen, and scrollback ring,
+     * clearing any stale OSC 4/10/11/12 overrides and flushing the buffer version synchronously.
+     */
+    @Synchronized
+    fun applyThemeChange(
+        oldTheme: com.example.theme.RainglowTheme?,
+        newTheme: com.example.theme.RainglowTheme
+    ) {
+        dynamicFgOverride = null
+        dynamicBgOverride = null
+        dynamicCursorOverride = null
+        dynamicPaletteOverrides.fill(null)
+
+        for (r in 0 until rows) {
+            com.example.theme.ThemeRenderPalette.remapRowPaletteInPlace(primaryScreen[r], oldTheme, newTheme)
+            com.example.theme.ThemeRenderPalette.remapRowPaletteInPlace(alternateScreen[r], oldTheme, newTheme)
+        }
+        for (i in 0 until scrollbackSize) {
+            val sbRow = scrollbackRing[(scrollbackHead + i) % ringCapacity]
+            if (sbRow != null) {
+                com.example.theme.ThemeRenderPalette.remapRowPaletteInPlace(sbRow, oldTheme, newTheme)
+            }
+        }
+        val current = dirtyRows
+        for (i in current.indices) {
+            current[i] = true
+        }
+        bufferVersion++
+        flushFrameImmediately()
+    }
+
+    /**
      * Encodes a terminal focus event (`CSI I` on focus in, `CSI O` on focus out) when
      * `DECSET 1004` ([focusReportingMode]) is enabled.
      */

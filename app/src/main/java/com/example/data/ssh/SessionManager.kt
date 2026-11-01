@@ -19,20 +19,30 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.util.UUID
 
-data class SessionTab(
+class SessionTab(
     val id: String = UUID.randomUUID().toString(),
-    var title: String,
+    title: String,
     val defaultTitle: String = title,
     val host: SshHost? = null,
-    var theme: RainglowTheme,
+    theme: RainglowTheme,
     val buffer: TerminalBuffer = TerminalBuffer(),
-    var status: SshConnectionStatus = SshConnectionStatus.IDLE,
-    var hasUnreadOutput: Boolean = false
+    status: SshConnectionStatus = SshConnectionStatus.IDLE,
+    hasUnreadOutput: Boolean = false
 ) {
+    var title: String by mutableStateOf(title)
+    var theme: RainglowTheme by mutableStateOf(theme)
+    var status: SshConnectionStatus by mutableStateOf(status)
+    var hasUnreadOutput: Boolean by mutableStateOf(hasUnreadOutput)
+
     var sshClient: SshClientManager? = null
     lateinit var parser: AnsiParser
+
+    fun isParserInitialized(): Boolean = ::parser.isInitialized
 
     val reconnectController: SshReconnectController = SshReconnectController()
     var reconnectJob: kotlinx.coroutines.Job? = null
@@ -756,10 +766,34 @@ class SessionManager(
     }
 
     fun setTabTheme(tabId: String, theme: RainglowTheme) {
-        val tab = _tabs.value.find { it.id == tabId } ?: return
-        tab.theme = theme
-        tab.parser.theme = theme
-        tab.buffer.markAllDirty()
+        val targetTab = _tabs.value.find { it.id == tabId } ?: getActiveTab() ?: return
+        val hostId = targetTab.host?.id
+
+        // Apply to target tab and any split/duplicate tab sharing the same host profile
+        val matchingTabs = _tabs.value.filter {
+            it.id == targetTab.id || (hostId != null && it.host?.id == hostId)
+        }
+        for (t in matchingTabs) {
+            val oldTheme = t.theme
+            t.theme = theme
+            if (t.isParserInitialized()) {
+                t.parser.updateTheme(theme)
+            }
+            t.buffer.applyThemeChange(oldTheme, theme)
+        }
+
+        // Persist defaultThemeId to saved session in Room if applicable
+        if (hostId != null && database != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    val existing = database.savedSessionDao().getSessionById(hostId)
+                    if (existing != null && existing.defaultThemeId != theme.id) {
+                        database.savedSessionDao().updateSession(existing.copy(defaultThemeId = theme.id))
+                    }
+                }
+            }
+        }
+
         refreshTabs()
     }
 

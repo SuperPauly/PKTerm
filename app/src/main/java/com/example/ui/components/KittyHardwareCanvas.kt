@@ -264,6 +264,7 @@ fun KittyHardwareCanvas(
         @Suppress("UNUSED_VARIABLE")
         val observedVersion = bufferVersionState.value
 
+        val themePalette = com.example.theme.ThemeRenderPalette(theme)
         val effectiveFgColor = buffer.dynamicFgOverride ?: theme.foreground
         val effectiveBgColor = buffer.dynamicBgOverride ?: theme.background
         val effectiveCursorColor = buffer.dynamicCursorOverride ?: theme.cursor
@@ -317,10 +318,20 @@ fun KittyHardwareCanvas(
 
                     if (isInverse) {
                         hasCellBg = true
-                        cellBgColor = if ((flags and TerminalBuffer.STYLE_HAS_FG) != 0) rowFg[c] else defaultFgArgb
+                        cellBgColor = if ((flags and TerminalBuffer.STYLE_HAS_FG) != 0) {
+                            themePalette.resolveCellFg(rowFg[c])
+                        } else {
+                            defaultFgArgb
+                        }
                     } else if ((flags and TerminalBuffer.STYLE_HAS_BG) != 0) {
-                        hasCellBg = true
-                        cellBgColor = rowBg[c]
+                        val resolvedBg = themePalette.resolveCellBg(rowBg[c])
+                        if (resolvedBg != defaultBgArgb) {
+                            hasCellBg = true
+                            cellBgColor = resolvedBg
+                        } else {
+                            hasCellBg = false
+                            cellBgColor = 0
+                        }
                     } else {
                         hasCellBg = false
                         cellBgColor = 0
@@ -492,9 +503,9 @@ fun KittyHardwareCanvas(
 
                     val isInverse = (flags and TerminalBuffer.STYLE_INVERSE) != 0
                     val baseFg = if (isInverse) {
-                        if ((flags and TerminalBuffer.STYLE_HAS_BG) != 0) rowBg[c] else defaultBgArgb
+                        if ((flags and TerminalBuffer.STYLE_HAS_BG) != 0) themePalette.resolveCellBg(rowBg[c]) else defaultBgArgb
                     } else {
-                        if ((flags and TerminalBuffer.STYLE_HAS_FG) != 0) rowFg[c] else defaultFgArgb
+                        if ((flags and TerminalBuffer.STYLE_HAS_FG) != 0) themePalette.resolveCellFg(rowFg[c]) else defaultFgArgb
                     }
                     val cellFg = if ((flags and TerminalBuffer.STYLE_DIM) != 0) {
                         val rChan = (((baseFg ushr 16) and 0xFF) * 3) / 5
@@ -504,7 +515,11 @@ fun KittyHardwareCanvas(
                     } else {
                         baseFg
                     }
-                    val cellUl = if ((flags and TerminalBuffer.STYLE_HAS_UNDERLINE_COLOR) != 0) rowUl[c] else 0
+                    val cellUl = if ((flags and TerminalBuffer.STYLE_HAS_UNDERLINE_COLOR) != 0) {
+                        themePalette.resolveCellFg(rowUl[c])
+                    } else {
+                        0
+                    }
                     val cellGrapheme = if ((flags and TerminalBuffer.STYLE_CONCEAL) == 0) rowGraphemes[c] else null
 
                     if (cellGrapheme != null) {
