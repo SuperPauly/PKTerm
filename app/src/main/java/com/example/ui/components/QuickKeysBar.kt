@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.shortcuts.ShortcutEntry
 import com.example.kitty.KittyProtocol
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -75,6 +76,10 @@ fun QuickKeysBar(
     onTextSend: (String) -> Unit,
     onRawBytesSend: ((ByteArray) -> Unit)? = null,
     onTriggerMacro: (String) -> Unit = {},
+    pinnedShortcuts: List<ShortcutEntry> = emptyList(),
+    onTriggerShortcutEntry: (ShortcutEntry) -> Unit = {},
+    showCommandPaletteButton: Boolean = true,
+    onOpenCommandPalette: (() -> Unit)? = null,
     onOpenCustomize: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -313,9 +318,33 @@ fun QuickKeysBar(
                             }
                         }
                     }
+
+                    // Pinned shortcuts from shortcuts.yml
+                    for (pinned in pinnedShortcuts) {
+                        val shortLabel = pinned.name.take(9)
+                        KeyButton(
+                            label = "⌘ $shortLabel",
+                            isActive = true,
+                            activeColor = Color(0xFF0284C7),
+                            onClick = { onTriggerShortcutEntry(pinned) },
+                            onLongClick = onOpenCustomize
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(2.dp))
+
+                // Command Palette Launch Button on Keybar Above Keyboard (when enabled in Settings)
+                if (showCommandPaletteButton && onOpenCommandPalette != null) {
+                    KeyButton(
+                        label = "⌘",
+                        isActive = true,
+                        activeColor = MaterialTheme.colorScheme.primary,
+                        onClick = onOpenCommandPalette,
+                        onLongClick = onOpenCustomize
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                }
 
                 // Toggle Function Row & Trackpad Button
                 IconButton(

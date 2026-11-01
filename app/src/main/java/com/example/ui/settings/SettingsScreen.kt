@@ -67,6 +67,8 @@ import com.example.speech.AccelerationMode
 import com.example.speech.CpuCorePreference
 import com.example.theme.RainglowTheme
 import com.example.ui.components.ThemeSelectorSheet
+import com.example.data.shortcuts.ShortcutsYamlManager
+import com.example.data.shortcuts.TouchGestureTrigger
 import com.example.ui.terminal.TerminalFontManager
 import com.example.ui.terminal.TerminalFontSelectionSheet
 import com.example.ui.terminal.TerminalNotificationManager
@@ -79,6 +81,8 @@ import com.example.ui.terminal.TerminalSpeechManager
 fun SettingsScreen(
     currentTheme: RainglowTheme,
     onThemeChanged: (RainglowTheme) -> Unit,
+    onOpenShortcutManager: () -> Unit = {},
+    onOpenCommandPalette: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -87,10 +91,12 @@ fun SettingsScreen(
         TerminalFontManager.init(context)
         TerminalNotificationManager.init(context)
         TerminalSpeechManager.init(context)
+        ShortcutsYamlManager.init(context)
     }
     val typographyConfig by TerminalFontManager.configFlow.collectAsState()
     val availableFonts by TerminalFontManager.availableFontsFlow.collectAsState()
     val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
+    val paletteTriggerConfig by ShortcutsYamlManager.triggerConfigFlow.collectAsState()
     val speechConfig by TerminalSpeechManager.configFlow.collectAsState()
     val isSpeakingTest by TerminalSpeechManager.isSpeaking.collectAsState()
     var ttsTestStatus by remember { mutableStateOf<String?>(null) }
@@ -835,56 +841,252 @@ fun SettingsScreen(
             }
         }
 
-        // 5. Command Menu Overlay Shortcut Card (Default Ctrl+P)
+        // 5. Global Command Palette & Launch Triggers Card (shortcuts.yml)
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("command_palette_settings_card")
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "Command Menu Overlay Shortcut",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
-                Text(
-                    text = "Opens Paste Mode, Voice Input, Snippets & Tmux Session Controls (Default: Ctrl+P)",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Require Ctrl Modifier", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Global Command Palette & Launch Triggers",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = "Active Shortcut: ${paletteTriggerConfig.formatKeyboardShortcutBadge()} • Backed by shortcuts.yml",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenCommandPalette,
+                        modifier = Modifier.testTag("settings_launch_command_palette_button")
+                    ) {
+                        Text("Open Palette", fontSize = 12.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Option 1: Keyboard Shortcut Launch
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Launch via Keyboard Shortcut", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Trigger Command Palette anywhere using a hardware or soft keyboard chord", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Switch(
-                        checked = notificationConfig.commandMenuRequiresCtrl,
-                        onCheckedChange = { reqCtrl ->
-                            TerminalNotificationManager.updateConfig(context, commandMenuRequiresCtrl = reqCtrl)
-                        }
+                        checked = paletteTriggerConfig.keyboardShortcutEnabled,
+                        onCheckedChange = { enabled ->
+                            ShortcutsYamlManager.updateTriggerConfig(context, keyboardShortcutEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("palette_kb_shortcut_switch")
                     )
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf("P", "K", "O", "B").forEach { keyOption ->
-                        val prefix = if (notificationConfig.commandMenuRequiresCtrl) "Ctrl+" else ""
+                if (paletteTriggerConfig.keyboardShortcutEnabled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Modifier Keys & Assignable Key:", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         FilterChip(
-                            selected = notificationConfig.commandMenuShortcutKey.equals(keyOption, ignoreCase = true),
+                            selected = paletteTriggerConfig.requiresCtrl,
                             onClick = {
-                                TerminalNotificationManager.updateConfig(context, commandMenuShortcutKey = keyOption)
+                                val next = !paletteTriggerConfig.requiresCtrl
+                                ShortcutsYamlManager.updateTriggerConfig(context, requiresCtrl = next)
+                                TerminalNotificationManager.updateConfig(context, commandMenuRequiresCtrl = next)
                             },
-                            label = { Text("$prefix$keyOption") }
+                            label = { Text("Ctrl") }
+                        )
+                        FilterChip(
+                            selected = paletteTriggerConfig.requiresAlt,
+                            onClick = {
+                                ShortcutsYamlManager.updateTriggerConfig(context, requiresAlt = !paletteTriggerConfig.requiresAlt)
+                            },
+                            label = { Text("Alt") }
+                        )
+                        FilterChip(
+                            selected = paletteTriggerConfig.requiresShift,
+                            onClick = {
+                                ShortcutsYamlManager.updateTriggerConfig(context, requiresShift = !paletteTriggerConfig.requiresShift)
+                            },
+                            label = { Text("Shift") }
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf("P", "K", "O", "B", "SPACE", "/").forEach { keyOption ->
+                            val isSelected = paletteTriggerConfig.shortcutKey.equals(keyOption, ignoreCase = true)
+                            val modPrefix = buildString {
+                                if (paletteTriggerConfig.requiresCtrl) append("Ctrl+")
+                                if (paletteTriggerConfig.requiresAlt) append("Alt+")
+                                if (paletteTriggerConfig.requiresShift) append("Shift+")
+                            }
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    ShortcutsYamlManager.updateTriggerConfig(context, shortcutKey = keyOption)
+                                    TerminalNotificationManager.updateConfig(context, commandMenuShortcutKey = keyOption)
+                                },
+                                label = { Text("$modPrefix$keyOption") }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    androidx.compose.material3.OutlinedTextField(
+                        value = paletteTriggerConfig.shortcutKey,
+                        onValueChange = { customKey ->
+                            val cleaned = customKey.trim().uppercase().take(5)
+                            if (cleaned.isNotEmpty()) {
+                                ShortcutsYamlManager.updateTriggerConfig(context, shortcutKey = cleaned)
+                                TerminalNotificationManager.updateConfig(context, commandMenuShortcutKey = cleaned)
+                            }
+                        },
+                        label = { Text("Custom Shortcut Key (A-Z, 0-9, SPACE, /)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("palette_custom_shortcut_key_input")
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                // Option 2: Touch Gestures
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Launch via Touch Gestures", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(paletteTriggerConfig.touchGestureType.description, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = paletteTriggerConfig.touchGestureEnabled,
+                        onCheckedChange = { enabled ->
+                            ShortcutsYamlManager.updateTriggerConfig(context, touchGestureEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("palette_gesture_switch")
+                    )
+                }
+
+                if (paletteTriggerConfig.touchGestureEnabled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        TouchGestureTrigger.entries.forEach { gestureOption ->
+                            FilterChip(
+                                selected = paletteTriggerConfig.touchGestureType == gestureOption,
+                                onClick = {
+                                    ShortcutsYamlManager.updateTriggerConfig(context, touchGestureType = gestureOption)
+                                },
+                                label = { Text(gestureOption.label, fontSize = 11.5.sp) }
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                // Option 3: Floating Button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Show Floating Command Palette Button", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Displays a quick-launch floating pill button across all app screens", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = paletteTriggerConfig.floatingButtonEnabled,
+                        onCheckedChange = { enabled ->
+                            ShortcutsYamlManager.updateTriggerConfig(context, floatingButtonEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("palette_floating_button_switch")
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                // Option 4: Top Bar Button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Show Button on Top Bar", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Shows the Command Palette shortcut badge in the top toolbar", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = paletteTriggerConfig.topBarButtonEnabled,
+                        onCheckedChange = { enabled ->
+                            ShortcutsYamlManager.updateTriggerConfig(context, topBarButtonEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("palette_topbar_button_switch")
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                // Option 5: Button on the Bar Above the Keyboard (Keybar)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Show Button on Bar Above Keyboard", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Adds a 1-tap ⌘ Command Palette button directly on the quick keybar", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = paletteTriggerConfig.keybarButtonEnabled,
+                        onCheckedChange = { enabled ->
+                            ShortcutsYamlManager.updateTriggerConfig(context, keybarButtonEnabled = enabled)
+                        },
+                        modifier = Modifier.testTag("palette_keybar_button_switch")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Button(
+                    onClick = onOpenShortcutManager,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_open_shortcut_manager_button")
+                ) {
+                    Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Manage Shortcuts & shortcuts.yml")
                 }
             }
         }

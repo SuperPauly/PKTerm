@@ -350,6 +350,87 @@ class Phase22GoldenAndFeaturesTest {
         val renderedMutedFg = tronPalette.resolveCellFg(row2After.fgArgb[0])
         assertTrue(renderedMutedFg != row2After.fgArgb[0])
     }
+
+    @Test
+    fun `shortcuts yml round trip serialization, ANSI keycode resolution, and context filtering work accurately`() {
+        val defaultEntries = com.example.data.shortcuts.ShortcutsYamlManager.defaultShortcuts
+        assertTrue(defaultEntries.isNotEmpty())
+
+        // 1. Add a custom snippet with autoExecute=false and custom shortcut
+        val customSnippet = com.example.data.shortcuts.ShortcutEntry(
+            id = "custom_review_prompt",
+            name = "Custom AI Prompt Snippet",
+            description = "Insert prompt without pressing Enter",
+            category = com.example.data.shortcuts.PaletteCategory.IN_SERVER,
+            shortcut = "Ctrl+Shift+Y",
+            type = com.example.data.shortcuts.ShortcutPayloadType.SNIPPET,
+            output = "Explain the performance bottleneck in main.rs",
+            autoExecute = false,
+            pinToKeybar = true,
+            terminalOnly = true
+        )
+        val allEntries = defaultEntries + customSnippet
+
+        // 2. Serialize to shortcuts.yml and verify ANSI keycodes reference catalog + shortcuts section
+        val yamlText = com.example.data.shortcuts.ShortcutsYamlManager.serializeToYaml(allEntries)
+        assertTrue(yamlText.contains("ansi_keycodes:"))
+        assertTrue(yamlText.contains("code_id: \"TMUX_SPLIT_RIGHT\""))
+        assertTrue(yamlText.contains("shortcuts:"))
+        assertTrue(yamlText.contains("name: \"Custom AI Prompt Snippet\""))
+        assertTrue(yamlText.contains("auto_execute: false"))
+
+        // 3. Parse back from YAML and verify round-trip fidelity
+        val parsedEntries = com.example.data.shortcuts.ShortcutsYamlManager.parseFromYaml(yamlText)
+        assertEquals(allEntries.size, parsedEntries.size)
+        val restoredCustom = parsedEntries.first { it.id == "custom_review_prompt" }
+        assertEquals("Custom AI Prompt Snippet", restoredCustom.name)
+        assertEquals("Ctrl+Shift+Y", restoredCustom.shortcut)
+        assertEquals(com.example.data.shortcuts.ShortcutPayloadType.SNIPPET, restoredCustom.type)
+        assertEquals(com.example.data.shortcuts.PaletteCategory.IN_SERVER, restoredCustom.resolvedScope)
+        assertEquals("Explain the performance bottleneck in main.rs", restoredCustom.output)
+        assertFalse(restoredCustom.autoExecute)
+        assertTrue(restoredCustom.pinToKeybar)
+        assertTrue(restoredCustom.terminalOnly)
+
+        // Verify mutually exclusive scope: Action -> IN_APP, ANSI/Snippet -> IN_SERVER
+        assertTrue(parsedEntries.all { entry ->
+            if (entry.type == com.example.data.shortcuts.ShortcutPayloadType.ACTION) {
+                entry.resolvedScope == com.example.data.shortcuts.PaletteCategory.IN_APP
+            } else {
+                entry.resolvedScope == com.example.data.shortcuts.PaletteCategory.IN_SERVER
+            }
+        })
+
+        // 4. Verify ANSI keycode resolution (both symbolic catalog ID and raw escaped sequence)
+        val splitRightBytes = com.example.data.shortcuts.ShortcutsYamlManager.resolveAnsiPayloadBytes("TMUX_SPLIT_RIGHT")
+        org.junit.Assert.assertArrayEquals(byteArrayOf(0x02, '%'.code.toByte()), splitRightBytes)
+
+        val rawEscBytes = com.example.data.shortcuts.ShortcutsYamlManager.resolveAnsiPayloadBytes("\\x1b[A")
+        org.junit.Assert.assertArrayEquals("\u001b[A".toByteArray(Charsets.UTF_8), rawEscBytes)
+
+        // 5. Verify context-aware filtering: when terminal is NOT open, In-Server commands are hidden,
+        // while global In-App actions (like Open Settings, New Local Terminal) remain visible
+        val visibleWhenTerminalClosed = parsedEntries.filter { it.isVisibleInContext(isTerminalOpen = false) }
+        assertTrue(visibleWhenTerminalClosed.any { it.output == com.example.data.shortcuts.InAppActionId.NEW_TERMINAL.actionId })
+        assertTrue(visibleWhenTerminalClosed.any { it.output == com.example.data.shortcuts.InAppActionId.OPEN_SETTINGS.actionId })
+        assertTrue(visibleWhenTerminalClosed.all { it.resolvedScope == com.example.data.shortcuts.PaletteCategory.IN_APP })
+
+        // 6. Verify plain-text search & keyboard chord matching
+        val splitMatches = parsedEntries.filter { it.matchesSearch("split") }
+        assertTrue(splitMatches.any { it.name == "Split Right" })
+        assertTrue(splitMatches.any { it.name == "Split Down" })
+
+        val matchedByChord = com.example.data.shortcuts.ShortcutsYamlManager.findMatchingShortcutByKeyChord(
+            key = androidx.compose.ui.input.key.Key.R,
+            ctrl = true,
+            alt = false,
+            shift = false,
+            isTerminalOpen = true,
+            entries = parsedEntries
+        )
+        assertEquals("Split Right", matchedByChord?.name)
+    }
 }
+
 
 

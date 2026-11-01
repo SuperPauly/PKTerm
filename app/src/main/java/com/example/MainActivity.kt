@@ -39,8 +39,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.KeyboardCommandKey
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.db.AppDatabase
 import com.example.data.security.BiometricKeyGate
+import com.example.data.shortcuts.InAppActionId
+import com.example.data.shortcuts.ShortcutEntry
+import com.example.data.shortcuts.ShortcutPayloadType
+import com.example.data.shortcuts.ShortcutsYamlManager
+import com.example.data.shortcuts.TouchGestureTrigger
 import com.example.data.ssh.SessionManager
 import com.example.theme.RainglowThemes
 import com.example.ui.agents.AgentsScreen
@@ -48,10 +80,12 @@ import com.example.ui.editor.FedCodeEditorScreen
 import com.example.ui.keys.KeyManagementScreen
 import com.example.ui.menu.AppMenuScreen
 import com.example.ui.orchestrator.OrchestratorScreen
+import com.example.ui.palette.GlobalCommandPaletteOverlay
 import com.example.ui.sessions.SavedSessionsScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.sftp.SftpExplorerScreen
 import com.example.ui.terminal.AgentNotificationActionReceiver
+import com.example.ui.terminal.TerminalCommandMenuOverlay
 import com.example.ui.terminal.TerminalFontManager
 import com.example.ui.terminal.TerminalNotificationManager
 import com.example.ui.terminal.TerminalScreen
@@ -139,12 +173,109 @@ fun VtNeoApp(
     var keyManagerStartWithImport by remember { mutableStateOf(false) }
     var keyManagerInitialTab by remember { mutableStateOf(0) }
     var pendingSharedPrompt by remember { mutableStateOf(initialSharedText) }
+    var showGlobalCommandPalette by remember { mutableStateOf(false) }
+    var showGlobalVoiceComposer by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            ShortcutsYamlManager.init(context)
+        }
+    }
 
     val tabs by sessionManager.tabs.collectAsState()
     val activeTabId by sessionManager.activeTabId.collectAsState()
     val pendingHostKeyPrompt by sessionManager.pendingHostKeyPrompt.collectAsState()
     val notifPermPromptTrigger by sessionManager.notificationPermissionPromptTrigger.collectAsState()
+    val paletteTriggerConfig by ShortcutsYamlManager.triggerConfigFlow.collectAsState()
+    val yamlShortcuts by ShortcutsYamlManager.shortcutsFlow.collectAsState()
     val activeTab = sessionManager.getActiveTab()
+
+    val isTerminalCurrentlyOpen = remember(currentDestination, editingFilePath, tabs) {
+        editingFilePath == null && currentDestination == NavDestination.TERMINAL && tabs.isNotEmpty()
+    }
+
+    fun executeGlobalShortcutEntry(entry: ShortcutEntry) {
+        when (entry.type) {
+            ShortcutPayloadType.ACTION -> {
+                when (InAppActionId.fromId(entry.output)) {
+                    InAppActionId.NEW_TERMINAL -> {
+                        val newTab = sessionManager.createTestingSession("Shell ${tabs.size + 1}")
+                        sessionManager.selectTab(newTab.id)
+                        editingFilePath = null
+                        currentDestination = NavDestination.TERMINAL
+                    }
+                    InAppActionId.OPEN_SETTINGS -> {
+                        editingFilePath = null
+                        currentDestination = NavDestination.SETTINGS
+                    }
+                    InAppActionId.OPEN_EDITOR -> {
+                        editingFilePath = "/root/server.py"
+                    }
+                    InAppActionId.OPEN_SHORTCUTS -> {
+                        editingFilePath = null
+                        currentDestination = NavDestination.MACROS
+                    }
+                    InAppActionId.OPEN_SFTP -> {
+                        editingFilePath = null
+                        currentDestination = NavDestination.SFTP
+                    }
+                    InAppActionId.OPEN_SAVED_SESSIONS -> {
+                        editingFilePath = null
+                        currentDestination = NavDestination.SAVED_SESSIONS
+                    }
+                    InAppActionId.OPEN_KEYS -> {
+                        editingFilePath = null
+                        keysPreviousDestination = currentDestination
+                        keyManagerStartWithGenerate = false
+                        keyManagerStartWithImport = false
+                        keyManagerInitialTab = 0
+                        currentDestination = NavDestination.KEYS
+                    }
+                    InAppActionId.OPEN_ORCHESTRATOR -> {
+                        editingFilePath = null
+                        currentDestination = NavDestination.ORCHESTRATOR
+                    }
+                    InAppActionId.OPEN_AGENTS -> {
+                        editingFilePath = null
+                        currentDestination = NavDestination.AGENTS
+                    }
+                    InAppActionId.OPEN_APP_MENU -> {
+                        editingFilePath = null
+                        currentDestination = NavDestination.APP_MENU
+                    }
+                    InAppActionId.VOICE_PROMPT_COMPOSER -> {
+                        showGlobalVoiceComposer = true
+                    }
+                    InAppActionId.CLEAR_TERMINAL -> {
+                        activeTab?.buffer?.eraseScreen(2)
+                        activeTab?.buffer?.cursorRow = 0
+                        activeTab?.buffer?.cursorCol = 0
+                        activeTab?.buffer?.markAllDirty()
+                    }
+                    InAppActionId.SPLIT_TERMINAL, InAppActionId.SEARCH_SCROLLBACK, null -> {
+                        if (tabs.isEmpty()) {
+                            val newTab = sessionManager.createTestingSession("Shell 1")
+                            sessionManager.selectTab(newTab.id)
+                        }
+                        editingFilePath = null
+                        currentDestination = NavDestination.TERMINAL
+                    }
+                }
+            }
+            ShortcutPayloadType.ANSI -> {
+                if (isTerminalCurrentlyOpen) {
+                    val bytes = ShortcutsYamlManager.resolveAnsiPayloadBytes(entry.output)
+                    sessionManager.sendBytesToActiveTab(bytes, normalizeNewlinesToCr = false)
+                }
+            }
+            ShortcutPayloadType.SNIPPET -> {
+                if (isTerminalCurrentlyOpen) {
+                    val payload = if (entry.autoExecute) "${entry.output}\r" else entry.output
+                    sessionManager.sendTextToActiveTab(payload)
+                }
+            }
+        }
+    }
 
     LaunchedEffect(initialFocusTabId, tabs) {
         if (!initialFocusTabId.isNullOrBlank() && tabs.any { it.id == initialFocusTabId }) {
@@ -204,6 +335,67 @@ fun VtNeoApp(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val ctrl = keyEvent.isCtrlPressed
+                    val alt = keyEvent.isAltPressed
+                    val shift = keyEvent.isShiftPressed
+
+                    if (ShortcutsYamlManager.matchesPaletteLaunchTrigger(
+                            config = paletteTriggerConfig,
+                            key = keyEvent.key,
+                            ctrl = ctrl,
+                            alt = alt,
+                            shift = shift
+                        )
+                    ) {
+                        showGlobalCommandPalette = true
+                        return@onPreviewKeyEvent true
+                    }
+
+                    val matchedEntry = ShortcutsYamlManager.findMatchingShortcutByKeyChord(
+                        key = keyEvent.key,
+                        ctrl = ctrl,
+                        alt = alt,
+                        shift = shift,
+                        isTerminalOpen = isTerminalCurrentlyOpen,
+                        entries = yamlShortcuts
+                    )
+                    if (matchedEntry != null) {
+                        executeGlobalShortcutEntry(matchedEntry)
+                        return@onPreviewKeyEvent true
+                    }
+                    false
+                }
+                .pointerInput(paletteTriggerConfig.touchGestureEnabled, paletteTriggerConfig.touchGestureType) {
+                    if (!paletteTriggerConfig.touchGestureEnabled) return@pointerInput
+                    awaitEachGesture {
+                        var startAvgY = 0f
+                        var trackedTwoFinger = false
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val activePointers = event.changes.filter { it.pressed }
+                            if (paletteTriggerConfig.touchGestureType == TouchGestureTrigger.THREE_FINGER_TAP &&
+                                activePointers.size >= 3
+                            ) {
+                                showGlobalCommandPalette = true
+                                break
+                            } else if (paletteTriggerConfig.touchGestureType == TouchGestureTrigger.TWO_FINGER_SWIPE_DOWN &&
+                                activePointers.size == 2
+                            ) {
+                                val avgY = activePointers.map { it.position.y }.average().toFloat()
+                                if (!trackedTwoFinger) {
+                                    startAvgY = avgY
+                                    trackedTwoFinger = true
+                                } else if (avgY - startAvgY > 110f) {
+                                    showGlobalCommandPalette = true
+                                    break
+                                }
+                            }
+                            if (activePointers.isEmpty()) break
+                        }
+                    }
+                }
         ) {
             if (editingFilePath != null) {
                 // Fed Remote Code Editor Screen
@@ -221,6 +413,9 @@ fun VtNeoApp(
                             sessionManager = sessionManager,
                             onOpenMenu = { currentDestination = NavDestination.APP_MENU },
                             onOpenSettings = { currentDestination = NavDestination.SETTINGS },
+                            onOpenShortcutsManager = { currentDestination = NavDestination.MACROS },
+                            onOpenCommandPalette = { showGlobalCommandPalette = true },
+                            onExecuteGlobalShortcut = { entry -> executeGlobalShortcutEntry(entry) },
                             onOpenSftp = { currentDestination = NavDestination.SFTP },
                             onOpenEditor = {
                                 editingFilePath = "/root/server.py"
@@ -369,7 +564,8 @@ fun VtNeoApp(
                         com.example.ui.macros.MacroManagerScreen(
                             database = database,
                             sessionManager = sessionManager,
-                            onNavigateBack = { currentDestination = NavDestination.APP_MENU }
+                            onNavigateBack = { currentDestination = NavDestination.APP_MENU },
+                            onExecuteShortcutEntry = { entry -> executeGlobalShortcutEntry(entry) }
                         )
                     }
 
@@ -378,12 +574,104 @@ fun VtNeoApp(
                             currentTheme = activeTab?.theme ?: RainglowThemes.Aztec,
                             onThemeChanged = { newTheme ->
                                 activeTab?.let { sessionManager.setTabTheme(it.id, newTheme) }
-                            }
+                            },
+                            onOpenShortcutManager = { currentDestination = NavDestination.MACROS },
+                            onOpenCommandPalette = { showGlobalCommandPalette = true }
                         )
                     }
                 }
             }
+
+            // Optional Top-Right Command Palette Trigger Pill on non-terminal screens when Top Bar Button is enabled
+            if (paletteTriggerConfig.topBarButtonEnabled &&
+                (editingFilePath != null || currentDestination != NavDestination.TERMINAL)
+            ) {
+                Surface(
+                    onClick = { showGlobalCommandPalette = true },
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(8.dp),
+                    tonalElevation = 4.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 12.dp, end = 16.dp)
+                        .height(30.dp)
+                        .testTag("global_topbar_command_palette_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardCommandKey,
+                            contentDescription = "Command Palette",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = paletteTriggerConfig.formatKeyboardShortcutBadge(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+
+            // Optional Floating Command Palette Button across screens when enabled in Settings
+            if (paletteTriggerConfig.floatingButtonEnabled) {
+                FloatingActionButton(
+                    onClick = { showGlobalCommandPalette = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 18.dp, bottom = 78.dp)
+                        .size(48.dp)
+                        .testTag("global_floating_command_palette_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardCommandKey,
+                        contentDescription = "Open Command Palette"
+                    )
+                }
+            }
         }
+    }
+
+    // Global Command Palette Overlay (Accessible from anywhere in the app)
+    if (showGlobalCommandPalette) {
+        GlobalCommandPaletteOverlay(
+            isTerminalOpen = isTerminalCurrentlyOpen,
+            onExecuteEntry = { entry ->
+                showGlobalCommandPalette = false
+                executeGlobalShortcutEntry(entry)
+            },
+            onOpenShortcutManager = {
+                showGlobalCommandPalette = false
+                editingFilePath = null
+                currentDestination = NavDestination.MACROS
+            },
+            onOpenVoiceAndPasteSheet = if (isTerminalCurrentlyOpen) {
+                {
+                    showGlobalCommandPalette = false
+                    showGlobalVoiceComposer = true
+                }
+            } else null,
+            onDismiss = { showGlobalCommandPalette = false }
+        )
+    }
+
+    if (showGlobalVoiceComposer) {
+        TerminalCommandMenuOverlay(
+            shortcutLabel = paletteTriggerConfig.formatKeyboardShortcutBadge(),
+            bracketedPasteActive = activeTab?.buffer?.bracketedPasteMode == true,
+            initialTab = 0,
+            onSendText = { text -> sessionManager.sendTextToActiveTab(text) },
+            onSendRawBytes = { bytes -> sessionManager.sendBytesToActiveTab(bytes, normalizeNewlinesToCr = false) },
+            onDismiss = { showGlobalVoiceComposer = false }
+        )
     }
 
     // Global SSH Host Key Fingerprint Verification Dialog (MITM Protection)

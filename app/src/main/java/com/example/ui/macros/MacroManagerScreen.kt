@@ -1,31 +1,47 @@
 package com.example.ui.macros
 
+import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,6 +53,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,69 +66,125 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.db.AppDatabase
-import com.example.data.model.MacroEntity
-import com.example.data.model.MacroStep
-import com.example.data.model.MacroStepType
+import com.example.data.shortcuts.AnsiKeycodeEntry
+import com.example.data.shortcuts.InAppActionId
+import com.example.data.shortcuts.PaletteCategory
+import com.example.data.shortcuts.ShortcutEntry
+import com.example.data.shortcuts.ShortcutPayloadType
+import com.example.data.shortcuts.ShortcutsYamlManager
 import com.example.data.ssh.SessionManager
-import com.example.kitty.KittyProtocol
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.UUID
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MacroManagerScreen(
     database: AppDatabase,
     sessionManager: SessionManager,
     onNavigateBack: () -> Unit,
+    onExecuteShortcutEntry: ((ShortcutEntry) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val macros by database.macroDao().getAllMacros().collectAsState(initial = emptyList())
 
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var macroToEdit by remember { mutableStateOf<MacroEntity?>(null) }
-    var macroToDelete by remember { mutableStateOf<MacroEntity?>(null) }
+    LaunchedEffect(Unit) {
+        ShortcutsYamlManager.init(context)
+    }
 
-    fun executeMacro(macro: MacroEntity) {
-        val steps = macro.parseSteps()
-        scope.launch {
-            Toast.makeText(context, "Running macro: ${macro.name}", Toast.LENGTH_SHORT).show()
-            for (step in steps) {
-                when (step.type) {
-                    MacroStepType.SEND_TEXT -> {
-                        sessionManager.sendTextToActiveTab(step.payload)
-                    }
-                    MacroStepType.PRESS_KEY -> {
-                        sessionManager.sendKeyToActiveTab(step.keyCode)
-                    }
-                    MacroStepType.CTRL_COMBO -> {
-                        val key = step.payload.firstOrNull() ?: 'c'
-                        val ctrlCode = if (key in 'a'..'z') key.code - 96 else if (key in 'A'..'Z') key.code - 64 else key.code
-                        sessionManager.sendBytesToActiveTab(byteArrayOf(ctrlCode.toByte()))
-                    }
-                    MacroStepType.DELAY -> {
-                        delay(step.delayMs)
+    val shortcuts by ShortcutsYamlManager.shortcutsFlow.collectAsState()
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategoryFilter by remember { mutableStateOf<PaletteCategory?>(null) }
+
+    var showCreateOrEditDialog by remember { mutableStateOf(false) }
+    var entryToEdit by remember { mutableStateOf<ShortcutEntry?>(null) }
+    var entryToDelete by remember { mutableStateOf<ShortcutEntry?>(null) }
+    var showAnsiReferenceDialog by remember { mutableStateOf(false) }
+    var showYamlImportExportDialog by remember { mutableStateOf(false) }
+
+    val importFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val text = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                if (!text.isNullOrBlank()) {
+                    val res = ShortcutsYamlManager.importYamlString(context, text)
+                    res.onSuccess { count ->
+                        Toast.makeText(context, "Imported $count shortcuts into shortcuts.yml", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                        Toast.makeText(context, "YAML Import Error: ${err.message}", Toast.LENGTH_LONG).show()
                     }
                 }
             }
+        }
+    }
+
+    val exportFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/x-yaml")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val yaml = ShortcutsYamlManager.exportYamlString()
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                    it.write(yaml)
+                }
+                Toast.makeText(context, "Exported shortcuts.yml successfully", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun triggerShortcutNow(entry: ShortcutEntry) {
+        if (onExecuteShortcutEntry != null) {
+            onExecuteShortcutEntry(entry)
+            return
+        }
+        when (entry.type) {
+            ShortcutPayloadType.ACTION -> {
+                Toast.makeText(context, "Action: ${entry.name}", Toast.LENGTH_SHORT).show()
+            }
+            ShortcutPayloadType.ANSI -> {
+                val bytes = ShortcutsYamlManager.resolveAnsiPayloadBytes(entry.output)
+                sessionManager.sendBytesToActiveTab(bytes, normalizeNewlinesToCr = false)
+                Toast.makeText(context, "Sent ANSI: ${entry.name}", Toast.LENGTH_SHORT).show()
+            }
+            ShortcutPayloadType.SNIPPET -> {
+                val payload = if (entry.autoExecute) "${entry.output}\r" else entry.output
+                sessionManager.sendTextToActiveTab(payload)
+                Toast.makeText(
+                    context,
+                    if (entry.autoExecute) "Executed: ${entry.name}" else "Pasted: ${entry.name}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    val filteredShortcuts = remember(shortcuts, searchQuery, selectedCategoryFilter) {
+        shortcuts.filter { entry ->
+            val matchesCat = selectedCategoryFilter == null || entry.resolvedScope == selectedCategoryFilter
+            matchesCat && entry.matchesSearch(searchQuery)
         }
     }
 
@@ -120,13 +193,31 @@ fun MacroManagerScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Terminal Macro Manager", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text("One-tap command sequences on the scrolling keybar", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Shortcut & YAML Manager", fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
+                        Text(
+                            text = "shortcuts.yml • In App & In Server shortcuts",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { showAnsiReferenceDialog = true },
+                        modifier = Modifier.testTag("open_ansi_reference_button")
+                    ) {
+                        Icon(Icons.Default.Code, contentDescription = "ANSI Keycode Catalog")
+                    }
+                    IconButton(
+                        onClick = { showYamlImportExportDialog = true },
+                        modifier = Modifier.testTag("open_yaml_import_export_button")
+                    ) {
+                        Icon(Icons.Default.FileUpload, contentDescription = "Import / Export shortcuts.yml")
                     }
                 }
             )
@@ -134,12 +225,13 @@ fun MacroManagerScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
-                    macroToEdit = null
-                    showCreateDialog = true
+                    entryToEdit = null
+                    showCreateOrEditDialog = true
                 },
-                containerColor = MaterialTheme.colorScheme.primary
+                containerColor = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("create_shortcut_fab")
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Create Macro")
+                Icon(Icons.Default.Add, contentDescription = "Create Shortcut")
             }
         }
     ) { innerPadding ->
@@ -147,38 +239,97 @@ fun MacroManagerScreen(
             modifier = modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Explanatory Banner
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+            // Quick Action Row: Import YAML | Export YAML | ANSI Catalog
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                OutlinedButton(
+                    onClick = { importFileLauncher.launch("*/*") },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier.height(30.dp).testTag("import_shortcuts_yml_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Terminal,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Macros send automated command sequences to the terminal. When 'Pinned to Keybar' is active, the macro appears as a custom touch key on the terminal keybar.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        lineHeight = 16.sp
+                    Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Import YAML", fontSize = 11.sp)
+                }
+
+                OutlinedButton(
+                    onClick = { exportFileLauncher.launch("shortcuts.yml") },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier.height(30.dp).testTag("export_shortcuts_yml_button")
+                ) {
+                    Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Export YAML", fontSize = 11.sp)
+                }
+
+                OutlinedButton(
+                    onClick = { showYamlImportExportDialog = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier.height(30.dp).testTag("inspect_shortcuts_yml_button")
+                ) {
+                    Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("View / Paste YAML", fontSize = 11.sp)
+                }
+
+                OutlinedButton(
+                    onClick = { showAnsiReferenceDialog = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier.height(30.dp)
+                ) {
+                    Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("ANSI Codes (${ShortcutsYamlManager.ansiKeycodeCatalog.size})", fontSize = 11.sp)
+                }
+            }
+
+            // Search & Scope Filter
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search by plain-text name, shortcut (Ctrl+R), or snippet...", fontSize = 12.5.sp) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shortcut_manager_search_input")
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = selectedCategoryFilter == null,
+                    onClick = { selectedCategoryFilter = null },
+                    label = { Text("All (${shortcuts.size})", fontSize = 11.5.sp) }
+                )
+                PaletteCategory.entries.forEach { cat ->
+                    val count = shortcuts.count { it.resolvedScope == cat }
+                    FilterChip(
+                        selected = selectedCategoryFilter == cat,
+                        onClick = {
+                            selectedCategoryFilter = if (selectedCategoryFilter == cat) null else cat
+                        },
+                        label = { Text("${cat.tabTitle} Commands ($count)", fontSize = 11.5.sp) }
                     )
                 }
             }
 
-            if (macros.isEmpty()) {
+            if (filteredShortcuts.isEmpty()) {
                 Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -186,53 +337,48 @@ fun MacroManagerScreen(
                             imageVector = Icons.Default.Keyboard,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.size(56.dp)
+                            modifier = Modifier.size(40.dp)
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "No macros created yet",
+                            text = "No matching entries in shortcuts.yml",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Tap + to record or compose your first automated command",
-                            color = MaterialTheme.colorScheme.outline,
-                            fontSize = 12.sp
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Button(
                             onClick = {
-                                macroToEdit = null
-                                showCreateDialog = true
+                                entryToEdit = null
+                                showCreateOrEditDialog = true
                             }
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Create New Macro")
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Create Shortcut", fontSize = 12.sp)
                         }
                     }
                 }
             } else {
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f).fillMaxWidth()
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
                 ) {
-                    items(macros, key = { it.id }) { macro ->
-                        MacroItemCard(
-                            macro = macro,
-                            onExecute = { executeMacro(macro) },
-                            onToggleKeybar = { enabled ->
-                                scope.launch {
-                                    database.macroDao().updateAddedToKeybar(macro.id, enabled)
-                                }
+                    items(filteredShortcuts, key = { it.id }) { entry ->
+                        ShortcutEntryCard(
+                            entry = entry,
+                            onTrigger = { triggerShortcutNow(entry) },
+                            onToggleKeybar = { pinned ->
+                                ShortcutsYamlManager.setPinnedToKeybar(context, entry.id, pinned)
                             },
                             onEdit = {
-                                macroToEdit = macro
-                                showCreateDialog = true
+                                entryToEdit = entry
+                                showCreateOrEditDialog = true
                             },
                             onDelete = {
-                                macroToDelete = macro
+                                entryToDelete = entry
                             }
                         )
                     }
@@ -241,365 +387,695 @@ fun MacroManagerScreen(
         }
     }
 
-    // Create / Edit Macro Dialog
-    if (showCreateDialog) {
-        CreateOrEditMacroDialog(
-            initialMacro = macroToEdit,
-            onSave = { newMacro ->
-                scope.launch {
-                    database.macroDao().insertMacro(newMacro)
-                    showCreateDialog = false
-                    Toast.makeText(context, "Saved macro: ${newMacro.name}", Toast.LENGTH_SHORT).show()
-                }
+    if (showCreateOrEditDialog) {
+        CreateOrEditShortcutDialog(
+            initialEntry = entryToEdit,
+            onSave = { saved ->
+                ShortcutsYamlManager.upsertShortcut(context, saved)
+                showCreateOrEditDialog = false
+                Toast.makeText(context, "Saved '${saved.name}' to shortcuts.yml", Toast.LENGTH_SHORT).show()
             },
-            onDismiss = { showCreateDialog = false }
+            onDismiss = { showCreateOrEditDialog = false }
         )
     }
 
-    // Delete Confirmation
-    macroToDelete?.let { macro ->
+    entryToDelete?.let { target ->
         AlertDialog(
-            onDismissRequest = { macroToDelete = null },
-            title = { Text("Delete Macro") },
-            text = { Text("Are you sure you want to delete macro '${macro.name}'?") },
+            onDismissRequest = { entryToDelete = null },
+            title = { Text("Delete Shortcut") },
+            text = { Text("Remove '${target.name}' from shortcuts.yml?") },
             confirmButton = {
                 Button(
                     onClick = {
-                        scope.launch {
-                            database.macroDao().deleteMacro(macro)
-                            macroToDelete = null
-                        }
+                        ShortcutsYamlManager.deleteShortcut(context, target.id)
+                        entryToDelete = null
                     }
                 ) {
                     Text("Delete")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { macroToDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { entryToDelete = null }) { Text("Cancel") }
             }
+        )
+    }
+
+    if (showAnsiReferenceDialog) {
+        AnsiKeycodeReferenceDialog(
+            onCreateShortcutFromAnsi = { ansi ->
+                showAnsiReferenceDialog = false
+                entryToEdit = ShortcutEntry(
+                    name = ansi.label,
+                    description = ansi.description,
+                    category = PaletteCategory.IN_SERVER,
+                    shortcut = "",
+                    type = ShortcutPayloadType.ANSI,
+                    output = ansi.codeId,
+                    autoExecute = true
+                )
+                showCreateOrEditDialog = true
+            },
+            onCopyCodeId = { codeId ->
+                clipboardManager.setText(AnnotatedString(codeId))
+                Toast.makeText(context, "Copied $codeId", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showAnsiReferenceDialog = false }
+        )
+    }
+
+    if (showYamlImportExportDialog) {
+        YamlInspectAndPasteDialog(
+            yamlContent = ShortcutsYamlManager.exportYamlString(),
+            onApplyYaml = { editedYaml ->
+                val result = ShortcutsYamlManager.importYamlString(context, editedYaml)
+                result.onSuccess { count ->
+                    Toast.makeText(context, "Updated shortcuts.yml ($count shortcuts)", Toast.LENGTH_SHORT).show()
+                    showYamlImportExportDialog = false
+                }.onFailure { err ->
+                    Toast.makeText(context, "Invalid YAML: ${err.message}", Toast.LENGTH_LONG).show()
+                }
+            },
+            onShareYaml = {
+                val yaml = ShortcutsYamlManager.exportYamlString()
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "shortcuts.yml")
+                    putExtra(Intent.EXTRA_TEXT, yaml)
+                }
+                context.startActivity(Intent.createChooser(sendIntent, "Export shortcuts.yml"))
+            },
+            onResetDefaults = {
+                ShortcutsYamlManager.resetToDefaults(context)
+                Toast.makeText(context, "Reset shortcuts.yml to defaults", Toast.LENGTH_SHORT).show()
+                showYamlImportExportDialog = false
+            },
+            onDismiss = { showYamlImportExportDialog = false }
         )
     }
 }
 
 @Composable
-private fun MacroItemCard(
-    macro: MacroEntity,
-    onExecute: () -> Unit,
+private fun ShortcutEntryCard(
+    entry: ShortcutEntry,
+    onTrigger: () -> Unit,
     onToggleKeybar: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val steps = remember(macro.stepsJson) { macro.parseSteps() }
-    val parsedColor = remember(macro.colorHex) {
-        try {
-            Color(android.graphics.Color.parseColor(macro.colorHex))
-        } catch (e: Exception) {
+    val scope = entry.resolvedScope
+    val (pillBg, pillBorder, pillText) = when (scope) {
+        PaletteCategory.IN_APP -> Triple(
+            Color(0xFF0C2D48),
+            Color(0xFF0284C7).copy(alpha = 0.65f),
             Color(0xFF38BDF8)
-        }
+        )
+        PaletteCategory.IN_SERVER -> Triple(
+            Color(0xFF063229),
+            Color(0xFF10B981).copy(alpha = 0.65f),
+            Color(0xFF34D399)
+        )
     }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(8.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+            // Line 1: Plaintext Name + Inline Category Pill on left, Shortcut Key Combo + actions on right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Text(
+                        text = entry.name,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Surface(
-                        color = parsedColor.copy(alpha = 0.2f),
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.height(26.dp)
+                        color = pillBg,
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.border(0.75.dp, pillBorder, RoundedCornerShape(4.dp))
                     ) {
                         Text(
-                            text = macro.shortcutLabel,
-                            color = parsedColor,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            text = scope.tabTitle,
+                            color = pillText,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 9.5.sp,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = macro.name,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    if (entry.shortcut.isNotBlank()) {
+                        Surface(
+                            color = Color(0xFF0F172A),
+                            border = BorderStroke(0.75.dp, Color(0xFF334155)),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.padding(end = 4.dp)
+                        ) {
+                            Text(
+                                text = entry.shortcut,
+                                fontSize = 10.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color(0xFFE2E8F0),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                            )
+                        }
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                    IconButton(onClick = onTrigger, modifier = Modifier.size(26.dp)) {
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            contentDescription = "Run",
+                            tint = Color(0xFF22D3EE),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    IconButton(onClick = onEdit, modifier = Modifier.size(26.dp)) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = "Edit",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(26.dp)) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "Delete",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(15.dp)
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Steps overview
-            Column(
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(6.dp))
-                    .padding(8.dp)
-                    .fillMaxWidth()
-            ) {
-                for (s in steps.take(4)) {
-                    val stepDesc = when (s.type) {
-                        MacroStepType.SEND_TEXT -> "Send: \"${s.payload}\""
-                        MacroStepType.PRESS_KEY -> "Key: ${KittyProtocol.allKittyKeys.find { it.code == s.keyCode }?.label ?: "Code ${s.keyCode}"}"
-                        MacroStepType.CTRL_COMBO -> "Ctrl + ${s.payload}"
-                        MacroStepType.DELAY -> "Wait ${s.delayMs}ms"
-                    }
-                    Text(
-                        text = "• $stepDesc",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
+            // Line 2: Content / Prompt / Code / Docstring + compact keybar pin toggle
+            Spacer(modifier = Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
-                        checked = macro.addedToKeybar,
-                        onCheckedChange = onToggleKeybar
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (macro.addedToKeybar) "On Keybar" else "Hidden",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                val docstringOrOutput = buildString {
+                    if (entry.description.isNotBlank()) append(entry.description)
+                    if (entry.output.isNotBlank() && !entry.description.equals(entry.output, ignoreCase = true)) {
+                        if (isNotEmpty()) append(" • ")
+                        append(entry.output.replace("\n", " ↵ "))
+                    }
                 }
-
-                Button(
-                    onClick = onExecute,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(34.dp)
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Trigger Now", fontSize = 12.sp)
-                }
+                Text(
+                    text = docstringOrOutput,
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (entry.pinToKeybar) "★ Keybar" else "☆ Keybar",
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (entry.pinToKeybar) Color(0xFF38BDF8) else MaterialTheme.colorScheme.outline,
+                    modifier = Modifier
+                        .clickable { onToggleKeybar(!entry.pinToKeybar) }
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun CreateOrEditMacroDialog(
-    initialMacro: MacroEntity? = null,
-    onSave: (MacroEntity) -> Unit,
+private fun CreateOrEditShortcutDialog(
+    initialEntry: ShortcutEntry?,
+    onSave: (ShortcutEntry) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf(initialMacro?.name ?: "") }
-    var shortcut by remember { mutableStateOf(initialMacro?.shortcutLabel ?: "") }
-    var colorHex by remember { mutableStateOf(initialMacro?.colorHex ?: "#38BDF8") }
-
-    val steps = remember {
-        mutableStateListOf<MacroStep>().apply {
-            if (initialMacro != null) {
-                addAll(initialMacro.parseSteps())
-            } else {
-                add(MacroStep(MacroStepType.SEND_TEXT, "git status"))
-                add(MacroStep(MacroStepType.PRESS_KEY, keyCode = KittyProtocol.KEY_ENTER))
-            }
-        }
+    var name by remember { mutableStateOf(initialEntry?.name ?: "") }
+    var description by remember { mutableStateOf(initialEntry?.description ?: "") }
+    var type by remember { mutableStateOf(initialEntry?.type ?: ShortcutPayloadType.SNIPPET) }
+    var category by remember {
+        mutableStateOf(
+            if ((initialEntry?.type ?: ShortcutPayloadType.SNIPPET) == ShortcutPayloadType.ACTION)
+                PaletteCategory.IN_APP
+            else
+                PaletteCategory.IN_SERVER
+        )
     }
+    var shortcut by remember { mutableStateOf(initialEntry?.shortcut ?: "") }
+    var output by remember {
+        mutableStateOf(
+            initialEntry?.output ?: when (type) {
+                ShortcutPayloadType.ACTION -> InAppActionId.NEW_TERMINAL.actionId
+                ShortcutPayloadType.ANSI -> ShortcutsYamlManager.ansiKeycodeCatalog.first().codeId
+                ShortcutPayloadType.SNIPPET -> ""
+            }
+        )
+    }
+    var autoExecute by remember { mutableStateOf(initialEntry?.autoExecute ?: true) }
+    var pinToKeybar by remember { mutableStateOf(initialEntry?.pinToKeybar ?: false) }
 
-    var selectedKittyKeyToInsert by remember { mutableStateOf(KittyProtocol.allKittyKeys.first()) }
-    var kittyKeyMenuExpanded by remember { mutableStateOf(false) }
+    var actionDropdownExpanded by remember { mutableStateOf(false) }
+    var ansiDropdownExpanded by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initialMacro == null) "New Terminal Macro" else "Edit Macro") },
+        title = {
+            Text(
+                text = if (initialEntry == null) "Create Shortcut" else "Edit Shortcut",
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Scope Selection: Strictly either In App Command or In Server Command
+                Text("Command Scope (Mutually Exclusive):", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = category == PaletteCategory.IN_APP,
+                        onClick = {
+                            category = PaletteCategory.IN_APP
+                            type = ShortcutPayloadType.ACTION
+                            if (InAppActionId.fromId(output) == null) {
+                                output = InAppActionId.NEW_TERMINAL.actionId
+                            }
+                        },
+                        label = { Text("In App Command", fontSize = 11.5.sp) }
+                    )
+                    FilterChip(
+                        selected = category == PaletteCategory.IN_SERVER,
+                        onClick = {
+                            category = PaletteCategory.IN_SERVER
+                            if (type == ShortcutPayloadType.ACTION) {
+                                type = ShortcutPayloadType.SNIPPET
+                                output = ""
+                            }
+                        },
+                        label = { Text("In Server Command", fontSize = 11.5.sp) }
+                    )
+                }
+
                 OutlinedTextField(
                     value = name,
-                    onValueChange = {
-                        name = it
-                        if (shortcut.isEmpty() && it.isNotEmpty()) {
-                            shortcut = it.take(4).uppercase()
-                        }
-                    },
-                    label = { Text("Macro Name (e.g. Git Pull)") },
+                    onValueChange = { name = it },
+                    label = { Text("Plaintext Name *") },
+                    placeholder = { Text("e.g. Split Right, Deploy Staging") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("shortcut_creator_name_input")
+                )
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Docstring / Description") },
+                    placeholder = { Text("Shown on 2nd line in Command Palette") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = shortcut,
-                        onValueChange = { shortcut = it.take(6) },
-                        label = { Text("Keybar Label (Max 6)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = colorHex,
-                        onValueChange = { colorHex = it },
-                        label = { Text("Color Hex") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Text("Macro Steps Sequence:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-
-                for (idx in steps.indices) {
-                    val step = steps[idx]
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("${idx + 1}.", fontSize = 12.sp, modifier = Modifier.width(20.dp))
-                        when (step.type) {
-                            MacroStepType.SEND_TEXT -> {
-                                OutlinedTextField(
-                                    value = step.payload,
-                                    onValueChange = { steps[idx] = step.copy(payload = it) },
-                                    label = { Text("Send Command Text") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            MacroStepType.PRESS_KEY -> {
-                                val label = KittyProtocol.allKittyKeys.find { it.code == step.keyCode }?.label ?: "Key ${step.keyCode}"
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f).height(48.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                        Text("Kitty Key: $label", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                                    }
-                                }
-                            }
-                            MacroStepType.CTRL_COMBO -> {
-                                OutlinedTextField(
-                                    value = step.payload,
-                                    onValueChange = { steps[idx] = step.copy(payload = it.take(1)) },
-                                    label = { Text("Ctrl + Key (e.g. c)") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            MacroStepType.DELAY -> {
-                                OutlinedTextField(
-                                    value = step.delayMs.toString(),
-                                    onValueChange = { steps[idx] = step.copy(delayMs = it.toLongOrNull() ?: 200L) },
-                                    label = { Text("Pause (ms)") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        IconButton(onClick = { if (steps.size > 1) steps.removeAt(idx) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Remove step", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Step Adder Buttons
-                Text("Add Next Step:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = shortcut,
+                    onValueChange = { shortcut = it },
+                    label = { Text("Shortcut Key Combo (Optional)") },
+                    placeholder = { Text("e.g. Ctrl+R, Alt+0") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("shortcut_creator_chord_input")
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(
-                        onClick = { steps.add(MacroStep(MacroStepType.SEND_TEXT, "")) },
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Text("+ Text", fontSize = 11.sp)
-                    }
-                    Button(
-                        onClick = { steps.add(MacroStep(MacroStepType.PRESS_KEY, keyCode = selectedKittyKeyToInsert.code)) },
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Text("+ Kitty Key", fontSize = 11.sp)
-                    }
-                    Button(
-                        onClick = { steps.add(MacroStep(MacroStepType.CTRL_COMBO, payload = "c")) },
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Text("+ Ctrl+C", fontSize = 11.sp)
-                    }
-                    Button(
-                        onClick = { steps.add(MacroStep(MacroStepType.DELAY, delayMs = 300L)) },
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Text("+ Wait", fontSize = 11.sp)
+                    listOf("Ctrl+", "Alt+", "Shift+").forEach { modPrefix ->
+                        FilterChip(
+                            selected = shortcut.contains(modPrefix, ignoreCase = true),
+                            onClick = {
+                                if (!shortcut.contains(modPrefix, ignoreCase = true)) {
+                                    shortcut = modPrefix + shortcut
+                                }
+                            },
+                            label = { Text("+ $modPrefix", fontSize = 11.sp) }
+                        )
                     }
                 }
 
-                // Dropdown to choose which Kitty Protocol key to insert
-                ExposedDropdownMenuBox(
-                    expanded = kittyKeyMenuExpanded,
-                    onExpandedChange = { kittyKeyMenuExpanded = it }
-                ) {
-                    OutlinedTextField(
-                        value = "${selectedKittyKeyToInsert.label} (${selectedKittyKeyToInsert.category})",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Choose Kitty Functional Key") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = kittyKeyMenuExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = kittyKeyMenuExpanded,
-                        onDismissRequest = { kittyKeyMenuExpanded = false }
-                    ) {
-                        for (k in KittyProtocol.allKittyKeys) {
-                            DropdownMenuItem(
-                                text = { Text("${k.label} - ${k.category}") },
-                                onClick = {
-                                    selectedKittyKeyToInsert = k
-                                    kittyKeyMenuExpanded = false
+                if (category == PaletteCategory.IN_SERVER) {
+                    Text("Server Payload Type:", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = type == ShortcutPayloadType.SNIPPET,
+                            onClick = { type = ShortcutPayloadType.SNIPPET },
+                            label = { Text("Shell / Prompt / Code", fontSize = 11.5.sp) }
+                        )
+                        FilterChip(
+                            selected = type == ShortcutPayloadType.ANSI,
+                            onClick = {
+                                type = ShortcutPayloadType.ANSI
+                                if (ShortcutsYamlManager.ansiKeycodeCatalog.none { it.codeId == output }) {
+                                    output = ShortcutsYamlManager.ansiKeycodeCatalog.first().codeId
                                 }
+                            },
+                            label = { Text("ANSI / Tmux Keycode", fontSize = 11.5.sp) }
+                        )
+                    }
+                }
+
+                when (type) {
+                    ShortcutPayloadType.ACTION -> {
+                        val currentAction = InAppActionId.fromId(output) ?: InAppActionId.NEW_TERMINAL
+                        ExposedDropdownMenuBox(
+                            expanded = actionDropdownExpanded,
+                            onExpandedChange = { actionDropdownExpanded = it }
+                        ) {
+                            OutlinedTextField(
+                                value = "${currentAction.title} (${currentAction.actionId})",
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Select In-App Action") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = actionDropdownExpanded) },
+                                modifier = Modifier.menuAnchor().fillMaxWidth()
                             )
+                            ExposedDropdownMenu(
+                                expanded = actionDropdownExpanded,
+                                onDismissRequest = { actionDropdownExpanded = false }
+                            ) {
+                                InAppActionId.entries.forEach { act ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(act.title, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                                Text(act.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        },
+                                        onClick = {
+                                            output = act.actionId
+                                            if (name.isBlank()) name = act.title
+                                            if (description.isBlank()) description = act.description
+                                            actionDropdownExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    ShortcutPayloadType.ANSI -> {
+                        val currentAnsi = ShortcutsYamlManager.ansiKeycodeCatalog.firstOrNull { it.codeId == output }
+                        ExposedDropdownMenuBox(
+                            expanded = ansiDropdownExpanded,
+                            onExpandedChange = { ansiDropdownExpanded = it }
+                        ) {
+                            OutlinedTextField(
+                                value = currentAnsi?.let { "${it.codeId} — ${it.label}" } ?: output,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Choose from ANSI Keycode Reference") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = ansiDropdownExpanded) },
+                                modifier = Modifier.menuAnchor().fillMaxWidth()
+                            )
+                            ExposedDropdownMenu(
+                                expanded = ansiDropdownExpanded,
+                                onDismissRequest = { ansiDropdownExpanded = false }
+                            ) {
+                                ShortcutsYamlManager.ansiKeycodeCatalog.forEach { ansi ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text("${ansi.codeId} (${ansi.escapedSequence})", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp)
+                                                Text("${ansi.label} • ${ansi.description}", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        },
+                                        onClick = {
+                                            output = ansi.codeId
+                                            if (name.isBlank()) name = ansi.label
+                                            if (description.isBlank()) description = ansi.description
+                                            ansiDropdownExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = output,
+                            onValueChange = { output = it },
+                            label = { Text("ANSI Keycode ID or Raw Sequence (e.g. \\x1b[A)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    ShortcutPayloadType.SNIPPET -> {
+                        OutlinedTextField(
+                            value = output,
+                            onValueChange = { output = it },
+                            label = { Text("Content / Prompt / Code Snippet *") },
+                            placeholder = { Text("e.g. tmux new-session -A -s main") },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth().testTag("shortcut_creator_output_input")
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (autoExecute) "Execute Immediately (Enter)" else "Paste Only (No Enter)",
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = autoExecute,
+                                onCheckedChange = { autoExecute = it },
+                                modifier = Modifier.testTag("shortcut_creator_auto_execute_switch")
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Pin to Keybar Above Keyboard", fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                    Switch(
+                        checked = pinToKeybar,
+                        onCheckedChange = { pinToKeybar = it }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = name.isNotBlank() && output.isNotBlank(),
+                onClick = {
+                    val resolvedScope = if (type == ShortcutPayloadType.ACTION) PaletteCategory.IN_APP else PaletteCategory.IN_SERVER
+                    val entry = ShortcutEntry(
+                        id = initialEntry?.id ?: UUID.randomUUID().toString(),
+                        name = name.trim(),
+                        description = description.trim(),
+                        category = resolvedScope,
+                        shortcut = shortcut.trim(),
+                        type = type,
+                        output = output.trim(),
+                        autoExecute = autoExecute,
+                        pinToKeybar = pinToKeybar,
+                        terminalOnly = resolvedScope == PaletteCategory.IN_SERVER ||
+                            InAppActionId.fromId(output.trim())?.terminalOnly == true
+                    )
+                    onSave(entry)
+                },
+                modifier = Modifier.testTag("shortcut_creator_save_button")
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun AnsiKeycodeReferenceDialog(
+    onCreateShortcutFromAnsi: (AnsiKeycodeEntry) -> Unit,
+    onCopyCodeId: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var filterQuery by remember { mutableStateOf("") }
+    val filteredCatalog = remember(filterQuery) {
+        val q = filterQuery.trim().lowercase()
+        if (q.isEmpty()) ShortcutsYamlManager.ansiKeycodeCatalog
+        else ShortcutsYamlManager.ansiKeycodeCatalog.filter {
+            it.codeId.lowercase().contains(q) ||
+                it.label.lowercase().contains(q) ||
+                it.description.lowercase().contains(q) ||
+                it.category.lowercase().contains(q)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text("ANSI Keycode Reference Catalog", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(
+                    text = "All symbolic ANSI keycodes embedded in shortcuts.yml",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = filterQuery,
+                    onValueChange = { filterQuery = it },
+                    placeholder = { Text("Filter ANSI keycodes (e.g. TMUX, F1, CTRL)...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                ) {
+                    items(filteredCatalog, key = { it.codeId }) { ansi ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onCreateShortcutFromAnsi(ansi) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = ansi.codeId,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = ansi.escapedSequence,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF10B981)
+                                        )
+                                    }
+                                    Text(
+                                        text = "${ansi.label} — ${ansi.description}",
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onCopyCodeId(ansi.codeId) },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.ContentCopy,
+                                        contentDescription = "Copy ANSI ID",
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            Button(
-                enabled = name.isNotBlank(),
-                onClick = {
-                    val macro = (initialMacro ?: MacroEntity.createWithSteps(name, shortcut, steps, colorHex)).copy(
-                        name = name.trim(),
-                        shortcutLabel = shortcut.trim().ifEmpty { name.take(4).uppercase() },
-                        stepsJson = org.json.JSONArray().apply {
-                            for (s in steps) put(s.toJson())
-                        }.toString(),
-                        colorHex = colorHex
-                    )
-                    onSave(macro)
-                }
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
+@Composable
+private fun YamlInspectAndPasteDialog(
+    yamlContent: String,
+    onApplyYaml: (String) -> Unit,
+    onShareYaml: () -> Unit,
+    onResetDefaults: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var editableYaml by remember(yamlContent) { mutableStateOf(yamlContent) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Save Macro")
+                Text("shortcuts.yml Configuration", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                IconButton(onClick = onResetDefaults) {
+                    Icon(Icons.Default.Restore, contentDescription = "Reset Defaults")
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Inspect, paste, or export your shortcuts.yml file (includes the full ANSI keycodes catalog and all searchable shortcuts).",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = editableYaml,
+                    onValueChange = { editableYaml = it },
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp
+                    ),
+                    minLines = 10,
+                    maxLines = 16,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("yaml_raw_editor_input")
+                )
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onShareYaml) {
+                    Text("Share YAML")
+                }
+                Button(onClick = { onApplyYaml(editableYaml) }) {
+                    Text("Save YAML")
+                }
             }
         },
         dismissButton = {

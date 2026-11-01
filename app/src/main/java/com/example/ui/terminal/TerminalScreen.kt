@@ -187,6 +187,9 @@ fun TerminalScreen(
     onOpenEditorWithPath: (String) -> Unit = { onOpenEditor() },
     onOpenAgents: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onOpenShortcutsManager: () -> Unit = {},
+    onOpenCommandPalette: (() -> Unit)? = null,
+    onExecuteGlobalShortcut: ((com.example.data.shortcuts.ShortcutEntry) -> Unit)? = null,
     onNavigateToSavedSessions: () -> Unit = {},
     initialSharedPrompt: String? = null,
     onConsumeSharedPrompt: () -> Unit = {},
@@ -228,13 +231,16 @@ fun TerminalScreen(
         com.example.data.agents.AgentRepository.shared.syncFromTabs(tabs)
     }
 
-    // Persistent typography & notification settings
+    // Persistent typography, notification & shortcuts.yml settings
     LaunchedEffect(Unit) {
         TerminalFontManager.init(context)
         TerminalNotificationManager.init(context)
+        com.example.data.shortcuts.ShortcutsYamlManager.init(context)
     }
     val typographyConfig by TerminalFontManager.configFlow.collectAsState()
     val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
+    val paletteTriggerConfig by com.example.data.shortcuts.ShortcutsYamlManager.triggerConfigFlow.collectAsState()
+    val yamlShortcuts by com.example.data.shortcuts.ShortcutsYamlManager.shortcutsFlow.collectAsState()
     val latestInAppAlert by TerminalNotificationManager.latestInAppAlert.collectAsState()
 
     // Synchronize OSC 9 policies & remote macro lookup across tabs
@@ -275,7 +281,65 @@ fun TerminalScreen(
     var pendingMultilinePasteText by remember { mutableStateOf<String?>(null) }
     var showCommandMenuOverlay by remember { mutableStateOf(false) }
     var commandMenuInitialTab by remember { mutableIntStateOf(0) }
+    var showLocalCommandPalette by remember { mutableStateOf(false) }
     var pendingHyperlinkConfirmation by remember { mutableStateOf<ResolvedHyperlink?>(null) }
+
+    fun launchCommandPalette() {
+        if (onOpenCommandPalette != null) {
+            onOpenCommandPalette()
+        } else {
+            showLocalCommandPalette = true
+        }
+    }
+
+    fun executeShortcutEntry(entry: com.example.data.shortcuts.ShortcutEntry) {
+        when (entry.type) {
+            com.example.data.shortcuts.ShortcutPayloadType.ACTION -> {
+                when (com.example.data.shortcuts.InAppActionId.fromId(entry.output)) {
+                    com.example.data.shortcuts.InAppActionId.SPLIT_TERMINAL -> {
+                        if (tabs.size >= 2) {
+                            splitPaneLayout = when (splitPaneLayout) {
+                                SplitPaneLayout.NONE -> SplitPaneLayout.HORIZONTAL
+                                SplitPaneLayout.HORIZONTAL -> SplitPaneLayout.VERTICAL
+                                SplitPaneLayout.VERTICAL -> SplitPaneLayout.NONE
+                            }
+                            if (splitPaneLayout != SplitPaneLayout.NONE && secondarySplitTabId == null) {
+                                secondarySplitTabId = tabs.firstOrNull { it.id != activeTabId }?.id
+                            }
+                        } else {
+                            val newTab = sessionManager.createTestingSession("Shell ${tabs.size + 1}")
+                            secondarySplitTabId = newTab.id
+                            splitPaneLayout = SplitPaneLayout.HORIZONTAL
+                        }
+                    }
+                    com.example.data.shortcuts.InAppActionId.SEARCH_SCROLLBACK -> {
+                        showScrollbackSearchBar = true
+                    }
+                    com.example.data.shortcuts.InAppActionId.VOICE_PROMPT_COMPOSER -> {
+                        commandMenuInitialTab = 0
+                        showCommandMenuOverlay = true
+                    }
+                    com.example.data.shortcuts.InAppActionId.CLEAR_TERMINAL -> {
+                        activeTab?.buffer?.eraseScreen(2)
+                        activeTab?.buffer?.cursorRow = 0
+                        activeTab?.buffer?.cursorCol = 0
+                        activeTab?.buffer?.markAllDirty()
+                    }
+                    else -> {
+                        onExecuteGlobalShortcut?.invoke(entry)
+                    }
+                }
+            }
+            com.example.data.shortcuts.ShortcutPayloadType.ANSI -> {
+                val bytes = com.example.data.shortcuts.ShortcutsYamlManager.resolveAnsiPayloadBytes(entry.output)
+                sessionManager.sendBytesToActiveTab(bytes, normalizeNewlinesToCr = false)
+            }
+            com.example.data.shortcuts.ShortcutPayloadType.SNIPPET -> {
+                val payload = if (entry.autoExecute) "${entry.output}\r" else entry.output
+                sessionManager.sendTextToActiveTab(payload)
+            }
+        }
+    }
 
     LaunchedEffect(initialSharedPrompt) {
         if (!initialSharedPrompt.isNullOrBlank()) {
@@ -288,9 +352,8 @@ fun TerminalScreen(
     val fallbackOscFlow = remember { MutableStateFlow(OscSessionSnapshot()) }
     val oscSnapshot by (activeTab?.buffer?.oscState?.snapshot ?: fallbackOscFlow).collectAsState()
 
-    val shortcutLabel = remember(notificationConfig.commandMenuShortcutKey, notificationConfig.commandMenuRequiresCtrl) {
-        val keyChar = notificationConfig.commandMenuShortcutKey.uppercase().ifEmpty { "P" }
-        if (notificationConfig.commandMenuRequiresCtrl) "Ctrl+$keyChar" else keyChar
+    val shortcutLabel = remember(paletteTriggerConfig) {
+        paletteTriggerConfig.formatKeyboardShortcutBadge()
     }
 
     // Persistent customisable keybar keys
@@ -683,39 +746,38 @@ fun TerminalScreen(
 
                 Spacer(modifier = Modifier.width(2.dp))
 
-                // Command Menu Overlay Shortcut Button (Ctrl+P by default)
-                Surface(
-                    onClick = {
-                        commandMenuInitialTab = 0
-                        showCommandMenuOverlay = true
-                    },
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .height(26.dp)
-                        .testTag("open_command_menu_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                // Command Palette Shortcut Button on Top Bar (controlled by Settings)
+                if (paletteTriggerConfig.topBarButtonEnabled) {
+                    Surface(
+                        onClick = { launchCommandPalette() },
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .height(26.dp)
+                            .testTag("open_command_menu_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Terminal,
-                            contentDescription = "Command Menu Overlay",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = shortcutLabel,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Terminal,
+                                contentDescription = "Command Palette",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = shortcutLabel,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
-                }
 
-                Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
 
                 // Clear screen button
                 IconButton(
@@ -1305,30 +1367,53 @@ fun TerminalScreen(
                 BasicTextField(
                     value = imeFieldValue,
                     onValueChange = { newValue ->
-                        val shortcutChar = notificationConfig.commandMenuShortcutKey.uppercase().firstOrNull() ?: 'P'
+                        val shortcutChar = paletteTriggerConfig.shortcutKey.uppercase().firstOrNull() ?: 'P'
                         val rawDiff = if (newValue.text.startsWith(TERMINAL_IME_SENTINEL)) {
                             newValue.text.substring(TERMINAL_IME_SENTINEL.length)
                         } else {
                             newValue.text.replace(TERMINAL_IME_SENTINEL, "")
                         }
-                        val matchesShortcut = rawDiff.length == 1 &&
+                        val matchesShortcut = paletteTriggerConfig.keyboardShortcutEnabled &&
+                            rawDiff.length == 1 &&
                             rawDiff[0].uppercaseChar() == shortcutChar &&
-                            (!notificationConfig.commandMenuRequiresCtrl || isCtrlActive)
+                            (!paletteTriggerConfig.requiresCtrl || isCtrlActive) &&
+                            (!paletteTriggerConfig.requiresAlt || isAltActive) &&
+                            (!paletteTriggerConfig.requiresShift || isShiftActive)
 
                         if (matchesShortcut) {
                             modifierMachine.clearAll()
                             syncModifierStates()
-                            showCommandMenuOverlay = true
+                            launchCommandPalette()
                         } else {
-                            processTerminalImeInput(
-                                newText = newValue.text,
-                                isCtrlActive = isCtrlActive,
-                                isAltActive = isAltActive,
-                                onClearModifiers = {
-                                    consumeLatchedModifiers()
-                                },
-                                sessionManager = sessionManager
-                            )
+                            val composeKey = if (rawDiff.length == 1) {
+                                com.example.data.shortcuts.ShortcutsYamlManager.parseComposeKey(rawDiff)
+                            } else null
+                            val matchedYamlShortcut = if (composeKey != null && (isCtrlActive || isAltActive)) {
+                                com.example.data.shortcuts.ShortcutsYamlManager.findMatchingShortcutByKeyChord(
+                                    key = composeKey,
+                                    ctrl = isCtrlActive,
+                                    alt = isAltActive,
+                                    shift = isShiftActive,
+                                    isTerminalOpen = true,
+                                    entries = yamlShortcuts
+                                )
+                            } else null
+
+                            if (matchedYamlShortcut != null) {
+                                modifierMachine.clearAll()
+                                syncModifierStates()
+                                executeShortcutEntry(matchedYamlShortcut)
+                            } else {
+                                processTerminalImeInput(
+                                    newText = newValue.text,
+                                    isCtrlActive = isCtrlActive,
+                                    isAltActive = isAltActive,
+                                    onClearModifiers = {
+                                        consumeLatchedModifiers()
+                                    },
+                                    sessionManager = sessionManager
+                                )
+                            }
                         }
                         imeFieldValue = TextFieldValue(
                             text = TERMINAL_IME_SENTINEL,
@@ -1361,20 +1446,34 @@ fun TerminalScreen(
                             val alt = isAltActive || keyEvent.isAltPressed
                             val shift = isShiftActive || keyEvent.isShiftPressed
 
-                            // Check configurable Command Menu Overlay shortcut (default Ctrl+P)
-                            val shortcutChar = notificationConfig.commandMenuShortcutKey.uppercase().firstOrNull() ?: 'P'
-                            val expectedKey = when (shortcutChar) {
-                                'P' -> Key.P
-                                'K' -> Key.K
-                                'O' -> Key.O
-                                'B' -> Key.B
-                                ' ' -> Key.Spacebar
-                                else -> Key.P
-                            }
-                            if (keyEvent.key == expectedKey && (!notificationConfig.commandMenuRequiresCtrl || ctrl)) {
+                            // 1. Check configurable Command Palette launch shortcut
+                            if (com.example.data.shortcuts.ShortcutsYamlManager.matchesPaletteLaunchTrigger(
+                                    config = paletteTriggerConfig,
+                                    key = keyEvent.key,
+                                    ctrl = ctrl,
+                                    alt = alt,
+                                    shift = shift
+                                )
+                            ) {
                                 modifierMachine.clearAll()
                                 syncModifierStates()
-                                showCommandMenuOverlay = true
+                                launchCommandPalette()
+                                return@onPreviewKeyEvent true
+                            }
+
+                            // 2. Check user & built-in shortcuts from shortcuts.yml
+                            val matchedYamlEntry = com.example.data.shortcuts.ShortcutsYamlManager.findMatchingShortcutByKeyChord(
+                                key = keyEvent.key,
+                                ctrl = ctrl,
+                                alt = alt,
+                                shift = shift,
+                                isTerminalOpen = true,
+                                entries = yamlShortcuts
+                            )
+                            if (matchedYamlEntry != null) {
+                                modifierMachine.clearAll()
+                                syncModifierStates()
+                                executeShortcutEntry(matchedYamlEntry)
                                 return@onPreviewKeyEvent true
                             }
 
@@ -1914,11 +2013,14 @@ fun TerminalScreen(
                 syncModifierStates()
             },
             onKeySend = { unicodeKey ->
-                val shortcutChar = notificationConfig.commandMenuShortcutKey.uppercase().firstOrNull() ?: 'P'
-                if (isCtrlActive && unicodeKey.toChar().uppercaseChar() == shortcutChar) {
+                val shortcutChar = paletteTriggerConfig.shortcutKey.uppercase().firstOrNull() ?: 'P'
+                if (paletteTriggerConfig.keyboardShortcutEnabled &&
+                    (!paletteTriggerConfig.requiresCtrl || isCtrlActive) &&
+                    unicodeKey.toChar().uppercaseChar() == shortcutChar
+                ) {
                     modifierMachine.clearAll()
                     syncModifierStates()
-                    showCommandMenuOverlay = true
+                    launchCommandPalette()
                     return@QuickKeysBar
                 }
                 sessionManager.sendKeyToActiveTab(
@@ -1940,6 +2042,12 @@ fun TerminalScreen(
             onTriggerMacro = { macroId ->
                 executeMacro(macroId)
             },
+            pinnedShortcuts = yamlShortcuts.filter { it.pinToKeybar },
+            onTriggerShortcutEntry = { entry ->
+                executeShortcutEntry(entry)
+            },
+            showCommandPaletteButton = paletteTriggerConfig.keybarButtonEnabled,
+            onOpenCommandPalette = { launchCommandPalette() },
             onOpenCustomize = {
                 showCustomizeKeybarSheet = true
             }
@@ -2107,7 +2215,7 @@ fun TerminalScreen(
         )
     }
 
-    // Ctrl+P Command Menu Overlay (Paste Mode + Voice Input + Snippets + Tmux Controls + Status & OSC Inspector)
+    // Voice Dictation, Multi-Line Paste & OSC Inspector Overlay
     if (showCommandMenuOverlay) {
         TerminalCommandMenuOverlay(
             shortcutLabel = shortcutLabel,
@@ -2133,6 +2241,27 @@ fun TerminalScreen(
                 sessionManager.sendBytesToActiveTab(bytes, normalizeNewlinesToCr = false)
             },
             onDismiss = { showCommandMenuOverlay = false }
+        )
+    }
+
+    // Fallback Global Command Palette when TerminalScreen is hosted standalone
+    if (showLocalCommandPalette) {
+        com.example.ui.palette.GlobalCommandPaletteOverlay(
+            isTerminalOpen = tabs.isNotEmpty(),
+            onExecuteEntry = { entry ->
+                showLocalCommandPalette = false
+                executeShortcutEntry(entry)
+            },
+            onOpenShortcutManager = {
+                showLocalCommandPalette = false
+                onOpenShortcutsManager()
+            },
+            onOpenVoiceAndPasteSheet = {
+                showLocalCommandPalette = false
+                commandMenuInitialTab = 0
+                showCommandMenuOverlay = true
+            },
+            onDismiss = { showLocalCommandPalette = false }
         )
     }
 

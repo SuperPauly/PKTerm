@@ -1,6 +1,6 @@
 {
-  "summary":  "Phased execution blueprint restructuring the 5-tier PKTerm roadmap into 22 small, dependency-ordered, checkbox-tracked Phases with unit test gates, ready to be written to ROADMAP.md upon approval.",
-  "updatedAt":  "2026-10-27T06:54:43.049591852Z",
+  "summary":  "Implementation plan for the Global Command Palette and shortcuts.yml Overhaul in VT-Neo, covering the YAML schema & ANSI keycode reference catalog, Visual Shortcut Creator & Manager UI with YAML import/export, configurable multi-method launch triggers in Settings, and the global Command Palette overlay matching the provided UI design.",
+  "updatedAt":  "2026-11-01T05:43:31.933267106Z",
   "requestFeedback":  true,
   "userFacing":  true
 }
