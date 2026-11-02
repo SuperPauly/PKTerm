@@ -22,8 +22,21 @@ android {
     applicationId = "com.aistudio.vtneo.terminal"
     minSdk = 24
     targetSdk = 36
-    versionCode = 11
-    versionName = "1.11.0"
+    val versionPropsText = providers
+      .fileContents(rootProject.layout.projectDirectory.file("version.properties"))
+      .asText
+      .orNull
+    val fileVersionCode = versionPropsText
+      ?.lineSequence()
+      ?.firstOrNull { it.startsWith("VERSION_CODE=") }
+      ?.substringAfter("VERSION_CODE=")
+      ?.trim()
+      ?.toIntOrNull()
+      ?: 100
+    val overrideVersionCode = providers.gradleProperty("versionCodeOverride").orNull?.toIntOrNull()
+    val resolvedVersionCode = maxOf(overrideVersionCode ?: fileVersionCode, 100)
+    versionCode = resolvedVersionCode
+    versionName = "1.${resolvedVersionCode}.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

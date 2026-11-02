@@ -1,13 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Provision ARM64 (arm64-v8a / aarch64) binaries & Alpine Linux minirootfs for Android W^X execution
+# Provision ARM64 (arm64-v8a / aarch64) binaries, Alpine Linux minirootfs, and monotonic versionCode
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 JNILIBS_DIR="${ROOT_DIR}/app/src/main/jniLibs/arm64-v8a"
 ASSETS_DIR="${ROOT_DIR}/app/src/main/assets"
+VERSION_FILE="${ROOT_DIR}/version.properties"
 
 mkdir -p "${JNILIBS_DIR}"
 mkdir -p "${ASSETS_DIR}"
+
+# 0a. Ensure debug.keystore is present if debug.keystore.base64 exists (never overwrite existing debug.keystore)
+if [ ! -f "${ROOT_DIR}/debug.keystore" ] && [ -f "${ROOT_DIR}/debug.keystore.base64" ]; then
+    base64 -d "${ROOT_DIR}/debug.keystore.base64" > "${ROOT_DIR}/debug.keystore"
+    echo "[setupEmbeddedLinux] Restored debug.keystore from debug.keystore.base64"
+fi
+
+# 0b. Increment VERSION_CODE in version.properties so every new APK iteration can update in-place cleanly
+CURRENT_VER=100
+if [ -f "${VERSION_FILE}" ]; then
+    PARSED_VER="$(grep -E '^VERSION_CODE=' "${VERSION_FILE}" | head -n 1 | cut -d'=' -f2 | tr -dc '0-9' || true)"
+    if [ -n "${PARSED_VER}" ] && [ "${PARSED_VER}" -ge 100 ]; then
+        CURRENT_VER="${PARSED_VER}"
+    fi
+fi
+NEXT_VER=$((CURRENT_VER + 1))
+printf "VERSION_CODE=%d\n" "${NEXT_VER}" > "${VERSION_FILE}"
+echo "[setupEmbeddedLinux] Incremented APK VERSION_CODE to ${NEXT_VER}"
 
 BUSYBOX_OUT="${JNILIBS_DIR}/libbusybox.so"
 PROOT_OUT="${JNILIBS_DIR}/libproot.so"
@@ -16,8 +35,30 @@ ALPINE_OUT="${ASSETS_DIR}/alpine-minirootfs.tar.gz"
 
 ALPINE_VERSION="3.20.3"
 ALPINE_URL="https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/alpine-minirootfs-${ALPINE_VERSION}-aarch64.tar.gz"
-BUSYBOX_URL="https://busybox.net/downloads/binaries/1.31.0-defconfig-multiarch-musl/busybox-armv8l"
+BUSYBOX_APK_URL="https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/busybox-static-1.36.1-r31.apk"
 PROOT_URL="https://github.com/proot-me/proot/releases/download/v5.3.0/proot-v5.3.0-aarch64-static"
+
+is_valid_aarch64_elf() {
+    local file_path="$1"
+    if [ ! -s "${file_path}" ] || [ "$(wc -c < "${file_path}")" -le 1024 ]; then
+        return 1
+    fi
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - "${file_path}" << 'PYEOF'
+import sys, struct
+with open(sys.argv[1], "rb") as f:
+    hdr = f.read(20)
+if len(hdr) < 20 or hdr[:4] != b"\x7fELF":
+    sys.exit(1)
+ei_class = hdr[4]
+e_machine = struct.unpack_from("<H", hdr, 18)[0]
+# Must be 64-bit (ELFCLASS64 == 2) and EM_AARCH64 (183)
+sys.exit(0 if (ei_class == 2 and e_machine == 183) else 1)
+PYEOF
+        return $?
+    fi
+    return 0
+}
 
 download_file() {
     local url="$1"
@@ -50,25 +91,43 @@ download_file() {
     return 1
 }
 
-# 1. Provision libbusybox.so
-if ! download_file "${BUSYBOX_URL}" "${BUSYBOX_OUT}" "ARM64 static busybox (libbusybox.so)"; then
+# 1. Provision 64-bit aarch64 libbusybox.so (replace any 32-bit armv8l binary in arm64-v8a)
+if ! is_valid_aarch64_elf "${BUSYBOX_OUT}"; then
+    echo "[setupEmbeddedLinux] Provisioning true 64-bit aarch64 static busybox (libbusybox.so)..."
+    rm -f "${BUSYBOX_OUT}"
+    TMP_BB_DIR="$(mktemp -d)"
+    if download_file "${BUSYBOX_APK_URL}" "${TMP_BB_DIR}/busybox-static.apk" "Alpine aarch64 busybox-static APK"; then
+        tar -xzf "${TMP_BB_DIR}/busybox-static.apk" -C "${TMP_BB_DIR}" bin/busybox.static 2>/dev/null || true
+        if [ -s "${TMP_BB_DIR}/bin/busybox.static" ]; then
+            cp "${TMP_BB_DIR}/bin/busybox.static" "${BUSYBOX_OUT}"
+            chmod 0755 "${BUSYBOX_OUT}"
+            echo "[setupEmbeddedLinux] Extracted 64-bit aarch64 busybox.static ($(wc -c < "${BUSYBOX_OUT}") bytes)"
+        fi
+    fi
+    rm -rf "${TMP_BB_DIR}"
+fi
+
+if ! is_valid_aarch64_elf "${BUSYBOX_OUT}"; then
     echo "[setupEmbeddedLinux] Network download for libbusybox.so unavailable; creating fallback ARM64 ELF stub..."
     printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\267\000' > "${BUSYBOX_OUT}"
     chmod 0755 "${BUSYBOX_OUT}"
 fi
 
 # 2. Provision libproot.so
-if ! download_file "${PROOT_URL}" "${PROOT_OUT}" "ARM64 static proot (libproot.so)"; then
-    PROOT_ALT_URL="https://raw.githubusercontent.com/EXALAB/AnLinux-Resources/master/Scripts/Installer/Alpine/arm64/proot"
-    if ! download_file "${PROOT_ALT_URL}" "${PROOT_OUT}" "ARM64 static proot (mirror)"; then
-        echo "[setupEmbeddedLinux] Network download for libproot.so unavailable; creating fallback ARM64 ELF stub..."
-        printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\267\000' > "${PROOT_OUT}"
-        chmod 0755 "${PROOT_OUT}"
+if ! is_valid_aarch64_elf "${PROOT_OUT}"; then
+    rm -f "${PROOT_OUT}"
+    if ! download_file "${PROOT_URL}" "${PROOT_OUT}" "ARM64 static proot (libproot.so)"; then
+        PROOT_ALT_URL="https://raw.githubusercontent.com/EXALAB/AnLinux-Resources/master/Scripts/Installer/Alpine/arm64/proot"
+        if ! download_file "${PROOT_ALT_URL}" "${PROOT_OUT}" "ARM64 static proot (mirror)"; then
+            echo "[setupEmbeddedLinux] Network download for libproot.so unavailable; creating fallback ARM64 ELF stub..."
+            printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\267\000' > "${PROOT_OUT}"
+            chmod 0755 "${PROOT_OUT}"
+        fi
     fi
 fi
 
 # 2b. Extract embedded ARM64 proot-loader ELF into libproot_loader.so so PROOT_LOADER executes from nativeLibraryDir (W^X)
-if [ ! -s "${PROOT_LOADER_OUT}" ] && command -v python3 >/dev/null 2>&1 && [ -s "${PROOT_OUT}" ]; then
+if ! is_valid_aarch64_elf "${PROOT_LOADER_OUT}" && command -v python3 >/dev/null 2>&1 && [ -s "${PROOT_OUT}" ]; then
     python3 - "${PROOT_OUT}" "${PROOT_LOADER_OUT}" << 'PYEOF' || true
 import sys, struct
 data = open(sys.argv[1], "rb").read()
@@ -111,4 +170,4 @@ EOF
 fi
 
 echo "[setupEmbeddedLinux] Provisioning complete:"
-ls -lh "${BUSYBOX_OUT}" "${PROOT_OUT}" "${ALPINE_OUT}"
+ls -lh "${BUSYBOX_OUT}" "${PROOT_OUT}" "${PROOT_LOADER_OUT}" "${ALPINE_OUT}"

@@ -409,9 +409,22 @@ fun TerminalScreen(
         mutableStateOf(TextFieldValue(TERMINAL_IME_SENTINEL, TextRange(TERMINAL_IME_SENTINEL.length)))
     }
 
-    // Guard focusRequester so it only runs when BasicTextField is attached in composition
-    LaunchedEffect(activeTabId, activeTab != null) {
-        if (activeTab != null) {
+    val isModalOverlayActive = showThemeSheet ||
+        showFontSelectionSheet ||
+        showRenameDialog ||
+        showCustomizeKeybarSheet ||
+        showTranscriptSheet ||
+        showCopyOutputSheet ||
+        showPromptComposerSheet ||
+        showGitReviewSheet ||
+        showPortForwardingSheet ||
+        showScrollbackSearchBar ||
+        showCommandMenuOverlay ||
+        showLocalCommandPalette
+
+    // Guard focusRequester so it only runs when BasicTextField is attached in composition and no modal sheet is active
+    LaunchedEffect(activeTabId, activeTab != null, isModalOverlayActive) {
+        if (activeTab != null && !isModalOverlayActive) {
             activeTab.buffer.oscState.markTasks7501Seen()
             androidx.compose.runtime.withFrameNanos { }
             runCatching { focusRequester.requestFocus() }
@@ -1351,7 +1364,7 @@ fun TerminalScreen(
                     )
                 }
         ) {
-            if (activeTab != null) {
+            if (activeTab != null && !isModalOverlayActive) {
                 val sendEnterAction: () -> Unit = {
                     sessionManager.sendKeyToActiveTab(
                         unicodeKey = KittyProtocol.KEY_ENTER,
@@ -1367,6 +1380,12 @@ fun TerminalScreen(
                 BasicTextField(
                     value = imeFieldValue,
                     onValueChange = { newValue ->
+                        if (newValue.text == TERMINAL_IME_SENTINEL &&
+                            newValue.selection == TextRange(TERMINAL_IME_SENTINEL.length) &&
+                            newValue.composition == null
+                        ) {
+                            return@BasicTextField
+                        }
                         val shortcutChar = paletteTriggerConfig.shortcutKey.uppercase().firstOrNull() ?: 'P'
                         val rawDiff = if (newValue.text.startsWith(TERMINAL_IME_SENTINEL)) {
                             newValue.text.substring(TERMINAL_IME_SENTINEL.length)

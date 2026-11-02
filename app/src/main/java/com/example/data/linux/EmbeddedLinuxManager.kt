@@ -274,10 +274,8 @@ class EmbeddedLinuxManager(context: Context) {
                 if (!hasDropbear || !hasBash) {
                     updateStatus(
                         EmbeddedLinuxState.INSTALLING_PACKAGES,
-                        "Installing bash & dropbear via apk..."
+                        "Installing bash & dropbear packages..."
                     )
-                    onProgress?.invoke("First-boot setup: running `apk update && apk add --no-cache bash dropbear` inside PRoot...")
-
                     if (prootBin.exists()) {
                         prootBin.setExecutable(true, false)
                     }
@@ -286,8 +284,20 @@ class EmbeddedLinuxManager(context: Context) {
                     }
                     prootTmpDir.mkdirs()
 
-                    var installedViaProot = false
-                    if (prootBin.exists() && prootBin.length() > 1024L) {
+                    // Unpack official Alpine v3.20 aarch64 .apk tarballs via nativeLibraryDir/libbusybox.so first
+                    // (fast, zero ptrace overhead, and avoids SELinux app_data_file execute audit warnings)
+                    runCatching {
+                        onProgress?.invoke("Installing Alpine aarch64 bash & dropbear packages into rootfs...")
+                        installAlpinePackagesDirectly(onProgress)
+                    }.onFailure { e ->
+                        Log.w(TAG, "Direct package unpack warning: ${e.message}")
+                    }
+
+                    val installedDirectly = (dropbearFile.exists() || dropbearFile.parentFile?.list()?.contains("dropbear") == true) &&
+                        (bashFile.exists() || bashFile.parentFile?.list()?.contains("bash") == true)
+
+                    if (!installedDirectly && prootBin.exists() && prootBin.length() > 1024L) {
+                        onProgress?.invoke("Running `apk update && apk add --no-cache bash dropbear` inside PRoot...")
                         val installCommand = buildProotCommand(
                             "/bin/sh",
                             "-c",
@@ -316,16 +326,6 @@ class EmbeddedLinuxManager(context: Context) {
                         }.onFailure { e ->
                             Log.w(TAG, "PRoot apk install warning: ${e.message}")
                         }
-
-                        installedViaProot = (dropbearFile.exists() || dropbearFile.parentFile?.list()?.contains("dropbear") == true) &&
-                            (bashFile.exists() || bashFile.parentFile?.list()?.contains("bash") == true)
-                    }
-
-                    // Fallback: if PRoot apk failed (e.g., due to Android seccomp/chown in apk),
-                    // fetch and unpack the official Alpine v3.20 aarch64 .apk tarballs directly into rootfsDir
-                    if (!installedViaProot) {
-                        onProgress?.invoke("Unpacking official Alpine aarch64 bash & dropbear packages into rootfs...")
-                        installAlpinePackagesDirectly(onProgress)
                     }
                 } else {
                     dropbearEtcDir.mkdirs()
@@ -681,6 +681,10 @@ class EmbeddedLinuxManager(context: Context) {
             add("/proc")
             add("-b")
             add("/sys")
+            if (busyboxBin.exists() && busyboxBin.length() > 1024L) {
+                add("-b")
+                add("${busyboxBin.absolutePath}:/bin/busybox")
+            }
             add("-w")
             add("/root")
             addAll(guestCommand)

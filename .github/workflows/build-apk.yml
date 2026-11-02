@@ -22,7 +22,7 @@ on:
         type: boolean
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-apk-${{ github.ref }}-${{ inputs.build_type }}
@@ -101,57 +101,95 @@ jobs:
 
       - name: Build Debug APK
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' }}
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug -PversionCodeOverride=$((100 + GITHUB_RUN_NUMBER))
 
       - name: Build Release APK
         if: ${{ inputs.build_type == 'release' }}
-        run: ./gradlew assembleRelease
+        run: ./gradlew assembleRelease -PversionCodeOverride=$((100 + GITHUB_RUN_NUMBER))
 
-      - name: Prepare APK Output
+      - name: Prepare Direct APK Output
         id: apk_info
         run: |
           mkdir -p output_apk
-          find . -path "*/build/outputs/apk/*" -type f -name "*.apk" -exec cp {} output_apk/ \;
-          echo "Found APKs in output_apk:"
-          ls -lh output_apk/
+          BUILD_TYPE="${{ inputs.build_type || 'debug' }}"
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
 
-          APK_COUNT=$(ls -1 output_apk/*.apk 2>/dev/null | wc -l)
-          if [ "$APK_COUNT" -eq 0 ]; then
+          RAW_APK=$(find . -path "*/build/outputs/apk/*" -type f -name "*.apk" | head -n 1)
+          if [ -z "$RAW_APK" ]; then
             echo "Error: No APK found after build!"
             exit 1
           fi
 
-          if ls output_apk/*unsigned*.apk >/dev/null 2>&1; then
+          CLEAN_APK_NAME="vtneo-terminal-${BUILD_TYPE}.apk"
+          VERSIONED_APK_NAME="vtneo-terminal-${BUILD_TYPE}-v${VERSION_CODE}.apk"
+
+          cp "$RAW_APK" "output_apk/${CLEAN_APK_NAME}"
+          cp "$RAW_APK" "output_apk/${VERSIONED_APK_NAME}"
+
+          echo "Prepared direct APK files:"
+          ls -lh output_apk/
+
+          if echo "$RAW_APK" | grep -q "unsigned"; then
             echo "::warning::Release APK is unsigned and cannot be installed directly. Configure a signingConfig for release builds."
           fi
 
-          echo "apk_count=$APK_COUNT" >> "$GITHUB_OUTPUT"
+          echo "clean_apk_name=${CLEAN_APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "versioned_apk_name=${VERSIONED_APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
 
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: installable-apk-${{ inputs.build_type }}
-          path: output_apk/*.apk
-          if-no-files-found: error
-          retention-days: 30
+      - name: Publish Direct .apk File to GitHub Releases (No ZIP wrapper)
+        if: ${{ github.event_name != 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="latest-apk"
+          VERSION_CODE="${{ steps.apk_info.outputs.version_code }}"
+          CLEAN_APK="output_apk/${{ steps.apk_info.outputs.clean_apk_name }}"
+          VERSIONED_APK="output_apk/${{ steps.apk_info.outputs.versioned_apk }}"
+
+          # Ensure the tag points to the latest commit
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push -f origin "$TAG"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" output_apk/*.apk --clobber
+            gh release edit "$TAG" \
+              --title "Latest Direct APK (v1.${VERSION_CODE}.0)" \
+              --notes "Direct installable Android APK (no .zip extraction required). Tap the .apk asset below on your Android device to install or update in-place."
+          else
+            gh release create "$TAG" output_apk/*.apk \
+              --title "Latest Direct APK (v1.${VERSION_CODE}.0)" \
+              --notes "Direct installable Android APK (no .zip extraction required). Tap the .apk asset below on your Android device to install or update in-place." \
+              --latest
+          fi
 
       - name: Job Summary
         run: |
-          echo "### 🚀 Android APK Build Complete!" >> $GITHUB_STEP_SUMMARY
+          BUILD_TYPE="${{ inputs.build_type || 'debug' }}"
+          CLEAN_NAME="${{ steps.apk_info.outputs.clean_apk_name }}"
+          VERSIONED_NAME="${{ steps.apk_info.outputs.versioned_apk_name }}"
+          VERSION_CODE="${{ steps.apk_info.outputs.version_code }}"
+          DIRECT_URL="https://github.com/${{ github.repository }}/releases/download/latest-apk/${CLEAN_NAME}"
+          VERSIONED_URL="https://github.com/${{ github.repository }}/releases/download/latest-apk/${VERSIONED_NAME}"
+          RELEASE_PAGE="https://github.com/${{ github.repository }}/releases/tag/latest-apk"
+
+          echo "### 🚀 Direct Android \`.apk\` Build Complete (v1.${VERSION_CODE}.0)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Build Type:** \`${{ inputs.build_type }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "#### 📲 One-Tap Direct \`.apk\` Download (No \`.zip\` archive)" >> $GITHUB_STEP_SUMMARY
+          echo "- **[Download \`${CLEAN_NAME}\` directly](${DIRECT_URL})**" >> $GITHUB_STEP_SUMMARY
+          echo "- **[Download \`${VERSIONED_NAME}\` directly](${VERSIONED_URL})**" >> $GITHUB_STEP_SUMMARY
+          echo "- **[Open GitHub Release Page (\`latest-apk\`)](${RELEASE_PAGE})**" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "#### Generated APKs" >> $GITHUB_STEP_SUMMARY
-          echo "| File Name | File Size |" >> $GITHUB_STEP_SUMMARY
-          echo "| --- | --- |" >> $GITHUB_STEP_SUMMARY
+          echo "| File Name | File Size | Direct Download |" >> $GITHUB_STEP_SUMMARY
+          echo "| --- | --- | --- |" >> $GITHUB_STEP_SUMMARY
           for apk in output_apk/*.apk; do
             filename=$(basename "$apk")
             filesize=$(ls -lh "$apk" | awk '{print $5}')
-            echo "| \`$filename\` | $filesize |" >> $GITHUB_STEP_SUMMARY
+            url="https://github.com/${{ github.repository }}/releases/download/latest-apk/${filename}"
+            echo "| \`$filename\` | $filesize | [Download .apk]($url) |" >> $GITHUB_STEP_SUMMARY
           done
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "👉 **How to install:**" >> $GITHUB_STEP_SUMMARY
-          echo "1. Go to the **Summary** tab of this GitHub Actions workflow run." >> $GITHUB_STEP_SUMMARY
-          echo "2. Scroll down to the **Artifacts** section and download \`installable-apk-${{ inputs.build_type }}\`." >> $GITHUB_STEP_SUMMARY
-          echo "3. Extract the downloaded ZIP file and transfer the APK to your Android device." >> $GITHUB_STEP_SUMMARY
-          echo "4. Tap the APK file on your device to install and test the app!" >> $GITHUB_STEP_SUMMARY
+          echo "👉 **How to update in-place on Android:**" >> $GITHUB_STEP_SUMMARY
+          echo "1. Tap **[Download \`${CLEAN_NAME}\` directly](${DIRECT_URL})** above (or open the **Releases** tab of your GitHub repository)." >> $GITHUB_STEP_SUMMARY
+          echo "2. Your phone will download the raw \`.apk\` file directly without any \`.zip\` wrapper." >> $GITHUB_STEP_SUMMARY
+          echo "3. Tap the downloaded \`.apk\` and press **Update** — your existing SSH keys and hosts are preserved." >> $GITHUB_STEP_SUMMARY
