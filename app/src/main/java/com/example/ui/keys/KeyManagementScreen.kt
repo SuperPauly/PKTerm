@@ -678,6 +678,7 @@ fun KeyManagementScreen(
         ExportSshKeyDialog(
             targetKey = keyToExport,
             allKeys = keys,
+            allHosts = hosts,
             onCopyText = { label, text -> copyToClipboard(label, text) },
             onDismiss = {
                 keyToExport = null

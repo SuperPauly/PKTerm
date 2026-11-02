@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.db.AppDatabase
+import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
 import com.example.data.security.KeystoreManager
 import com.example.data.security.SshKeyExportManager
@@ -79,6 +80,7 @@ import kotlinx.coroutines.withContext
 fun ExportSshKeyDialog(
     targetKey: SshKeyEntity?,
     allKeys: List<SshKeyEntity>,
+    allHosts: List<SshHost> = emptyList(),
     onCopyText: (label: String, text: String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -144,6 +146,7 @@ fun ExportSshKeyDialog(
         } else {
             SshKeyExportManager.exportKeyBundleJson(
                 keys = bundleKeys,
+                hosts = allHosts,
                 exportPassphrase = exportPassphrase.trim()
             )
         }
@@ -687,17 +690,19 @@ fun ImportSshKeyDialog(
                 onClick = {
                     scope.launch {
                         try {
-                            val parsedKeys = withContext(Dispatchers.Default) {
-                                SshKeyExportManager.parseImportPayload(
+                            val importedBundle = withContext(Dispatchers.Default) {
+                                SshKeyExportManager.parseImportPayloadWithHosts(
                                     rawPayload = keyPayloadInput,
                                     fallbackName = importName.trim(),
                                     fallbackPublicKey = publicKeyInput.trim(),
                                     passphrase = passphraseInput
                                 )
                             }
+                            val parsedKeys = importedBundle.keys
                             for (item in parsedKeys) {
                                 val encryptedPriv = KeystoreManager.encrypt(item.privateKeyPem)
                                 val entity = SshKeyEntity(
+                                    id = item.id,
                                     name = item.name,
                                     keyType = item.keyType,
                                     publicKey = item.publicKey,
@@ -707,9 +712,14 @@ fun ImportSshKeyDialog(
                                 )
                                 database.sshKeyDao().insertKey(entity)
                             }
+                            for (host in importedBundle.hosts) {
+                                database.sshHostDao().insertHost(host)
+                            }
                             Toast.makeText(
                                 context,
-                                if (parsedKeys.size == 1) {
+                                if (importedBundle.hosts.isNotEmpty()) {
+                                    "Restored ${parsedKeys.size} SSH key(s) & ${importedBundle.hosts.size} server profile(s)"
+                                } else if (parsedKeys.size == 1) {
                                     "Imported key '${parsedKeys.first().name}' securely"
                                 } else {
                                     "Imported ${parsedKeys.size} SSH keys from bundle"

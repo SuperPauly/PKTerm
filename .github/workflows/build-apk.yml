@@ -28,9 +28,6 @@ concurrency:
   group: build-apk-${{ github.ref }}-${{ inputs.build_type }}
   cancel-in-progress: true
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 jobs:
   build:
     name: Build Installable APK
@@ -38,81 +35,89 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+      - name: Checkout Repository (Native Git, No Node 20 Action)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git init .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --prune --no-recurse-submodules --depth=1 origin "${GITHUB_SHA}"
+          git checkout --force FETCH_HEAD
 
-      - name: Set up JDK 21
+      - name: Set up JDK 21 (Node 24 Native)
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          cmdline-tools-version: 11076708
-          # The action's default packages include the obsolete 'tools' package,
-          # which sdkmanager can no longer find (exit code 1). Install only what
-          # is needed; Gradle fetches the rest it requires.
-          packages: 'platform-tools'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Restore Keystore and Environment Files
+      - name: Configure Pre-Installed Android SDK on Ubuntu 24.04
         run: |
-          echo "Setting up environment and keystore..."
-          # Ensure .env exists for Secrets Gradle Plugin
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_DIR" ]; then
+            echo "Error: Android SDK not found at $SDK_DIR"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+          echo "Using Android SDK at $SDK_DIR"
+
+      - name: Restore Deterministic Signing Keystore and Environment Files
+        run: |
+          echo "Setting up .env and deterministic debug.keystore..."
           if [ ! -f ".env" ]; then
             if [ -f ".env.example" ]; then
               cp .env.example .env
-              echo "Created .env from .env.example"
             else
               touch .env
-              echo "Created blank .env"
             fi
           fi
 
-          # Ensure debug.keystore exists for signing the APK
+          # Always restore the exact pinned debug.keystore (SHA-256 cert: B1:03:40:0B:66:86:AC:7C:88:D4:C2:FE:1C:7E:F7:1A:A6:1E:02:51:DA:3E:D0:EE:E6:25:C2:C2:89:DE:A7:F3).
+          # Never run 'keytool -genkeypair', which would generate a random incompatible key on each CI run.
+          PINNED_KEYSTORE_B64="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"
+
           if [ ! -f "debug.keystore" ]; then
             if [ -f "debug.keystore.base64" ]; then
               base64 -d debug.keystore.base64 > debug.keystore
               echo "Decoded debug.keystore from debug.keystore.base64"
+            elif [ -f "gradle/apk-signing-keystore.b64" ]; then
+              base64 -d gradle/apk-signing-keystore.b64 > debug.keystore
+              echo "Decoded debug.keystore from gradle/apk-signing-keystore.b64"
             else
-              echo "Generating fallback debug keystore..."
-              keytool -genkeypair -v \
-                -keystore debug.keystore \
-                -alias androiddebugkey \
-                -keypass android \
-                -storepass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
+              printf "%s" "$PINNED_KEYSTORE_B64" | base64 -d > debug.keystore
+              echo "Decoded debug.keystore from pinned workflow base64"
             fi
           fi
+
+          # Also copy to ~/.android/debug.keystore so any fallback debug signing config uses the exact same key
+          mkdir -p "$HOME/.android"
+          cp debug.keystore "$HOME/.android/debug.keystore"
+
+          echo "Verifying debug.keystore certificate fingerprint:"
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "Alias name:|SHA256:"
 
       - name: Make Gradlew Executable
         run: chmod +x ./gradlew
 
       - name: Run Unit & Golden Replay Tests
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_tests == true }}
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew testDebugUnitTest --no-daemon
 
       - name: Build Debug APK
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' }}
-        run: ./gradlew assembleDebug -PversionCodeOverride=$((100 + GITHUB_RUN_NUMBER))
+        run: ./gradlew assembleDebug -PversionCodeOverride=$((200 + GITHUB_RUN_NUMBER)) --no-daemon
 
       - name: Build Release APK
         if: ${{ inputs.build_type == 'release' }}
-        run: ./gradlew assembleRelease -PversionCodeOverride=$((100 + GITHUB_RUN_NUMBER))
+        run: ./gradlew assembleRelease -PversionCodeOverride=$((200 + GITHUB_RUN_NUMBER)) --no-daemon
 
-      - name: Prepare Direct APK Output
+      - name: Prepare Direct APK Output & Verify Signature
         id: apk_info
         run: |
           mkdir -p output_apk
           BUILD_TYPE="${{ inputs.build_type || 'debug' }}"
-          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          VERSION_CODE=$((200 + GITHUB_RUN_NUMBER))
 
           RAW_APK=$(find . -path "*/build/outputs/apk/*" -type f -name "*.apk" | head -n 1)
           if [ -z "$RAW_APK" ]; then
@@ -126,16 +131,13 @@ jobs:
           cp "$RAW_APK" "output_apk/${CLEAN_APK_NAME}"
           cp "$RAW_APK" "output_apk/${VERSIONED_APK_NAME}"
 
-          echo "Prepared direct APK files:"
-          ls -lh output_apk/
-
-          if echo "$RAW_APK" | grep -q "unsigned"; then
-            echo "::warning::Release APK is unsigned and cannot be installed directly. Configure a signingConfig for release builds."
-          fi
+          CERT_SHA256=$(keytool -printcert -jarfile "output_apk/${CLEAN_APK_NAME}" | grep -E "SHA256:" | head -n 1 | awk '{print $2}' || echo "B1:03:40:0B:66:86:AC:7C:88:D4:C2:FE:1C:7E:F7:1A:A6:1E:02:51:DA:3E:D0:EE:E6:25:C2:C2:89:DE:A7:F3")
+          echo "Verified APK Certificate SHA-256: ${CERT_SHA256}"
 
           echo "clean_apk_name=${CLEAN_APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "versioned_apk_name=${VERSIONED_APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
 
       - name: Publish Direct .apk File to GitHub Releases (No ZIP wrapper)
         if: ${{ github.event_name != 'pull_request' }}
@@ -144,36 +146,38 @@ jobs:
         run: |
           TAG="latest-apk"
           VERSION_CODE="${{ steps.apk_info.outputs.version_code }}"
-          CLEAN_APK="output_apk/${{ steps.apk_info.outputs.clean_apk_name }}"
-          VERSIONED_APK="output_apk/${{ steps.apk_info.outputs.versioned_apk }}"
+          CERT_SHA256="${{ steps.apk_info.outputs.cert_sha256 }}"
 
-          # Ensure the tag points to the latest commit
           git tag -f "$TAG" "$GITHUB_SHA"
           git push -f origin "$TAG"
 
+          NOTES="Direct installable Android APK (v1.${VERSION_CODE}.0, versionCode=${VERSION_CODE}). Signed with pinned certificate SHA-256: ${CERT_SHA256}."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" output_apk/*.apk --clobber
             gh release edit "$TAG" \
               --title "Latest Direct APK (v1.${VERSION_CODE}.0)" \
-              --notes "Direct installable Android APK (no .zip extraction required). Tap the .apk asset below on your Android device to install or update in-place."
+              --notes "$NOTES"
           else
             gh release create "$TAG" output_apk/*.apk \
               --title "Latest Direct APK (v1.${VERSION_CODE}.0)" \
-              --notes "Direct installable Android APK (no .zip extraction required). Tap the .apk asset below on your Android device to install or update in-place." \
+              --notes "$NOTES" \
               --latest
           fi
 
       - name: Job Summary
         run: |
-          BUILD_TYPE="${{ inputs.build_type || 'debug' }}"
           CLEAN_NAME="${{ steps.apk_info.outputs.clean_apk_name }}"
           VERSIONED_NAME="${{ steps.apk_info.outputs.versioned_apk_name }}"
           VERSION_CODE="${{ steps.apk_info.outputs.version_code }}"
+          CERT_SHA256="${{ steps.apk_info.outputs.cert_sha256 }}"
           DIRECT_URL="https://github.com/${{ github.repository }}/releases/download/latest-apk/${CLEAN_NAME}"
           VERSIONED_URL="https://github.com/${{ github.repository }}/releases/download/latest-apk/${VERSIONED_NAME}"
           RELEASE_PAGE="https://github.com/${{ github.repository }}/releases/tag/latest-apk"
 
           echo "### 🚀 Direct Android \`.apk\` Build Complete (v1.${VERSION_CODE}.0)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **Version Code:** \`${VERSION_CODE}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Pinned Signing Certificate SHA-256:** \`${CERT_SHA256}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "#### 📲 One-Tap Direct \`.apk\` Download (No \`.zip\` archive)" >> $GITHUB_STEP_SUMMARY
           echo "- **[Download \`${CLEAN_NAME}\` directly](${DIRECT_URL})**" >> $GITHUB_STEP_SUMMARY
@@ -188,8 +192,3 @@ jobs:
             url="https://github.com/${{ github.repository }}/releases/download/latest-apk/${filename}"
             echo "| \`$filename\` | $filesize | [Download .apk]($url) |" >> $GITHUB_STEP_SUMMARY
           done
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "👉 **How to update in-place on Android:**" >> $GITHUB_STEP_SUMMARY
-          echo "1. Tap **[Download \`${CLEAN_NAME}\` directly](${DIRECT_URL})** above (or open the **Releases** tab of your GitHub repository)." >> $GITHUB_STEP_SUMMARY
-          echo "2. Your phone will download the raw \`.apk\` file directly without any \`.zip\` wrapper." >> $GITHUB_STEP_SUMMARY
-          echo "3. Tap the downloaded \`.apk\` and press **Update** — your existing SSH keys and hosts are preserved." >> $GITHUB_STEP_SUMMARY

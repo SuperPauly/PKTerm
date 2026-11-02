@@ -10,17 +10,22 @@ VERSION_FILE="${ROOT_DIR}/version.properties"
 mkdir -p "${JNILIBS_DIR}"
 mkdir -p "${ASSETS_DIR}"
 
-# 0a. Ensure debug.keystore is present if debug.keystore.base64 exists (never overwrite existing debug.keystore)
-if [ ! -f "${ROOT_DIR}/debug.keystore" ] && [ -f "${ROOT_DIR}/debug.keystore.base64" ]; then
-    base64 -d "${ROOT_DIR}/debug.keystore.base64" > "${ROOT_DIR}/debug.keystore"
-    echo "[setupEmbeddedLinux] Restored debug.keystore from debug.keystore.base64"
+# 0a. Ensure debug.keystore is present (never overwrite existing debug.keystore; use pinned base64 if missing on CI)
+if [ ! -f "${ROOT_DIR}/debug.keystore" ]; then
+    if [ -f "${ROOT_DIR}/debug.keystore.base64" ]; then
+        base64 -d "${ROOT_DIR}/debug.keystore.base64" > "${ROOT_DIR}/debug.keystore"
+        echo "[setupEmbeddedLinux] Restored debug.keystore from debug.keystore.base64"
+    elif [ -f "${ROOT_DIR}/gradle/apk-signing-keystore.b64" ]; then
+        base64 -d "${ROOT_DIR}/gradle/apk-signing-keystore.b64" > "${ROOT_DIR}/debug.keystore"
+        echo "[setupEmbeddedLinux] Restored debug.keystore from gradle/apk-signing-keystore.b64"
+    fi
 fi
 
 # 0b. Increment VERSION_CODE in version.properties so every new APK iteration can update in-place cleanly
-CURRENT_VER=100
+CURRENT_VER=130
 if [ -f "${VERSION_FILE}" ]; then
     PARSED_VER="$(grep -E '^VERSION_CODE=' "${VERSION_FILE}" | head -n 1 | cut -d'=' -f2 | tr -dc '0-9' || true)"
-    if [ -n "${PARSED_VER}" ] && [ "${PARSED_VER}" -ge 100 ]; then
+    if [ -n "${PARSED_VER}" ] && [ "${PARSED_VER}" -ge 130 ]; then
         CURRENT_VER="${PARSED_VER}"
     fi
 fi

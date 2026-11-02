@@ -167,6 +167,16 @@ class EmbeddedLinuxManager(context: Context) {
                     Log.d(TAG, "Alpine rootfs already extracted (${shBinary.absolutePath} exists).")
                 }
 
+                // Ensure 0555 directories in Alpine minirootfs (proc, var/empty) have owner write permission (0755)
+                // so Android installd restorecon and app updates/backups traverse filesDir cleanly.
+                listOf("proc", "var/empty").forEach { relDir ->
+                    val dir = File(rootfsDir, relDir)
+                    if (dir.exists()) {
+                        runCatching { dir.setWritable(true, true) }
+                        runCatching { Os.chmod(dir.absolutePath, 493) } // 0755
+                    }
+                }
+
                 // Always ensure /etc/resolv.conf has public DNS nameservers
                 val etcDir = File(rootfsDir, "etc").apply { mkdirs() }
                 val resolvConf = File(etcDir, "resolv.conf")

@@ -1,10 +1,14 @@
 package com.example.data.security
 
 import android.util.Base64
+import com.example.data.model.DEFAULT_TERMINAL_TYPE
+import com.example.data.model.SshAuthType
+import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -12,15 +16,15 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Handles exporting and importing SSH private/public keys in both:
+ * Handles exporting and importing SSH private/public keys and linked server profiles in both:
  * 1. Standard Private Key PEM format (with optional passphrase encryption)
- * 2. Portable JSON Key Backup Bundle format (.vtneokeys.json) supporting single or multiple keys
- *    with optional PBKDF2-HMAC-SHA256 + AES-256-GCM passphrase encryption.
+ * 2. Portable JSON Key & Host Backup Bundle format (.vtneokeys.json) supporting multiple keys
+ *    and server connection profiles with optional PBKDF2-HMAC-SHA256 + AES-256-GCM passphrase encryption.
  */
 object SshKeyExportManager {
 
     private const val BUNDLE_FORMAT_ID = "vtneo-key-bundle"
-    private const val BUNDLE_VERSION = 1
+    private const val BUNDLE_VERSION = 2
     private const val PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA256"
     private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
     private const val PBKDF2_ITERATIONS = 65536
@@ -33,12 +37,18 @@ object SshKeyExportManager {
     private const val ENCRYPTED_PEM_FOOTER = "-----END VT-NEO ENCRYPTED PRIVATE KEY-----"
 
     data class ExportedKeyItem(
+        val id: String = UUID.randomUUID().toString(),
         val name: String,
         val keyType: String,
         val publicKey: String,
         val privateKeyPem: String,
         val fingerprint: String,
         val hasPassphrase: Boolean
+    )
+
+    data class ImportedBundleResult(
+        val keys: List<ExportedKeyItem>,
+        val hosts: List<SshHost> = emptyList()
     )
 
     /**
@@ -68,6 +78,7 @@ object SshKeyExportManager {
         }
 
         val metadataJson = JSONObject().apply {
+            put("id", keyEntity.id)
             put("name", keyEntity.name)
             put("keyType", keyEntity.keyType)
             put("publicKey", keyEntity.publicKey)
@@ -86,17 +97,20 @@ object SshKeyExportManager {
     }
 
     /**
-     * Exports a single key or a full list of [SshKeyEntity] items into a portable JSON bundle (`.vtneokeys.json`).
+     * Exports a single key or a full list of [SshKeyEntity] items (plus optional [SshHost] server profiles)
+     * into a portable JSON bundle (`.vtneokeys.json`).
      * Supports optional AES-256-GCM passphrase encryption.
      */
     fun exportKeyBundleJson(
         keys: List<SshKeyEntity>,
+        hosts: List<SshHost> = emptyList(),
         exportPassphrase: String = ""
     ): String {
         val keysArray = JSONArray()
         for (entity in keys) {
             val rawPem = decryptStoredPrivateKey(entity)
             val obj = JSONObject().apply {
+                put("id", entity.id)
                 put("name", entity.name)
                 put("keyType", entity.keyType)
                 put("publicKey", entity.publicKey)
@@ -107,18 +121,49 @@ object SshKeyExportManager {
             keysArray.put(obj)
         }
 
+        val hostsArray = JSONArray()
+        for (host in hosts) {
+            val plainSecret = if (host.encryptedSecret.isNotEmpty()) {
+                runCatching { KeystoreManager.decrypt(host.encryptedSecret) }.getOrDefault("")
+            } else ""
+            val hostObj = JSONObject().apply {
+                put("id", host.id)
+                put("label", host.label)
+                put("host", host.host)
+                put("port", host.port)
+                put("username", host.username)
+                put("authType", host.authType.name)
+                put("secret", plainSecret)
+                if (host.keyId != null) put("keyId", host.keyId)
+                put("defaultThemeId", host.defaultThemeId)
+                put("keepAliveIntervalSeconds", host.keepAliveIntervalSeconds)
+                put("startupCommand", host.startupCommand)
+                put("terminalType", host.terminalType)
+                put("isFavorite", host.isFavorite)
+            }
+            hostsArray.put(hostObj)
+        }
+
         val root = JSONObject().apply {
             put("format", BUNDLE_FORMAT_ID)
             put("version", BUNDLE_VERSION)
             put("exportedAt", System.currentTimeMillis())
             put("keyCount", keys.size)
+            put("hostCount", hosts.size)
         }
 
         if (exportPassphrase.isEmpty()) {
             root.put("encrypted", false)
             root.put("keys", keysArray)
+            if (hosts.isNotEmpty()) {
+                root.put("hosts", hostsArray)
+            }
         } else {
-            val encryptedPayload = encryptStringWithPassphrase(keysArray.toString(), exportPassphrase)
+            val combinedPayload = JSONObject().apply {
+                put("keys", keysArray)
+                put("hosts", hostsArray)
+            }.toString()
+            val encryptedPayload = encryptStringWithPassphrase(combinedPayload, exportPassphrase)
             root.put("encrypted", true)
             root.put("kdf", PBKDF2_ALGORITHM)
             root.put("iterations", PBKDF2_ITERATIONS)
@@ -143,6 +188,121 @@ object SshKeyExportManager {
     }
 
     /**
+     * Parses any supported import payload including both keys and optional saved server host profiles.
+     */
+    fun parseImportPayloadWithHosts(
+        rawPayload: String,
+        fallbackName: String = "imported_vps_key",
+        fallbackPublicKey: String = "",
+        passphrase: String = ""
+    ): ImportedBundleResult {
+        val trimmed = rawPayload.trim()
+        require(trimmed.isNotEmpty()) { "Key input cannot be empty" }
+
+        if (isJsonKeyBundle(trimmed)) {
+            val root = JSONObject(trimmed)
+            val isEncrypted = root.optBoolean("encrypted", false)
+            var keysArray: JSONArray
+            var hostsArray = JSONArray()
+
+            if (isEncrypted) {
+                require(passphrase.isNotEmpty()) {
+                    "This key bundle is passphrase-protected. Please enter the bundle passphrase."
+                }
+                val decryptedStr = decryptStringWithPassphrase(
+                    saltBase64 = root.getString("salt"),
+                    ivBase64 = root.getString("iv"),
+                    ciphertextBase64 = root.getString("ciphertext"),
+                    iterations = root.optInt("iterations", PBKDF2_ITERATIONS),
+                    passphrase = passphrase
+                ).trim()
+                if (decryptedStr.startsWith("{")) {
+                    val combined = JSONObject(decryptedStr)
+                    keysArray = combined.optJSONArray("keys") ?: JSONArray()
+                    hostsArray = combined.optJSONArray("hosts") ?: JSONArray()
+                } else {
+                    keysArray = JSONArray(decryptedStr)
+                }
+            } else {
+                keysArray = root.optJSONArray("keys") ?: JSONArray()
+                hostsArray = root.optJSONArray("hosts") ?: JSONArray()
+            }
+
+            val keysResult = mutableListOf<ExportedKeyItem>()
+            for (i in 0 until keysArray.length()) {
+                val item = keysArray.getJSONObject(i)
+                val id = item.optString("id", "").trim().ifEmpty { UUID.randomUUID().toString() }
+                val pem = item.getString("privateKeyPem").trim()
+                val name = item.optString("name", "$fallbackName-${i + 1}").trim().ifEmpty { "imported_key_${i + 1}" }
+                val inspected = SshKeyGenerator.inspectImportedPrivateKey(
+                    privateKeyPem = pem,
+                    passphrase = "",
+                    comment = "$name@vtneo"
+                )
+                val pubKey = item.optString("publicKey", "").trim().ifEmpty {
+                    inspected?.publicKeyOpenSsh ?: fallbackPublicKey.ifEmpty { "ssh-ed25519 (imported)" }
+                }
+                val keyType = item.optString("keyType", "").trim().ifEmpty {
+                    inspected?.type?.label ?: inferKeyTypeFromPem(pem)
+                }
+                val fingerprint = item.optString("fingerprint", "").trim().ifEmpty {
+                    inspected?.fingerprintSha256 ?: "SHA256:imported"
+                }
+                val hasPass = item.optBoolean("hasPassphrase", false)
+                keysResult.add(
+                    ExportedKeyItem(
+                        id = id,
+                        name = name,
+                        keyType = keyType,
+                        publicKey = pubKey,
+                        privateKeyPem = pem,
+                        fingerprint = fingerprint,
+                        hasPassphrase = hasPass
+                    )
+                )
+            }
+
+            val hostsResult = mutableListOf<SshHost>()
+            for (i in 0 until hostsArray.length()) {
+                val h = hostsArray.getJSONObject(i)
+                val hostAddr = h.optString("host", "").trim()
+                if (hostAddr.isEmpty()) continue
+                val authTypeName = h.optString("authType", SshAuthType.PRIVATE_KEY.name)
+                val authType = runCatching { SshAuthType.valueOf(authTypeName) }.getOrDefault(SshAuthType.PRIVATE_KEY)
+                val plainSecret = h.optString("secret", "")
+                val encryptedSecret = if (plainSecret.isNotEmpty()) KeystoreManager.encrypt(plainSecret) else ""
+                hostsResult.add(
+                    SshHost(
+                        id = h.optString("id", "").trim().ifEmpty { UUID.randomUUID().toString() },
+                        label = h.optString("label", hostAddr).ifBlank { hostAddr },
+                        host = hostAddr,
+                        port = h.optInt("port", 22),
+                        username = h.optString("username", "root").ifBlank { "root" },
+                        authType = authType,
+                        encryptedSecret = encryptedSecret,
+                        keyId = h.optString("keyId", "").trim().takeIf { it.isNotEmpty() },
+                        defaultThemeId = h.optString("defaultThemeId", "aztec"),
+                        keepAliveIntervalSeconds = h.optInt("keepAliveIntervalSeconds", 30),
+                        startupCommand = h.optString("startupCommand", ""),
+                        terminalType = h.optString("terminalType", DEFAULT_TERMINAL_TYPE),
+                        isFavorite = h.optBoolean("isFavorite", false)
+                    )
+                )
+            }
+
+            return ImportedBundleResult(keys = keysResult, hosts = hostsResult)
+        }
+
+        val singleOrList = parseImportPayload(
+            rawPayload = rawPayload,
+            fallbackName = fallbackName,
+            fallbackPublicKey = fallbackPublicKey,
+            passphrase = passphrase
+        )
+        return ImportedBundleResult(keys = singleOrList, hosts = emptyList())
+    }
+
+    /**
      * Parses any supported import payload:
      * 1. VT-Neo JSON Key Bundle (`.vtneokeys.json`, encrypted or unencrypted)
      * 2. VT-Neo Passphrase-Encrypted Single PEM (`-----BEGIN VT-NEO ENCRYPTED PRIVATE KEY-----`)
@@ -161,56 +321,12 @@ object SshKeyExportManager {
 
         // Case 1: VT-Neo JSON Key Bundle (.vtneokeys.json)
         if (isJsonKeyBundle(trimmed)) {
-            val root = JSONObject(trimmed)
-            val isEncrypted = root.optBoolean("encrypted", false)
-            val keysArray = if (isEncrypted) {
-                require(passphrase.isNotEmpty()) {
-                    "This key bundle is passphrase-protected. Please enter the bundle passphrase."
-                }
-                val decryptedJsonStr = decryptStringWithPassphrase(
-                    saltBase64 = root.getString("salt"),
-                    ivBase64 = root.getString("iv"),
-                    ciphertextBase64 = root.getString("ciphertext"),
-                    iterations = root.optInt("iterations", PBKDF2_ITERATIONS),
-                    passphrase = passphrase
-                )
-                JSONArray(decryptedJsonStr)
-            } else {
-                root.getJSONArray("keys")
-            }
-
-            val result = mutableListOf<ExportedKeyItem>()
-            for (i in 0 until keysArray.length()) {
-                val item = keysArray.getJSONObject(i)
-                val pem = item.getString("privateKeyPem").trim()
-                val name = item.optString("name", "$fallbackName-${i + 1}").trim().ifEmpty { "imported_key_${i + 1}" }
-                val inspected = SshKeyGenerator.inspectImportedPrivateKey(
-                    privateKeyPem = pem,
-                    passphrase = "",
-                    comment = "$name@vtneo"
-                )
-                val pubKey = item.optString("publicKey", "").trim().ifEmpty {
-                    inspected?.publicKeyOpenSsh ?: fallbackPublicKey.ifEmpty { "ssh-ed25519 (imported)" }
-                }
-                val keyType = item.optString("keyType", "").trim().ifEmpty {
-                    inspected?.type?.label ?: inferKeyTypeFromPem(pem)
-                }
-                val fingerprint = item.optString("fingerprint", "").trim().ifEmpty {
-                    inspected?.fingerprintSha256 ?: "SHA256:imported"
-                }
-                val hasPass = item.optBoolean("hasPassphrase", false)
-                result.add(
-                    ExportedKeyItem(
-                        name = name,
-                        keyType = keyType,
-                        publicKey = pubKey,
-                        privateKeyPem = pem,
-                        fingerprint = fingerprint,
-                        hasPassphrase = hasPass
-                    )
-                )
-            }
-            return result
+            return parseImportPayloadWithHosts(
+                rawPayload = trimmed,
+                fallbackName = fallbackName,
+                fallbackPublicKey = fallbackPublicKey,
+                passphrase = passphrase
+            ).keys
         }
 
         // Case 2: VT-Neo Passphrase-Encrypted Single PEM block
@@ -232,12 +348,14 @@ object SshKeyExportManager {
                 passphrase = passphrase
             )
             val meta = JSONObject(decryptedMetaStr)
+            val id = meta.optString("id", "").trim().ifEmpty { UUID.randomUUID().toString() }
             val pem = meta.getString("privateKeyPem").trim()
             val resolvedName = fallbackName.trim().let {
                 if (it.isEmpty() || it == "imported_vps_key") meta.optString("name", "imported_vps_key") else it
             }
             return listOf(
                 ExportedKeyItem(
+                    id = id,
                     name = resolvedName,
                     keyType = meta.optString("keyType", inferKeyTypeFromPem(pem)),
                     publicKey = fallbackPublicKey.trim().ifEmpty { meta.optString("publicKey", "") },
