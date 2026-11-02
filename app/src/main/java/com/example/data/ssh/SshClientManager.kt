@@ -315,7 +315,7 @@ class SshClientManager(
                 sendText(hostConfig.startupCommand.trimEnd('\r', '\n') + "\r")
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.d("SshClientManager", "SSH connection ended: ${e.message}")
             updateStatus(SshConnectionStatus.ERROR, e.message ?: "Connection failed")
             disconnect()
         }
@@ -369,7 +369,7 @@ class SshClientManager(
                 }
             } catch (e: Exception) {
                 if (isActive && _status.value == SshConnectionStatus.CONNECTED) {
-                    e.printStackTrace()
+                    android.util.Log.d("SshClientManager", "Stdin write closed: ${e.message}")
                 }
             }
         }
@@ -489,7 +489,7 @@ class SshClientManager(
                 ch.setPtySize(dims.cols, dims.rows, dims.widthPx, dims.heightPx)
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.d("SshClientManager", "PTY resize ignored: ${e.message}")
         }
     }
 
@@ -515,7 +515,7 @@ class SshClientManager(
             inputStream?.close()
             outputStream?.close()
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.d("SshClientManager", "Disconnect cleanup: ${e.message}")
         } finally {
             if (_status.value != SshConnectionStatus.ERROR) {
                 updateStatus(SshConnectionStatus.DISCONNECTED, null)

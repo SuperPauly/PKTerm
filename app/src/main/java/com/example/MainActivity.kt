@@ -129,11 +129,15 @@ class MainActivity : ComponentActivity() {
             }
 
             MyApplicationTheme {
-                VtNeoApp(
-                    database = database,
-                    initialSharedText = sharedText,
-                    initialFocusTabId = focusTabId
-                )
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalTextToolbar provides SafeNoOpTextToolbar
+                ) {
+                    VtNeoApp(
+                        database = database,
+                        initialSharedText = sharedText,
+                        initialFocusTabId = focusTabId
+                    )
+                }
             }
         }
     }
@@ -146,6 +150,25 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         TerminalNotificationManager.setAppInForeground(false)
         super.onStop()
+    }
+}
+
+private object SafeNoOpTextToolbar : androidx.compose.ui.platform.TextToolbar {
+    override val status: androidx.compose.ui.platform.TextToolbarStatus =
+        androidx.compose.ui.platform.TextToolbarStatus.Hidden
+
+    override fun showMenu(
+        rect: androidx.compose.ui.geometry.Rect,
+        onCopyRequested: (() -> Unit)?,
+        onPasteRequested: (() -> Unit)?,
+        onCutRequested: (() -> Unit)?,
+        onSelectAllRequested: (() -> Unit)?
+    ) {
+        // Prevent competing Android FloatingActionMode instances on DecorView
+    }
+
+    override fun hide() {
+        // No-op
     }
 }
 
@@ -199,7 +222,7 @@ fun VtNeoApp(
             ShortcutPayloadType.ACTION -> {
                 when (InAppActionId.fromId(entry.output)) {
                     InAppActionId.NEW_TERMINAL -> {
-                        val newTab = sessionManager.createTestingSession("Shell ${tabs.size + 1}")
+                        val newTab = sessionManager.connectLocalEmbeddedLinux()
                         sessionManager.selectTab(newTab.id)
                         editingFilePath = null
                         currentDestination = NavDestination.TERMINAL

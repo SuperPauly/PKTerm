@@ -34,29 +34,35 @@ class SshKeepAliveService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel(this)
+        // Always satisfy the startForegroundService() contract immediately in onCreate()
+        promoteToForeground(1, "Active SSH session keep-alive")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
-        if (action == ACTION_STOP) {
+        val activeCount = intent?.getIntExtra(EXTRA_ACTIVE_COUNT, 0) ?: 0
+        val summary = intent?.getStringExtra(EXTRA_SESSION_SUMMARY)
+            ?.takeIf { it.isNotBlank() }
+            ?: "${activeCount.coerceAtLeast(1)} active SSH session(s)"
+
+        // Always call startForeground() first in onStartCommand before any stopSelf() branch
+        // so Android never throws ForegroundServiceDidNotStartInTimeException
+        promoteToForeground(activeCount.coerceAtLeast(1), summary)
+
+        if (action == ACTION_STOP || activeCount <= 0) {
+            isServiceActive = false
             releaseLocks()
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
             return START_NOT_STICKY
         }
 
-        val activeCount = intent?.getIntExtra(EXTRA_ACTIVE_COUNT, 0) ?: 0
-        if (activeCount <= 0) {
-            releaseLocks()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
+        isServiceActive = true
+        acquireLocks()
+        return START_STICKY
+    }
 
-        val summary = intent?.getStringExtra(EXTRA_SESSION_SUMMARY)
-            ?.takeIf { it.isNotBlank() }
-            ?: "$activeCount active SSH session(s)"
-
+    private fun promoteToForeground(activeCount: Int, summary: String) {
         val notification = buildForegroundNotification(activeCount, summary)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -71,8 +77,6 @@ class SshKeepAliveService : Service() {
         } catch (_: Exception) {
             // In unit test or restricted background environments, fallback safely
         }
-        acquireLocks()
-        return START_STICKY
     }
 
     /**
@@ -92,6 +96,7 @@ class SshKeepAliveService : Service() {
     }
 
     internal fun handleForegroundServiceTimeout(startId: Int) {
+        isServiceActive = false
         releaseLocks()
         try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -111,6 +116,7 @@ class SshKeepAliveService : Service() {
     }
 
     override fun onDestroy() {
+        isServiceActive = false
         releaseLocks()
         super.onDestroy()
     }
@@ -197,6 +203,9 @@ class SshKeepAliveService : Service() {
         const val EXTRA_ACTIVE_COUNT = "extra_active_count"
         const val EXTRA_SESSION_SUMMARY = "extra_session_summary"
 
+        @Volatile
+        private var isServiceActive: Boolean = false
+
         private fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -216,10 +225,13 @@ class SshKeepAliveService : Service() {
             try {
                 val appCtx = context.applicationContext
                 if (connectedTabs.isEmpty()) {
-                    val stopIntent = Intent(appCtx, SshKeepAliveService::class.java).apply {
-                        action = ACTION_STOP
+                    if (isServiceActive) {
+                        isServiceActive = false
+                        val stopIntent = Intent(appCtx, SshKeepAliveService::class.java).apply {
+                            action = ACTION_STOP
+                        }
+                        appCtx.stopService(stopIntent)
                     }
-                    appCtx.stopService(stopIntent)
                 } else {
                     val summary = connectedTabs.joinToString(", ") { it.title }
                     val startIntent = Intent(appCtx, SshKeepAliveService::class.java).apply {
@@ -227,6 +239,7 @@ class SshKeepAliveService : Service() {
                         putExtra(EXTRA_ACTIVE_COUNT, connectedTabs.size)
                         putExtra(EXTRA_SESSION_SUMMARY, summary)
                     }
+                    isServiceActive = true
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         appCtx.startForegroundService(startIntent)
                     } else {

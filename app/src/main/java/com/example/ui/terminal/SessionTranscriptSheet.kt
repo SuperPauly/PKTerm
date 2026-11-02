@@ -330,12 +330,18 @@ fun SessionTranscriptSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Action Buttons Bar
+            // Action Buttons Bar (Compact, responsive single-line toolbar)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val compactButtonPadding = androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = 10.dp,
+                    vertical = 0.dp
+                )
+                val compactButtonShape = RoundedCornerShape(8.dp)
+
                 // Save to local file in app transcripts dir
                 Button(
                     onClick = {
@@ -343,11 +349,22 @@ fun SessionTranscriptSheet(
                         val file = TranscriptManager.saveTranscriptToFile(context, tab.title, transcript)
                         Toast.makeText(context, "Saved to ${file.name}", Toast.LENGTH_LONG).show()
                     },
-                    modifier = Modifier.weight(1f)
+                    shape = compactButtonShape,
+                    contentPadding = compactButtonPadding,
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .height(34.dp)
                 ) {
-                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Save File", fontSize = 12.sp)
+                    Text(
+                        text = "Save File",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 // Export to external storage via SAF
@@ -358,11 +375,22 @@ fun SessionTranscriptSheet(
                         val safeTitle = tab.title.replace(Regex("[^a-zA-Z0-9_-]"), "_")
                         exportLauncher.launch("transcript_${safeTitle}_$timeStamp.txt")
                     },
-                    modifier = Modifier.weight(1f)
+                    shape = compactButtonShape,
+                    contentPadding = compactButtonPadding,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp)
                 ) {
-                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Export", fontSize = 12.sp)
+                    Text(
+                        text = "Export",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 // Share intent
@@ -376,11 +404,22 @@ fun SessionTranscriptSheet(
                         }
                         context.startActivity(Intent.createChooser(sendIntent, "Share Terminal Transcript"))
                     },
-                    modifier = Modifier.weight(0.9f)
+                    shape = compactButtonShape,
+                    contentPadding = compactButtonPadding,
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .height(34.dp)
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Share", fontSize = 12.sp)
+                    Text(
+                        text = "Share",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 // Copy to clipboard
@@ -390,9 +429,14 @@ fun SessionTranscriptSheet(
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("Terminal Transcript", transcript))
                         Toast.makeText(context, "Copied transcript to clipboard", Toast.LENGTH_SHORT).show()
-                    }
+                    },
+                    modifier = Modifier.size(34.dp)
                 ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy all")
+                    Icon(
+                        Icons.Default.ContentCopy,
+                        contentDescription = "Copy all",
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
 
                 // Clear button
@@ -401,9 +445,14 @@ fun SessionTranscriptSheet(
                         tab.clearTranscript()
                         rawEntries = emptyList()
                         Toast.makeText(context, "Transcript cleared", Toast.LENGTH_SHORT).show()
-                    }
+                    },
+                    modifier = Modifier.size(34.dp)
                 ) {
-                    Icon(Icons.Default.DeleteSweep, contentDescription = "Clear transcript")
+                    Icon(
+                        Icons.Default.DeleteSweep,
+                        contentDescription = "Clear transcript",
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             }
 

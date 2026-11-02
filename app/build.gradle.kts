@@ -77,7 +77,13 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+  androidResources {
+    noCompress += listOf("gz", "tgz", "tar")
+  }
   packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
       excludes += "META-INF/*.SF"
@@ -86,6 +92,17 @@ android {
       excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
     }
   }
+}
+
+tasks.register<Exec>("setupEmbeddedLinux") {
+  group = "embeddedLinux"
+  description = "Downloads or prepares ARM64 libbusybox.so, libproot.so, and alpine-minirootfs.tar.gz for the embedded Alpine Linux environment."
+  workingDir = rootProject.projectDir
+  commandLine("bash", "scripts/setup_embedded_linux.sh")
+}
+
+tasks.named("preBuild") {
+  dependsOn("setupEmbeddedLinux")
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files

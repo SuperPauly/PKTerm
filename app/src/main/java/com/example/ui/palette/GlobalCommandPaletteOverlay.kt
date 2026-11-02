@@ -77,10 +77,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.example.data.shortcuts.PaletteCategory
 import com.example.data.shortcuts.ShortcutEntry
 import com.example.data.shortcuts.ShortcutPayloadType
@@ -141,22 +141,18 @@ fun GlobalCommandPaletteOverlay(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    BackHandler(onBack = onDismiss)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(100f)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(onClick = onDismiss)
+            .imePadding(),
+        contentAlignment = Alignment.BottomCenter
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.55f))
-                .clickable(onClick = onDismiss)
-                .imePadding(),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Surface(
+        Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 6.dp)
@@ -453,7 +449,6 @@ fun GlobalCommandPaletteOverlay(
                                 tint = if (filteredEntries.isNotEmpty()) Color(0xFF22D3EE) else Color(0xFF475569),
                                 modifier = Modifier.size(14.dp)
                             )
-                        }
                     }
                 }
             }

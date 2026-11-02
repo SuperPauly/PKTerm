@@ -135,10 +135,10 @@ object SshService {
             hostConfig.port
         )
 
-        // Configure Password if using PASSWORD auth or if a fallback password is provided
-        if (hostConfig.authType == SshAuthType.PASSWORD && resolvedSecret.isNotEmpty()) {
+        // Configure Password if using PASSWORD auth (including empty "" password for local Dropbear -B)
+        if (hostConfig.authType == SshAuthType.PASSWORD) {
             session.setPassword(resolvedSecret)
-        } else if (!passwordOverride.isNullOrEmpty()) {
+        } else if (passwordOverride != null) {
             session.setPassword(passwordOverride)
         }
 
@@ -613,8 +613,8 @@ object SshService {
     ): UserInfo {
         return object : UserInfo, UIKeyboardInteractive {
             override fun getPassphrase(): String? = secret.takeIf { it.isNotEmpty() }
-            override fun getPassword(): String? = secret.takeIf { it.isNotEmpty() }
-            override fun promptPassword(message: String?): Boolean = secret.isNotEmpty()
+            override fun getPassword(): String? = if (hostConfig.authType == SshAuthType.PASSWORD) secret else secret.takeIf { it.isNotEmpty() }
+            override fun promptPassword(message: String?): Boolean = hostConfig.authType == SshAuthType.PASSWORD || secret.isNotEmpty()
             override fun promptPassphrase(message: String?): Boolean = secret.isNotEmpty()
             override fun showMessage(message: String?) {}
 
@@ -627,7 +627,7 @@ object SshService {
             ): Array<String>? {
                 if (prompt == null) return null
                 if (prompt.isEmpty()) return emptyArray()
-                return if (secret.isNotEmpty()) {
+                return if (hostConfig.authType == SshAuthType.PASSWORD || secret.isNotEmpty()) {
                     Array(prompt.size) { secret }
                 } else {
                     null
@@ -636,6 +636,9 @@ object SshService {
 
             override fun promptYesNo(message: String?): Boolean {
                 if (onHostKeyVerificationPrompt == null) return true
+                if ((hostConfig.host == "127.0.0.1" || hostConfig.host == "localhost") && hostConfig.port == 2222) {
+                    return true
+                }
 
                 val hostKey = session.hostKey
                 val rawKeyBase64 = hostKey?.key ?: ""

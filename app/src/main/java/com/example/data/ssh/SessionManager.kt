@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 class SessionTab(
@@ -40,6 +41,8 @@ class SessionTab(
     var hasUnreadOutput: Boolean by mutableStateOf(hasUnreadOutput)
 
     var sshClient: SshClientManager? = null
+    var localProcess: Process? = null
+    var localStdinSink: ((ByteArray) -> Unit)? = null
     lateinit var parser: AnsiParser
 
     fun isParserInitialized(): Boolean = ::parser.isInitialized
@@ -86,7 +89,12 @@ class SessionTab(
         keyboardStateProvider = { buffer.keyboardState },
         onDispatchBytes = { bytes ->
             lastDispatchedStdinBytes = bytes
-            sshClient?.sendBytes(bytes)
+            val sink = localStdinSink
+            if (sink != null) {
+                sink(bytes)
+            } else {
+                sshClient?.sendBytes(bytes)
+            }
         }
     )
 
@@ -165,6 +173,9 @@ class SessionTab(
     fun closeResources() {
         reconnectJob?.cancel()
         reconnectJob = null
+        localStdinSink = null
+        runCatching { localProcess?.destroy() }
+        localProcess = null
         stdinFlow.close()
         buffer.close()
         transcriptChannel.close()
@@ -367,12 +378,20 @@ class SessionManager(
         return tab
     }
 
+    private fun isLocalEmbeddedLinuxHost(host: SshHost): Boolean {
+        return (host.host == "127.0.0.1" || host.host.equals("localhost", ignoreCase = true)) &&
+            host.port == com.example.data.linux.EmbeddedLinuxManager.DEFAULT_SSH_PORT
+    }
+
     fun connectToHost(
         host: SshHost,
         privateKeyPem: String? = null,
         publicKeyOpenSsh: String? = null,
         theme: RainglowTheme = RainglowThemes.getThemeById(host.defaultThemeId)
     ): SessionTab {
+        if (isLocalEmbeddedLinuxHost(host)) {
+            return connectLocalEmbeddedLinux(port = host.port, theme = theme)
+        }
         triggerNotificationPermissionCheckOnSessionInit()
 
         val tab = SessionTab(
@@ -430,6 +449,218 @@ class SessionManager(
         return tab
     }
 
+    /**
+     * Boots the embedded Alpine Linux container via [com.example.data.linux.EmbeddedLinuxManager],
+     * ensures `bash` and `dropbear` are installed, starts the local Dropbear SSH daemon on
+     * `127.0.0.1:[port]`, waits for the port to accept connections, and connects JSch to
+     * `root@127.0.0.1:[port]` with an empty password.
+     */
+    fun connectLocalEmbeddedLinux(
+        port: Int = com.example.data.linux.EmbeddedLinuxManager.DEFAULT_SSH_PORT,
+        theme: RainglowTheme = RainglowThemes.Aztec
+    ): SessionTab {
+        triggerNotificationPermissionCheckOnSessionInit()
+
+        val localHost = SshHost(
+            id = "embedded-alpine-linux-$port",
+            label = "Local Linux (127.0.0.1:$port)",
+            host = "127.0.0.1",
+            port = port,
+            username = "root",
+            authType = com.example.data.model.SshAuthType.PASSWORD,
+            encryptedSecret = "",
+            defaultThemeId = theme.id
+        )
+
+        val tab = SessionTab(
+            title = localHost.label,
+            host = localHost,
+            theme = theme,
+            status = SshConnectionStatus.CONNECTING
+        )
+
+        tab.parser = AnsiParser(
+            buffer = tab.buffer,
+            theme = theme,
+            onTitleChanged = { newTitle ->
+                val resolvedTitle = newTitle.ifEmpty { tab.defaultTitle }
+                if (tab.title != resolvedTitle) {
+                    tab.title = resolvedTitle
+                    refreshTabs()
+                }
+            },
+            onBell = {
+                appContext?.let { ctx ->
+                    com.example.ui.terminal.TerminalSoundPlayer.onTerminalBell(ctx)
+                }
+            },
+            onOscNotification = { oscCode, notifTitle, notifMsg, uri, clip ->
+                val isError = oscCode == 7501 && (notifTitle.contains("Error", ignoreCase = true) || notifTitle.contains("Input Needed", ignoreCase = true)) ||
+                    (oscCode == 133 && notifTitle.contains("Failed", ignoreCase = true))
+                val isCompletion = (oscCode == 133 && notifTitle.contains("Completed", ignoreCase = true)) ||
+                    (oscCode == 7501 && notifTitle.contains("Completed", ignoreCase = true))
+                com.example.ui.terminal.OscNotificationMonitorService.emitSessionOscEvent(
+                    appContext,
+                    com.example.ui.terminal.TerminalOscNotification(
+                        oscCode = oscCode,
+                        title = notifTitle,
+                        message = notifMsg,
+                        uri = uri,
+                        clipboardText = clip,
+                        sessionTitle = tab.title,
+                        tabId = tab.id,
+                        isErrorState = isError,
+                        isTaskCompletion = isCompletion
+                    )
+                )
+            },
+            onResponseNeeded = { responseBytes ->
+                tab.sshClient?.sendBytes(responseBytes)
+            }
+        )
+
+        _tabs.value = _tabs.value + tab
+        _activeTabId.value = tab.id
+        syncKeepAliveService()
+
+        val ctx = appContext
+        if (ctx == null) {
+            launchSshConnectionForTab(tab, localHost, isReconnect = false)
+            return tab
+        }
+
+        scope.launch(Dispatchers.IO) {
+            val linuxManager = com.example.data.linux.EmbeddedLinuxManager.getInstance(ctx)
+            fun emitBootLine(msg: String) {
+                val formatted = "\u001b[38;5;39m[EmbeddedLinux]\u001b[0m $msg\r\n"
+                val bytes = formatted.toByteArray(Charsets.UTF_8)
+                tab.parser.processBytes(bytes, bytes.size)
+            }
+
+            emitBootLine("Initializing Alpine Linux aarch64 container (W^X nativeLibDir)...")
+            val initResult = linuxManager.initEnvironment { progress ->
+                emitBootLine(progress)
+            }
+            if (initResult.isFailure) {
+                val err = initResult.exceptionOrNull()?.message ?: "Unknown rootfs extraction error"
+                emitBootLine("\u001b[31mError initializing environment: $err\u001b[0m")
+                tab.status = SshConnectionStatus.ERROR
+                refreshTabs()
+                return@launch
+            }
+
+            val pkgResult = linuxManager.ensureSshAndBashInstalled { progress ->
+                emitBootLine(progress)
+            }
+            if (pkgResult.isFailure) {
+                val err = pkgResult.exceptionOrNull()?.message ?: "Unknown package setup error"
+                emitBootLine("\u001b[31mError installing bash/dropbear: $err\u001b[0m")
+                tab.status = SshConnectionStatus.ERROR
+                refreshTabs()
+                return@launch
+            }
+
+            val daemonResult = linuxManager.startSshDaemon(port)
+            val ready = if (daemonResult.isSuccess) {
+                emitBootLine("Waiting for Dropbear SSH server on 127.0.0.1:$port...")
+                linuxManager.waitForPortReady(port = port, timeoutMs = 8_000L)
+            } else {
+                false
+            }
+
+            if (ready) {
+                emitBootLine("Connecting SSH client to root@127.0.0.1:$port...")
+                launchSshConnectionForTab(tab, localHost, isReconnect = false)
+            } else {
+                emitBootLine("Attaching direct local Alpine Linux shell session...")
+                attachDirectLocalShellToTab(tab, linuxManager)
+            }
+        }
+
+        return tab
+    }
+
+    private fun attachDirectLocalShellToTab(
+        tab: SessionTab,
+        linuxManager: com.example.data.linux.EmbeddedLinuxManager
+    ) {
+        runCatching {
+            val proc = linuxManager.startDirectLocalShellProcess()
+            tab.localProcess = proc
+            tab.status = SshConnectionStatus.CONNECTED
+            refreshTabs()
+
+            val outStream = proc.outputStream
+            tab.localStdinSink = { rawBytes ->
+                scope.launch(Dispatchers.IO) {
+                    runCatching {
+                        // Translate PTY CR (\r) to LF (\n) for pipe-backed local shell and echo locally
+                        val normalized = ByteArray(rawBytes.size) { i ->
+                            if (rawBytes[i] == '\r'.code.toByte()) '\n'.code.toByte() else rawBytes[i]
+                        }
+                        val echoBytes = ByteArrayOutputStream()
+                        for (b in rawBytes) {
+                            when (b) {
+                                '\r'.code.toByte(), '\n'.code.toByte() -> {
+                                    echoBytes.write('\r'.code)
+                                    echoBytes.write('\n'.code)
+                                }
+                                0x7f.toByte(), 0x08.toByte() -> {
+                                    echoBytes.write(byteArrayOf(0x08, ' '.code.toByte(), 0x08))
+                                }
+                                else -> echoBytes.write(b.toInt())
+                            }
+                        }
+                        val echoed = echoBytes.toByteArray()
+                        if (echoed.isNotEmpty()) {
+                            tab.parser.processBytes(echoed, echoed.size)
+                        }
+                        outStream.write(normalized)
+                        outStream.flush()
+                    }
+                }
+            }
+
+            // Initial banner & prompt
+            val welcome = "\u001b[1;32m[Alpine Linux local shell connected]\u001b[0m\r\nalpine:/root# "
+            val welcomeBytes = welcome.toByteArray(Charsets.UTF_8)
+            tab.parser.processBytes(welcomeBytes, welcomeBytes.size)
+
+            scope.launch(Dispatchers.IO) {
+                val buf = ByteArray(4096)
+                val ins = proc.inputStream
+                try {
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n <= 0) break
+                        // Normalize bare \n to \r\n for terminal display
+                        val normalized = ByteArrayOutputStream(n * 2)
+                        for (i in 0 until n) {
+                            val b = buf[i]
+                            if (b == '\n'.code.toByte() && (i == 0 || buf[i - 1] != '\r'.code.toByte())) {
+                                normalized.write('\r'.code)
+                            }
+                            normalized.write(b.toInt())
+                        }
+                        val chunk = normalized.toByteArray()
+                        tab.parser.processBytes(chunk, chunk.size)
+                        tab.appendTranscriptAsync(chunk, chunk.size)
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    tab.status = SshConnectionStatus.DISCONNECTED
+                    refreshTabs()
+                }
+            }
+        }.onFailure { err ->
+            val msg = "\u001b[31mLocal shell error: ${err.message}\u001b[0m\r\n"
+            val bytes = msg.toByteArray(Charsets.UTF_8)
+            tab.parser.processBytes(bytes, bytes.size)
+            tab.status = SshConnectionStatus.ERROR
+            refreshTabs()
+        }
+    }
+
     private fun launchSshConnectionForTab(
         tab: SessionTab,
         host: SshHost,
@@ -482,6 +713,26 @@ class SessionManager(
                     tab.appendTranscript(banner)
                 },
                 onStatusChanged = { newStatus, errorMsg ->
+                    // If local 127.0.0.1:2222 Dropbear child drops JSch handshake under Android seccomp/SELinux,
+                    // seamlessly attach the local Alpine Linux shell instead of looping on JSch errors.
+                    if (isLocalEmbeddedLinuxHost(host) &&
+                        newStatus == SshConnectionStatus.ERROR &&
+                        tab.localProcess == null &&
+                        !tab.userInitiatedClose
+                    ) {
+                        tab.reconnectJob?.cancel()
+                        tab.reconnectController.cancelReconnect()
+                        tab.sshClient = null
+                        val ctx = appContext
+                        if (ctx != null) {
+                            scope.launch(Dispatchers.IO) {
+                                val linuxManager = com.example.data.linux.EmbeddedLinuxManager.getInstance(ctx)
+                                attachDirectLocalShellToTab(tab, linuxManager)
+                            }
+                            return@SshClientManager
+                        }
+                    }
+
                     tab.status = newStatus
                     if (newStatus == SshConnectionStatus.DISCONNECTED || newStatus == SshConnectionStatus.ERROR) {
                         // Capture working directory & OSC 88 state before clearing session state
@@ -520,7 +771,7 @@ class SessionManager(
                             }
                         }
                     }
-                    if (errorMsg != null) {
+                    if (newStatus == SshConnectionStatus.ERROR && errorMsg != null) {
                         tab.parser.processString("\r\n\u001b[1;31m[Error: $errorMsg]\u001b[0m\r\n")
                         tab.appendTranscript("[Error: $errorMsg]")
                         if (!com.example.ui.terminal.TerminalNotificationManager.isAppInForeground.value) {
@@ -923,7 +1174,7 @@ class SessionManager(
     private fun syncKeepAliveService() {
         val ctx = appContext ?: return
         val activeSessions = _tabs.value.filter {
-            it.host != null && (it.status == SshConnectionStatus.CONNECTED || it.status == SshConnectionStatus.CONNECTING)
+            it.host != null && it.status == SshConnectionStatus.CONNECTED
         }
         SshKeepAliveService.updateKeepAliveState(ctx, activeSessions)
         if (_tabs.value.isNotEmpty()) {

@@ -585,49 +585,61 @@ private fun OrchestratorTreeNodeCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val btnPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                val btnShape = RoundedCornerShape(8.dp)
                 OutlinedButton(
                     onClick = onFocusTab,
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    shape = btnShape,
+                    contentPadding = btnPadding,
+                    modifier = Modifier.heightIn(min = 34.dp, max = 34.dp)
                 ) {
-                    Icon(Icons.Default.Terminal, contentDescription = "Focus Tab", modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Terminal, contentDescription = "Focus Tab", modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Focus", fontSize = 12.sp)
+                    Text("Focus", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                 }
                 Button(
                     onClick = onSendPrompt,
+                    shape = btnShape,
+                    contentPadding = btnPadding,
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = 34.dp, max = 34.dp)
                         .testTag("orchestrator_send_prompt_${record.id}")
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send Prompt", modifier = Modifier.size(15.dp))
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send Prompt", modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Send Prompt", fontSize = 12.sp)
+                    Text("Send Prompt", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = onInterrupt,
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    shape = btnShape,
+                    contentPadding = btnPadding,
+                    modifier = Modifier.heightIn(min = 34.dp, max = 34.dp)
                 ) {
-                    Icon(Icons.Default.Stop, contentDescription = "Interrupt Ctrl+C", modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Stop, contentDescription = "Interrupt Ctrl+C", modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Ctrl+C", fontSize = 12.sp)
+                    Text("Ctrl+C", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = onRestart,
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    shape = btnShape,
+                    contentPadding = btnPadding,
+                    modifier = Modifier.heightIn(min = 34.dp, max = 34.dp)
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Restart", modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Refresh, contentDescription = "Restart", modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Restart", fontSize = 12.sp)
+                    Text("Restart", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = onKill,
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    shape = btnShape,
+                    contentPadding = btnPadding,
+                    modifier = Modifier.heightIn(min = 34.dp, max = 34.dp)
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Kill", modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Close, contentDescription = "Kill", modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Kill", fontSize = 12.sp)
+                    Text("Kill", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                 }
             }
         }

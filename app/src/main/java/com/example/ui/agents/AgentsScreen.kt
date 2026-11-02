@@ -510,55 +510,71 @@ private fun AgentStatusCard(
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val btnPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                val btnShape = RoundedCornerShape(8.dp)
                 if (record.state == Osc7501State.BLOCKED) {
                     Button(
                         onClick = onApprove,
+                        shape = btnShape,
+                        contentPadding = btnPadding,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .height(34.dp)
                             .weight(1f)
                             .testTag("agent_approve_${record.id}")
                     ) {
-                        Icon(Icons.Default.Check, contentDescription = "Approve", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Check, contentDescription = "Approve", modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Approve", fontSize = 12.sp)
+                        Text("Approve", fontSize = 11.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = onDeny,
+                        shape = btnShape,
+                        contentPadding = btnPadding,
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .height(34.dp)
                             .weight(1f)
                             .testTag("agent_deny_${record.id}")
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Deny", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Close, contentDescription = "Deny", modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Deny", fontSize = 12.sp)
+                        Text("Deny", fontSize = 11.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = onReply,
+                        shape = btnShape,
+                        contentPadding = btnPadding,
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .height(34.dp)
                             .weight(1f)
                             .testTag("agent_reply_${record.id}")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Reply", modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Reply", modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Reply", fontSize = 12.sp)
+                        Text("Reply", fontSize = 11.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 } else {
                     OutlinedButton(
                         onClick = onFocusTab,
+                        shape = btnShape,
+                        contentPadding = btnPadding,
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .height(34.dp)
                             .testTag("agent_focus_${record.id}")
                     ) {
-                        Icon(Icons.Default.Terminal, contentDescription = "Focus Tab", modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Focus Session (${record.tabTitle})", fontSize = 12.sp)
+                        Icon(Icons.Default.Terminal, contentDescription = "Focus Tab", modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            "Focus Session (${record.tabTitle})",
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

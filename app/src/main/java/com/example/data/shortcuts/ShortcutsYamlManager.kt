@@ -85,7 +85,7 @@ data class CommandPaletteTriggerConfig(
     val touchGestureEnabled: Boolean = true,
     val touchGestureType: TouchGestureTrigger = TouchGestureTrigger.TWO_FINGER_SWIPE_DOWN,
     val floatingButtonEnabled: Boolean = false,
-    val topBarButtonEnabled: Boolean = true,
+    val topBarButtonEnabled: Boolean = false,
     val keybarButtonEnabled: Boolean = true
 ) {
     fun formatKeyboardShortcutBadge(): String {
@@ -673,7 +673,7 @@ object ShortcutsYamlManager {
             touchGestureEnabled = prefs.getBoolean("gesture_enabled", true),
             touchGestureType = TouchGestureTrigger.fromId(prefs.getString("gesture_type", TouchGestureTrigger.TWO_FINGER_SWIPE_DOWN.id)),
             floatingButtonEnabled = prefs.getBoolean("floating_btn_enabled", false),
-            topBarButtonEnabled = prefs.getBoolean("topbar_btn_enabled", true),
+            topBarButtonEnabled = prefs.getBoolean("topbar_btn_enabled", false),
             keybarButtonEnabled = prefs.getBoolean("keybar_btn_enabled", true)
         )
     }

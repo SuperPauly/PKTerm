@@ -197,30 +197,57 @@ fun SavedSessionsScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Unified Quick-Access Toolbar: SSH Keys & Verification
+            // Unified Quick-Access Toolbar: Local Linux (127.0.0.1:2222) & SSH Keys
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Button(
+                    onClick = {
+                        sessionManager.connectLocalEmbeddedLinux()
+                        onSessionConnected()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .testTag("local_linux_quick_connect_button")
+                ) {
+                    Icon(
+                        Icons.Default.Terminal,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "Local Linux (127.0.0.1:2222)",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 OutlinedButton(
                     onClick = onOpenKeys,
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(38.dp)
+                        .weight(1f)
+                        .height(36.dp)
                         .testTag("saved_sessions_keys_button")
                 ) {
                     Icon(
                         Icons.Default.Key,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.primary
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "SSH Keys & Verification (${uiState.availableKeys.size})",
-                        fontSize = 12.sp,
+                        text = "SSH Keys (${uiState.availableKeys.size})",
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
