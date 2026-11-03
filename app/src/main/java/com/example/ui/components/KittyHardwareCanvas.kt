@@ -4,6 +4,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,6 +69,7 @@ fun KittyHardwareCanvas(
     invertScrollDirection: Boolean = false,
     selectionRange: TerminalSelectionRange? = null,
     onSelectionChanged: ((TerminalSelectionRange?) -> Unit)? = null,
+    onSelectionFinished: ((TerminalSelectionRange) -> Unit)? = null,
     onSendRawBytes: ((ByteArray) -> Unit)? = null,
     onOpenContextMenu: ((Offset) -> Unit)? = null,
     onFontSizeChanged: ((Float) -> Unit)? = null,
@@ -158,7 +160,72 @@ fun KittyHardwareCanvas(
                     }
                 }
             }
-            .pointerInput(invertScrollDirection, cellHeight, cellWidth) {
+            .pointerInput(selectionRange, cellWidth, cellHeight, onSelectionChanged, onSelectionFinished) {
+                var draggingStartHandle = false
+                var activeRange: TerminalSelectionRange? = selectionRange
+                detectDragGestures(
+                    onDragStart = { startOffset ->
+                        val startCol = (startOffset.x / cellWidth).toInt().coerceIn(0, (buffer.cols - 1).coerceAtLeast(0))
+                        val startRow = (startOffset.y / cellHeight).toInt().coerceIn(0, (buffer.rows - 1).coerceAtLeast(0))
+                        val startCoord = TerminalCellCoord(row = startRow, col = startCol)
+                        val existing = selectionRange
+                        if (existing == null) {
+                            draggingStartHandle = false
+                            val initial = TerminalSelectionRange(start = startCoord, end = startCoord)
+                            activeRange = initial
+                            onSelectionChanged?.invoke(initial)
+                        } else {
+                            val s = existing.orderedStart
+                            val e = existing.orderedEnd
+                            val startHandlePos = Offset(
+                                x = s.col * cellWidth,
+                                y = (s.row + 1) * cellHeight
+                            )
+                            val endHandlePos = Offset(
+                                x = (e.col + 1) * cellWidth,
+                                y = (e.row + 1) * cellHeight
+                            )
+                            val dxStart = startOffset.x - startHandlePos.x
+                            val dyStart = startOffset.y - startHandlePos.y
+                            val dxEnd = startOffset.x - endHandlePos.x
+                            val dyEnd = startOffset.y - endHandlePos.y
+                            val distStartSq = dxStart * dxStart + dyStart * dyStart
+                            val distEndSq = dxEnd * dxEnd + dyEnd * dyEnd
+                            val handleHitThresholdSq = (cellHeight * 2.2f) * (cellHeight * 2.2f)
+                            if (minOf(distStartSq, distEndSq) <= handleHitThresholdSq) {
+                                draggingStartHandle = distStartSq < distEndSq
+                                activeRange = existing
+                            } else {
+                                draggingStartHandle = false
+                                val fresh = TerminalSelectionRange(start = startCoord, end = startCoord)
+                                activeRange = fresh
+                                onSelectionChanged?.invoke(fresh)
+                            }
+                        }
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val col = (change.position.x / cellWidth).toInt().coerceIn(0, (buffer.cols - 1).coerceAtLeast(0))
+                        val row = (change.position.y / cellHeight).toInt().coerceIn(0, (buffer.rows - 1).coerceAtLeast(0))
+                        val newCoord = TerminalCellCoord(row = row, col = col)
+                        val current = activeRange ?: TerminalSelectionRange(start = newCoord, end = newCoord)
+                        val updated = if (draggingStartHandle) {
+                            TerminalSelectionRange(start = newCoord, end = current.orderedEnd)
+                        } else {
+                            TerminalSelectionRange(start = current.start, end = newCoord)
+                        }
+                        activeRange = updated
+                        onSelectionChanged?.invoke(updated)
+                    },
+                    onDragEnd = {
+                        activeRange?.let { finished ->
+                            onSelectionFinished?.invoke(finished)
+                        }
+                    }
+                )
+            }
+            .pointerInput(invertScrollDirection, cellHeight, cellWidth, selectionRange) {
+                if (selectionRange != null) return@pointerInput
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     // Pinch-to-zoom font scaling:
                     // Inwards pinch (zoom < 1f) increases font size; outwards pinch (zoom > 1f) decreases font size.
@@ -205,20 +272,22 @@ fun KittyHardwareCanvas(
                     }
                 }
             }
-            .pointerInput(cellWidth, cellHeight, onHyperlinkTapped, onTap, onSelectionChanged, onSendRawBytes) {
+            .pointerInput(cellWidth, cellHeight, onHyperlinkTapped, onTap, onSelectionChanged, onSelectionFinished, onSendRawBytes, selectionRange) {
                 detectTapGestures(
                     onDoubleTap = { tapOffset ->
                         val now = System.currentTimeMillis()
                         val tappedCol = (tapOffset.x / cellWidth).toInt().coerceIn(0, (buffer.cols - 1).coerceAtLeast(0))
                         val tappedRow = (tapOffset.y / cellHeight).toInt().coerceIn(0, (buffer.rows - 1).coerceAtLeast(0))
                         if (now - lastDoubleTapMs < 450L) {
-                            // Triple-tap -> select full logical line
+                            // Triple-tap -> select full logical line & auto-copy
                             val lineRange = TerminalSelectionController.selectLineAt(buffer, tappedRow)
                             onSelectionChanged?.invoke(lineRange)
+                            onSelectionFinished?.invoke(lineRange)
                         } else {
-                            // Double-tap -> select word
+                            // Double-tap -> select word & auto-copy
                             val wordRange = TerminalSelectionController.selectWordAt(buffer, tappedRow, tappedCol)
                             onSelectionChanged?.invoke(wordRange)
+                            onSelectionFinished?.invoke(wordRange)
                         }
                         lastDoubleTapMs = now
                     },

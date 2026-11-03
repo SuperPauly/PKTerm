@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.kitty.CursorStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,11 +31,69 @@ data class TerminalFont(
     val isDeletable: Boolean = false
 )
 
+enum class UiScalePreset(
+    val id: String,
+    val label: String,
+    val shortBadge: String,
+    val densityScale: Float,
+    val fontScale: Float,
+    val description: String
+) {
+    XSMALL(
+        id = "xsmall",
+        label = "XSmall",
+        shortBadge = "XS",
+        densityScale = 0.74f,
+        fontScale = 0.80f,
+        description = "Ultra-dense high-resolution UI (~40% more content on screen)"
+    ),
+    SMALL(
+        id = "small",
+        label = "Small",
+        shortBadge = "S",
+        densityScale = 0.85f,
+        fontScale = 0.88f,
+        description = "Compact high-resolution UI (~25% more content on screen)"
+    ),
+    MEDIUM(
+        id = "medium",
+        label = "Medium",
+        shortBadge = "M",
+        densityScale = 1.00f,
+        fontScale = 1.00f,
+        description = "Standard balanced UI resolution"
+    ),
+    LARGE(
+        id = "large",
+        label = "Large",
+        shortBadge = "L",
+        densityScale = 1.12f,
+        fontScale = 1.10f,
+        description = "Larger UI controls & typography"
+    ),
+    XLARGE(
+        id = "xlarge",
+        label = "XLarge",
+        shortBadge = "XL",
+        densityScale = 1.24f,
+        fontScale = 1.20f,
+        description = "Maximum size UI controls pushed closer together"
+    );
+
+    companion object {
+        fun fromId(id: String?): UiScalePreset {
+            return entries.find { it.id.equals(id, ignoreCase = true) } ?: XSMALL
+        }
+    }
+}
+
 data class TerminalTypographyConfig(
     val fontId: String = TerminalFontManager.FONT_JETBRAINS_NERD,
-    val fontSizeSp: Float = 12.5f,
-    val lineSpacingMultiplier: Float = 1.15f,
-    val invertScrollDirection: Boolean = false
+    val fontSizeSp: Float = 11.5f,
+    val lineSpacingMultiplier: Float = 1.12f,
+    val invertScrollDirection: Boolean = false,
+    val uiScalePreset: UiScalePreset = UiScalePreset.XSMALL,
+    val cursorStyle: CursorStyle = CursorStyle.BLOCK
 )
 
 object TerminalFontManager {
@@ -43,6 +102,8 @@ object TerminalFontManager {
     private const val KEY_FONT_SIZE_SP = "font_size_sp"
     private const val KEY_LINE_SPACING = "line_spacing_multiplier"
     private const val KEY_INVERT_SCROLL = "invert_scroll_direction"
+    private const val KEY_UI_SCALE_PRESET = "ui_scale_preset"
+    private const val KEY_CURSOR_STYLE = "cursor_style"
     private const val KEY_CUSTOM_FONTS = "custom_fonts_json"
 
     const val FONT_SYSTEM = "system_mono"
@@ -104,9 +165,12 @@ object TerminalFontManager {
     fun init(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val selectedId = prefs.getString(KEY_SELECTED_FONT_ID, FONT_JETBRAINS_NERD) ?: FONT_JETBRAINS_NERD
-        val fontSize = prefs.getFloat(KEY_FONT_SIZE_SP, 13.5f).coerceIn(8.5f, 26f)
-        val lineSpacing = prefs.getFloat(KEY_LINE_SPACING, 1.15f).coerceIn(0.9f, 1.8f)
+        val fontSize = prefs.getFloat(KEY_FONT_SIZE_SP, 11.5f).coerceIn(8.5f, 26f)
+        val lineSpacing = prefs.getFloat(KEY_LINE_SPACING, 1.12f).coerceIn(0.9f, 1.8f)
         val invertScroll = prefs.getBoolean(KEY_INVERT_SCROLL, false)
+        val uiScalePreset = UiScalePreset.fromId(prefs.getString(KEY_UI_SCALE_PRESET, UiScalePreset.XSMALL.id))
+        val cursorStyleStr = prefs.getString(KEY_CURSOR_STYLE, CursorStyle.BLOCK.name) ?: CursorStyle.BLOCK.name
+        val cursorStyle = runCatching { CursorStyle.valueOf(cursorStyleStr) }.getOrDefault(CursorStyle.BLOCK)
 
         val customFonts = loadCustomFonts(context)
         val allFonts = builtInFonts + customFonts
@@ -117,7 +181,9 @@ object TerminalFontManager {
             fontId = validFontId,
             fontSizeSp = fontSize,
             lineSpacingMultiplier = lineSpacing,
-            invertScrollDirection = invertScroll
+            invertScrollDirection = invertScroll,
+            uiScalePreset = uiScalePreset,
+            cursorStyle = cursorStyle
         )
     }
 
@@ -140,19 +206,25 @@ object TerminalFontManager {
         fontId: String? = null,
         fontSizeSp: Float? = null,
         lineSpacingMultiplier: Float? = null,
-        invertScrollDirection: Boolean? = null
+        invertScrollDirection: Boolean? = null,
+        uiScalePreset: UiScalePreset? = null,
+        cursorStyle: CursorStyle? = null
     ) {
         val current = _configFlow.value
         val newFontId = (fontId ?: current.fontId)
         val newSize = (fontSizeSp ?: current.fontSizeSp).coerceIn(8.5f, 26f)
         val newLineSpacing = (lineSpacingMultiplier ?: current.lineSpacingMultiplier).coerceIn(0.9f, 1.8f)
         val newInvertScroll = invertScrollDirection ?: current.invertScrollDirection
+        val newScalePreset = uiScalePreset ?: current.uiScalePreset
+        val newCursorStyle = cursorStyle ?: current.cursorStyle
 
         val updated = TerminalTypographyConfig(
             fontId = newFontId,
             fontSizeSp = newSize,
             lineSpacingMultiplier = newLineSpacing,
-            invertScrollDirection = newInvertScroll
+            invertScrollDirection = newInvertScroll,
+            uiScalePreset = newScalePreset,
+            cursorStyle = newCursorStyle
         )
 
         _configFlow.value = updated
@@ -163,6 +235,8 @@ object TerminalFontManager {
             .putFloat(KEY_FONT_SIZE_SP, newSize)
             .putFloat(KEY_LINE_SPACING, newLineSpacing)
             .putBoolean(KEY_INVERT_SCROLL, newInvertScroll)
+            .putString(KEY_UI_SCALE_PRESET, newScalePreset.id)
+            .putString(KEY_CURSOR_STYLE, newCursorStyle.name)
             .apply()
     }
 

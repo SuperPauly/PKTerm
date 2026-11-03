@@ -121,6 +121,16 @@ fun AppMenuScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onNavigateToSettings,
+                        modifier = Modifier.testTag("hub_top_settings_button")
+                    ) {
+                        Icon(
+                            Icons.Default.Settings,
+                            contentDescription = "Open Settings",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                     Button(
                         onClick = onReturnToTerminal,
                         shape = RoundedCornerShape(10.dp),
@@ -427,9 +437,10 @@ fun AppMenuScreen(
             MenuActionCard(
                 icon = Icons.Default.Settings,
                 title = "Settings",
-                subtitle = "35+ color themes, custom fonts, and cursor styles",
-                badge = "Themes",
+                subtitle = "UI scale, 35+ color themes, OSC sub-windows, custom fonts, and cursor styles",
+                badge = "Themes & OSC",
                 badgeColor = Color(0xFFEC4899),
+                testTag = "menu_settings_card",
                 onClick = onNavigateToSettings
             )
 
@@ -471,6 +482,7 @@ private fun MenuActionCard(
     subtitle: String,
     badge: String,
     badgeColor: Color,
+    testTag: String? = null,
     onClick: () -> Unit
 ) {
     Card(
@@ -480,7 +492,9 @@ private fun MenuActionCard(
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
         shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { if (testTag != null) it.testTag(testTag) else it }
     ) {
         Row(
             modifier = Modifier

@@ -1,108 +1,67 @@
-# Global Command Palette & `shortcuts.yml` Overhaul Plan
+# Investigation & Remediation Plan: Settings Navigation, Compiler Errors & Unimplemented Plan Items
 
-## 1. Overview & Goals
-Upgrade **VT-Neo** with a globally accessible **Command Palette** and a revamped **Shortcut & Snippet Manager** backed by a structured `shortcuts.yml` configuration file.
+## 1. Root-Cause Audit: Why Settings Cannot Be Opened & Errors/Warnings Found
 
-Key capabilities based on your requirements and preferences:
-1. **Launch Anywhere & Multi-Trigger Settings**: Launch the Command Palette from any screen in VT-Neo via user-configurable triggers in **Settings**:
-   - Assignable keyboard shortcut (e.g., `Ctrl+P`, `Ctrl+K`, `Alt+Space`, or custom key chord).
-   - Touch gesture (e.g., two-finger swipe down or three-finger tap anywhere).
-   - Floating action button (draggable/dockable quick-launch pill).
-   - Top app bar search/command button across screens.
-   - Dedicated button on the terminal keybar above the keyboard.
-2. **Global App Actions & Context-Aware Filtering**:
-   - Spawn new local shells or connect to saved SSH sessions.
-   - Navigate directly to any app screen (`Settings`, `Fed Code Editor`, `SFTP Explorer`, `Saved Sessions`, `SSH Keys & Known Hosts`, `ADE Tree Orchestrator`, `ADE Agents`, `Shortcut & Macro Manager`).
-   - Run Tmux window/pane controls, AI agent helpers, and user-defined shortcuts/snippets.
-   - **Context-Aware Visibility**: Terminal-specific snippets, Tmux actions, and raw ANSI keycodes are automatically shown only when a terminal session is open/active, keeping the palette clean when opened from non-terminal screens like Settings.
-3. **`shortcuts.yml` Schema & ANSI Keycode Catalog**:
-   - Store all built-in and user-defined shortcuts in an inspectable, portable `shortcuts.yml` file in app storage (with automatic sync and one-tap YAML Import/Export).
-   - Include a complete reference dictionary of **ANSI keycodes & CSI/OSC sequences** (`ansi_keycodes` catalog) so shortcuts can reference symbolic ANSI codes (e.g., `CSI_U_CTRL_R`, `ANSI_F1`–`ANSI_F12`, `ANSI_ESC`, `TMUX_SPLIT_RIGHT`, `OSC_9_ALERT`) or raw escape sequences.
-   - Each shortcut entry defines:
-     - `id`: Unique identifier.
-     - `name`: Plain-text searchable title.
-     - `description`: Subtitle shown in the Command Palette.
-     - `category`: Tab/category grouping (`Commands`, `Tmux`, `Snippets`, `Agents`, `Navigation`).
-     - `shortcut`: Optional keyboard shortcut chord (e.g., `Ctrl+R`, `Alt+0`, `Ctrl+Shift+P`).
-     - `type`: `ACTION` (in-app navigation/action), `ANSI` (keyboard/ANSI escape sequence), or `SNIPPET` (shell command, code snippet, or AI prompt).
-     - `output`: Action ID, ANSI keycode reference/sequence, or text/code payload.
-     - `auto_execute`: Boolean configurable per entry (`true` to execute immediately with Enter, `false` to paste into the terminal input/draft without pressing Enter).
-     - `pin_to_keybar`: Optional boolean to also pin the shortcut to the bar above the keyboard.
+1. **Fatal Kotlin Compile Error Blocking App Updates (`dispatchNotification` Parameter Mismatch)**
+   - In the OSC Settings sub-window's **Send Test Notification** button handler, `TerminalNotificationManager.dispatchNotification(...)` was invoked using the named argument `notification = TerminalOscNotification(...)`, whereas the function signature requires `event = TerminalOscNotification(...)`.
+   - Because Kotlin compilation failed at this call site, the newly refactored APK could not finish compiling and deploying cleanly.
+
+2. **Missing Direct Settings Entry Points Across Primary Screens**
+   - **Saved Sessions (Home Screen)**: Has no Settings button in the top header bar. Users previously had to open the Hub menu and scroll all the way to the bottom of 9 cards to reach Settings.
+   - **Terminal Screen Top Bar**: Has no visible Settings icon button (`onOpenSettings` was only attached to an undiscoverable medium-press + right-swipe gesture on the rightmost tab).
+   - **VT-Neo Hub Top App Bar**: Lacks a quick Settings action button in the top bar (only having a card at the very bottom of the scroll list).
+   - **Settings Root Top App Bar**: Lacks a Back navigation button (`onNavigateBack`) when viewing the Root Settings screen, and nests a fixed-height `LazyVerticalGrid` for themes inside a vertically scrollable `Column`, which intercepts touch scroll gestures when trying to scroll down to the Sub-Windows cards.
+
+3. **OSC Settings State Reset Bug**
+   - `TerminalNotificationManager.loadConfig()` and `saveConfig()` currently persist `enabled`, `displayMode`, `soundEnabled`, `vibrateEnabled`, `osc52Policy`, and `osc52MaxBytes`, but **omit** persistence for `osc9PolicyConfig` (`policy`, `allowOsc9`, `allowOsc99`, `allowOsc777`, `allowUrgencyOverride`), `decMode2034Policy`, `decMode2034MaxLines`, and `osc8HyperlinksEnabled`.
+   - Consequently, whenever the OSC sub-window called `saveConfig()` followed by `init()`, `loadConfig()` wiped out in-memory changes to `osc9PolicyConfig` and `decMode2034Policy`.
+
+4. **Build Warning in Android Manifest**
+   - `android:extractNativeLibs="true"` in the manifest triggers an Android Gradle Plugin warning because native library packaging is already configured in the Gradle `packaging.jniLibs.useLegacyPackaging` DSL block.
 
 ---
 
-## 2. Visual Design Alignment (Matching Attached Mockup)
-The Command Palette UI will match the reference screenshot:
-- **Bottom-Anchored Sheet / Modal Card** (`#0B1220` / `#0F172A` dark slate surface with subtle cyan/slate border and top drag handle pill).
-- **Header**:
-  - Title: **Command Palette**
-  - Subtitle: `⌘ Search commands, snippets, tmux & files`
-  - Close (`✕`) button in the top-right corner.
-- **Focused Search Bar**:
-  - Highlighted rounded border (`#0EA5E9` / `#38BDF8` accent), magnifying glass icon, instant fuzzy/substring filtering across `name`, `description`, `shortcut`, and `output`.
-- **Category Tabs**:
-  - `Commands`, `Tmux`, `Snippets`, `Agents` (with context-aware filtering when outside an active terminal).
-- **Result Rows**:
-  - Left category/action icon in cyan/slate tint.
-  - Bold title (`Split Right`, `Split Down`, `Zoom Pane`, etc.) + secondary description line.
-  - Right-aligned dark pill badge displaying the assigned keyboard shortcut (`Ctrl+R`, `Ctrl+D`, `Ctrl+Z`, `Ctrl+A`, `Alt+0`, `Ctrl+N`).
-- **Status Footer Bar**:
-  - Displays live match counter and keyboard navigation hints: `N MATCHES  •  ↑↓ navigate   ↵ select   esc close` with a quick-execute checkmark button on the right.
+## 2. Audit of Unimplemented or Incomplete Items from the Previous Plan
+
+| Planned Feature | Current State | What Needs to Be Completed |
+| :--- | :--- | :--- |
+| **Root Settings: UI Scale Factor Badge & Reset Action** | Preset chips (`XSmall`–`XLarge`) are shown, but the live scale multiplier badge (`0.74x`–`1.24x`) and quick Reset button were omitted. | Add the live multiplier badge (`0.74x` for `XSmall` default) and Reset button to the UI Resolution & Density Scale card. |
+| **Root Settings: Cursor Style Selector & Live ANSI Preview** | Dropped during the `SettingsScreen` rewrite; theme selector used a nested `LazyVerticalGrid` that interferes with vertical scrolling. | Restore the Cursor Style (`Block`, `Underline`, `Bar`) selector and live ANSI preview strip in Root Settings, and replace the nested `LazyVerticalGrid` with a non-conflicting responsive grid layout so scrolling works smoothly. |
+| **OSC Sub-Window: Per-Protocol Toggles & Persistence** | Only high-level `ALLOW` / `ASK` / `DENY` chips were wired; individual toggles for `OSC 9`, `OSC 99`, `OSC 777`, `OSC 52` clipboard write, `OSC 8` hyperlinks, and the `DEC Mode 2034 (SBQUERY)` max-line limit slider were omitted, and `osc9PolicyConfig` / `decMode2034Policy` were not persisted. | Complete all 4 OSC accordions with individual protocol switches, the `SBQUERY` max-line slider, full `SharedPreferences` persistence in `TerminalNotificationManager`, and fix the `event =` parameter on the test notification button. |
+| **Audio & Speech AI Sub-Window: Interactive TTS/STT Test** | Contains a "Test Phrase" text field with no action button to synthesize speech or test on-device voice output. | Add an interactive **Speak Test Phrase** button and status indicator wired to the on-device speech engine. |
+| **Kitty Protocol & Terminfo Sub-Window** | Left as a 4-line static bullet list without `XTGETTCAP` capability diagnostics or protocol controls. | Expand with live `XTGETTCAP` capability inspection (`TN`, `RGB`, `Smulx`, `Setulc`, `Su`), Kitty Keyboard Protocol flags, and SGR Pixel Mouse (`1016`) status. |
+| **Terminal Continuous Drag-Select Auto-Copy** | Quick Copy toolbar menu and double-tap word copy are active, but `detectDragGestures` in the terminal canvas returns early if `selectionRange` is `null`, preventing direct drag-selection unless a selection already exists. | Update `detectDragGestures` on the terminal canvas so dragging directly initiates a new selection at the starting cell, updates the end cell as the finger moves, and automatically copies the selected text to the clipboard upon release with a subtle toast confirmation. |
 
 ---
 
-## 3. Architecture & File Changes
+## 3. Step-by-Step Remediation Plan
 
-### A. `shortcuts.yml` Engine & ANSI Keycode Reference
-- **New File**: `app/src/main/java/com/example/data/shortcuts/ShortcutsYamlManager.kt`
-  - Defines the `AnsiKeycodeReference` catalog containing all standard VT/Xterm/Kitty CSI, SS3, control characters (`Ctrl+A`–`Ctrl+Z`), function keys (`F1`–`F12`), navigation keys (`Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PgUp`, `PgDn`), Tmux prefix sequences, and OSC helpers.
-  - Defines `ShortcutEntry`, `ShortcutPayloadType` (`ACTION`, `ANSI`, `SNIPPET`), and `ShortcutsYamlDocument`.
-  - Parses and serializes `shortcuts.yml` cleanly with human-readable comments and the embedded ANSI keycode reference section at the top of the YAML file.
-  - Exposes a reactive `StateFlow<List<ShortcutEntry>>` and launch trigger configuration (`CommandPaletteTriggerConfig`).
-  - Supports importing an external `.yml` / `.yaml` file via Android Document Picker (`OpenDocument`), exporting `shortcuts.yml` via `CreateDocument` / Share sheet, and resetting to defaults.
+### Step 1: Fix Compilation Error, Manifest Warning & Direct Settings Navigation
+- Update the test notification call in the OSC & Control Sequences sub-window to pass `event = TerminalOscNotification(...)` to `TerminalNotificationManager.dispatchNotification(...)`.
+- Remove the redundant `android:extractNativeLibs="true"` attribute from the application tag so the build completes with zero manifest warnings.
+- Add direct, clearly labeled **Settings** icon buttons (`Modifier.testTag("open_settings_button")`) to:
+  1. **Saved Sessions Header Bar** (so Settings can be opened immediately on launch with one tap).
+  2. **Terminal Session Top Bar** (alongside the Hub menu and Split/New Tab actions).
+  3. **VT-Neo Hub Top App Bar** (in addition to the Settings card in the hub list).
+  4. **Command Palette** (`Settings: Open Root Settings` and direct deep-links to the `OSC & Control Sequences`, `Appearance & Fonts`, `Keyboard & Input`, `Audio & Speech AI`, and `Kitty Protocol` sub-windows).
+- Add a Back navigation button (`onNavigateBack`) to the Root Settings `TopAppBar`.
 
-### B. Global Command Palette UI & Host Integration
-- **New File**: `app/src/main/java/com/example/ui/palette/GlobalCommandPaletteOverlay.kt`
-  - Implements the redesigned Command Palette matching the attached screenshot.
-  - Supports hardware/on-screen arrow keys (`↑`/`↓`) to move selection, `Enter` (`↵`) to execute the highlighted item, and `Esc` to close.
-  - Filters out terminal-only `ANSI`, `Tmux`, and `SNIPPET` items automatically when `isTerminalOpen == false`, while always showing global app actions (e.g., *Launch New Local Terminal*, *Open Settings*, *Open Fed Code Editor*, *Open SFTP Explorer*, *Open Saved Sessions*, *Open SSH Key Manager*, *Open ADE Agents*, *Open Shortcut Manager*).
-  - Also retains access to Voice Dictation / Multi-line Prompt Composer via a quick action or mode toggle so no existing workflow is lost.
-- **Update**: `app/src/main/java/com/example/MainActivity.kt`
-  - Hoists Command Palette visibility state (`showGlobalCommandPalette`) to `VtNeoApp`.
-  - Intercepts the user's configured global keyboard shortcut (`onPreviewKeyEvent`) across all destinations.
-  - Adds the optional global gesture detector (e.g., two-finger swipe down) and optional floating Command Palette button overlay when enabled in Settings.
-  - Wires all in-app `ACTION` callbacks (spawning new terminal tabs, switching active tabs, opening Settings, Fed Code Editor, SFTP, Keys, ADE Orchestrator, ADE Agents, and Shortcut Manager).
+### Step 2: Complete Root Settings & Sub-Windows Architecture
+- **Root Settings**:
+  - Replace the nested `LazyVerticalGrid` inside the scrollable `Column` with a non-scrolling flow/grid layout so the entire Root Settings screen scrolls effortlessly on all screen densities.
+  - Add the live scale multiplier badge (`0.74x`–`1.24x`) and Reset button to the **UI Resolution & Density Scale** card.
+  - Restore the **Cursor Style (`Block`, `Underline`, `Bar`)** selector and **Live ANSI Color Preview** strip inside the General Appearance card.
+- **OSC & Control Sequences Sub-Window**:
+  - Persist `osc9PolicyConfig` (`policy`, `allowOsc9`, `allowOsc99`, `allowOsc777`, `allowUrgencyOverride`), `decMode2034Policy`, `decMode2034MaxLines`, and `osc8HyperlinksEnabled` in `TerminalNotificationManager`.
+  - Add individual toggles for `OSC 9`, `OSC 99`, `OSC 777`, urgency overrides, `OSC 52` write access, and the `DEC Mode 2034 (SBQUERY)` max-line slider (`50`–`2000` lines).
+- **Audio & Speech AI Sub-Window**:
+  - Wire a **Speak Phrase** button next to the test phrase input so users can immediately test TTS synthesis and audio cue feedback.
+- **Kitty Protocol & Terminfo Sub-Window**:
+  - Display interactive `XTGETTCAP` hex-encoded capability queries (`TN=xterm-kitty`, `RGB`, `Smulx`, `Setulc`, `Su`), Kitty Graphics cache telemetry, and protocol feature status badges.
 
-### C. Visual Shortcut Creator & Manager Overhaul (`shortcuts.yml` UI)
-- **Update**: `app/src/main/java/com/example/ui/macros/MacroManagerScreen.kt` (and menu labels where appropriate)
-  - Upgrades the screen into the **Shortcut & Snippet Manager (`shortcuts.yml`)**.
-  - Provides a **Visual Shortcut Creator / Editor Dialog**:
-    - Plain-text searchable **Name** & **Description**.
-    - **Category** selector (`Commands`, `Tmux`, `Snippets`, `Agents`).
-    - **Type** selector:
-      - `In-App Action` (dropdown of app screens & terminal operations)
-      - `Keyboard / ANSI Shortcut` (interactive picker browsing the full `ANSI Keycode Reference` catalog + modifier toggles)
-      - `Text / Prompt / Code Snippet` (multi-line code/prompt editor with per-entry **Auto-Execute with Enter vs. Paste into Terminal** toggle)
-    - **Optional Keyboard Shortcut** recorder/input (e.g., `Ctrl+R`, `Alt+O`, `Ctrl+Shift+G`).
-    - **Pin to Keybar** toggle.
-  - Adds **Import `shortcuts.yml`**, **Export `shortcuts.yml`**, and **ANSI Keycode Reference Sheet** buttons in the top bar.
+### Step 3: Complete Continuous Drag-Select Auto-Copy in Terminal Canvas
+- Enhance `detectDragGestures` in the terminal hardware canvas so that starting a drag when no selection is active initializes `selectionRange` at the touched `(row, col)` cell, tracks the finger across cells in real time, and auto-copies the selected text to the system clipboard on drag end alongside the existing **Quick Copy** toolbar menu.
 
-### D. Settings Menu Trigger Configuration
-- **Update**: `app/src/main/java/com/example/ui/settings/SettingsScreen.kt`
-  - Expands the **Command Palette & Launch Triggers** card in Settings so users can:
-    1. Assign the **Keyboard Shortcut** (modifier switches `Ctrl`, `Alt`, `Shift` + customizable key input or preset chips).
-    2. Toggle **Launch via Touch Gesture** (with choice of 2-finger swipe down or 3-finger tap).
-    3. Toggle **Floating Command Palette Button** (visible across screens).
-    4. Toggle **Top App Bar Button**.
-    5. Toggle **Keybar Button (Above Keyboard)**.
-    6. Quick button to open the **Shortcut & `shortcuts.yml` Manager**.
-
----
-
-## 4. Verification & Testing Plan
-1. **Unit Tests (`Phase22GoldenAndFeaturesTest.kt` / `ShortcutsYamlManagerTest.kt`)**:
-   - Verify round-trip serialization and parsing of `shortcuts.yml` including ANSI keycode references, optional keyboard shortcuts, searchable plain-text names, and per-entry `auto_execute` flags.
-   - Verify context-aware filtering (terminal snippets hidden when outside terminal, app actions always searchable).
-   - Verify keyboard shortcut matching for launching the Command Palette and triggering individual shortcuts.
-2. **Build Verification**:
-   - Run `compile_applet` and unit test suite via `gradle :app:testDebugUnitTest` to ensure zero regressions.
+### Step 4: Verification
+- Compile the project and verify zero compilation errors and zero manifest warnings.
+- Run the unit test suite (`testDebugUnitTest`) to verify settings navigation, UI scale presets, OSC policy persistence, keybar height reduction, tab subtitle compactness, and clipboard extraction.

@@ -124,13 +124,22 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
+            val typographyConfig by TerminalFontManager.configFlow.collectAsState()
+            val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+            val scaledDensity = remember(baseDensity, typographyConfig.uiScalePreset) {
+                androidx.compose.ui.unit.Density(
+                    density = (baseDensity.density * typographyConfig.uiScalePreset.densityScale).coerceIn(0.5f, 4.5f),
+                    fontScale = (baseDensity.fontScale * typographyConfig.uiScalePreset.fontScale).coerceIn(0.5f, 2.5f)
+                )
+            }
             LaunchedEffect(notificationConfig.flagSecureEnabled) {
                 BiometricKeyGate.applyWindowFlagSecure(window, notificationConfig.flagSecureEnabled)
             }
 
             MyApplicationTheme {
                 androidx.compose.runtime.CompositionLocalProvider(
-                    androidx.compose.ui.platform.LocalTextToolbar provides SafeNoOpTextToolbar
+                    androidx.compose.ui.platform.LocalTextToolbar provides SafeNoOpTextToolbar,
+                    androidx.compose.ui.platform.LocalDensity provides scaledDensity
                 ) {
                     VtNeoApp(
                         database = database,
@@ -563,7 +572,8 @@ fun VtNeoApp(
                                 keyManagerStartWithImport = false
                                 keyManagerInitialTab = 0
                                 currentDestination = NavDestination.KEYS
-                            }
+                            },
+                            onOpenSettings = { currentDestination = NavDestination.SETTINGS }
                         )
                     }
 
@@ -599,7 +609,10 @@ fun VtNeoApp(
                                 activeTab?.let { sessionManager.setTabTheme(it.id, newTheme) }
                             },
                             onOpenShortcutManager = { currentDestination = NavDestination.MACROS },
-                            onOpenCommandPalette = { showGlobalCommandPalette = true }
+                            onOpenCommandPalette = { showGlobalCommandPalette = true },
+                            onNavigateBack = {
+                                currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS
+                            }
                         )
                     }
                 }
@@ -607,7 +620,7 @@ fun VtNeoApp(
 
             // Optional Top-Right Command Palette Trigger Pill on non-terminal screens when Top Bar Button is enabled
             if (paletteTriggerConfig.topBarButtonEnabled &&
-                (editingFilePath != null || currentDestination != NavDestination.TERMINAL)
+                (editingFilePath != null || (currentDestination != NavDestination.TERMINAL && currentDestination != NavDestination.SETTINGS && currentDestination != NavDestination.SAVED_SESSIONS))
             ) {
                 Surface(
                     onClick = { showGlobalCommandPalette = true },

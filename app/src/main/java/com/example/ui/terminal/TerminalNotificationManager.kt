@@ -77,6 +77,7 @@ data class TerminalNotificationConfig(
     val commandMenuShortcutKey: String = "P",
     val osc9PolicyConfig: Osc9PolicyConfig = Osc9PolicyConfig(),
     val decMode2034Policy: OscCommandPolicy = OscCommandPolicy.ALLOW,
+    val decMode2034MaxLines: Int = 500,
     val flagSecureEnabled: Boolean = false,
     val biometricKeyGateEnabled: Boolean = false
 )
@@ -178,10 +179,17 @@ object TerminalNotificationManager {
         popupEnabled: Boolean? = null,
         vibrateEnabled: Boolean? = null,
         soundEnabled: Boolean? = null,
+        osc9Enabled: Boolean? = null,
+        osc99Enabled: Boolean? = null,
+        osc777Enabled: Boolean? = null,
         osc7501Notifications: Boolean? = null,
         osc133Notifications: Boolean? = null,
+        osc8HyperlinksEnabled: Boolean? = null,
+        osc52ClipboardWriteEnabled: Boolean? = null,
         osc52ReadPromptEnabled: Boolean? = null,
         osc88ResumePromptEnabled: Boolean? = null,
+        osc52MaxBytes: Int? = null,
+        displayMode: NotificationDisplayMode? = null,
         speakerBellEnabled: Boolean? = null,
         vibrateOnBell: Boolean? = null,
         bellFrequencyHz: Int? = null,
@@ -189,6 +197,7 @@ object TerminalNotificationManager {
         commandMenuShortcutKey: String? = null,
         osc9PolicyConfig: Osc9PolicyConfig? = null,
         decMode2034Policy: OscCommandPolicy? = null,
+        decMode2034MaxLines: Int? = null,
         flagSecureEnabled: Boolean? = null,
         biometricKeyGateEnabled: Boolean? = null
     ) {
@@ -197,13 +206,20 @@ object TerminalNotificationManager {
             popupEnabled = popupEnabled ?: current.popupEnabled,
             vibrateEnabled = vibrateEnabled ?: current.vibrateEnabled,
             soundEnabled = soundEnabled ?: current.soundEnabled,
+            osc9Enabled = osc9Enabled ?: current.osc9Enabled,
+            osc99Enabled = osc99Enabled ?: current.osc99Enabled,
+            osc777Enabled = osc777Enabled ?: current.osc777Enabled,
             osc7501Enabled = osc7501Notifications ?: current.osc7501Enabled,
             osc7501Notifications = osc7501Notifications ?: current.osc7501Notifications,
             osc133CommandAlertsEnabled = osc133Notifications ?: current.osc133CommandAlertsEnabled,
             osc133Notifications = osc133Notifications ?: current.osc133Notifications,
+            osc8HyperlinksEnabled = osc8HyperlinksEnabled ?: current.osc8HyperlinksEnabled,
+            osc52ClipboardWriteEnabled = osc52ClipboardWriteEnabled ?: current.osc52ClipboardWriteEnabled,
             osc52ClipboardReadPromptEnabled = osc52ReadPromptEnabled ?: current.osc52ClipboardReadPromptEnabled,
             osc52ReadPromptEnabled = osc52ReadPromptEnabled ?: current.osc52ReadPromptEnabled,
             osc88ResumePromptEnabled = osc88ResumePromptEnabled ?: current.osc88ResumePromptEnabled,
+            osc52MaxBytes = osc52MaxBytes ?: current.osc52MaxBytes,
+            displayMode = displayMode ?: current.displayMode,
             speakerBellEnabled = speakerBellEnabled ?: current.speakerBellEnabled,
             vibrateOnBell = vibrateOnBell ?: current.vibrateOnBell,
             bellFrequencyHz = bellFrequencyHz ?: current.bellFrequencyHz,
@@ -211,6 +227,7 @@ object TerminalNotificationManager {
             commandMenuShortcutKey = commandMenuShortcutKey ?: current.commandMenuShortcutKey,
             osc9PolicyConfig = osc9PolicyConfig ?: current.osc9PolicyConfig,
             decMode2034Policy = decMode2034Policy ?: current.decMode2034Policy,
+            decMode2034MaxLines = decMode2034MaxLines ?: current.decMode2034MaxLines,
             flagSecureEnabled = flagSecureEnabled ?: current.flagSecureEnabled,
             biometricKeyGateEnabled = biometricKeyGateEnabled ?: current.biometricKeyGateEnabled
         )
@@ -591,6 +608,22 @@ object TerminalNotificationManager {
         val osc7501 = prefs.getBoolean("osc7501_enabled", true)
         val osc133 = prefs.getBoolean("osc133_alerts_enabled", true)
         val osc52Read = prefs.getBoolean("osc52_read_prompt_enabled", true)
+        val defaultPolicy = Osc9PolicyConfig()
+        val loadedOsc9Policy = Osc9PolicyConfig(
+            desktopNotification = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_desktop", null), defaultPolicy.desktopNotification),
+            sleep9_1 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_1", null), defaultPolicy.sleep9_1),
+            messageBox9_2 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_2", null), defaultPolicy.messageBox9_2),
+            tabTitle9_3 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_3", null), defaultPolicy.tabTitle9_3),
+            progress9_4 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_4", null), defaultPolicy.progress9_4),
+            waitKey9_5 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_5", null), defaultPolicy.waitKey9_5),
+            runMacro9_6 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_6", null), defaultPolicy.runMacro9_6),
+            cwd9_9 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_9", null), defaultPolicy.cwd9_9),
+            xtermEmulation9_10 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_10", null), defaultPolicy.xtermEmulation9_10),
+            comment9_11 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_11", null), defaultPolicy.comment9_11),
+            promptStart9_12 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_12", null), defaultPolicy.promptStart9_12)
+        )
+        val dec2034Policy = OscCommandPolicy.fromWire(prefs.getString("dec2034_policy", null), OscCommandPolicy.ALLOW)
+        val dec2034MaxLines = prefs.getInt("dec2034_max_lines", 500).coerceIn(50, 5000)
         return TerminalNotificationConfig(
             popupEnabled = prefs.getBoolean("popup_enabled", true),
             vibrateEnabled = prefs.getBoolean("vibrate_enabled", true),
@@ -614,6 +647,9 @@ object TerminalNotificationManager {
             bellFrequencyHz = prefs.getInt("bell_frequency_hz", 880),
             commandMenuRequiresCtrl = prefs.getBoolean("cmd_menu_req_ctrl", true),
             commandMenuShortcutKey = prefs.getString("cmd_menu_key", "P") ?: "P",
+            osc9PolicyConfig = loadedOsc9Policy,
+            decMode2034Policy = dec2034Policy,
+            decMode2034MaxLines = dec2034MaxLines,
             flagSecureEnabled = prefs.getBoolean("flag_secure_enabled", false),
             biometricKeyGateEnabled = prefs.getBoolean("biometric_key_gate_enabled", false)
         )
@@ -640,6 +676,19 @@ object TerminalNotificationManager {
             putInt("bell_frequency_hz", config.bellFrequencyHz)
             putBoolean("cmd_menu_req_ctrl", config.commandMenuRequiresCtrl)
             putString("cmd_menu_key", config.commandMenuShortcutKey)
+            putString("osc9_policy_desktop", config.osc9PolicyConfig.desktopNotification.wireName)
+            putString("osc9_policy_9_1", config.osc9PolicyConfig.sleep9_1.wireName)
+            putString("osc9_policy_9_2", config.osc9PolicyConfig.messageBox9_2.wireName)
+            putString("osc9_policy_9_3", config.osc9PolicyConfig.tabTitle9_3.wireName)
+            putString("osc9_policy_9_4", config.osc9PolicyConfig.progress9_4.wireName)
+            putString("osc9_policy_9_5", config.osc9PolicyConfig.waitKey9_5.wireName)
+            putString("osc9_policy_9_6", config.osc9PolicyConfig.runMacro9_6.wireName)
+            putString("osc9_policy_9_9", config.osc9PolicyConfig.cwd9_9.wireName)
+            putString("osc9_policy_9_10", config.osc9PolicyConfig.xtermEmulation9_10.wireName)
+            putString("osc9_policy_9_11", config.osc9PolicyConfig.comment9_11.wireName)
+            putString("osc9_policy_9_12", config.osc9PolicyConfig.promptStart9_12.wireName)
+            putString("dec2034_policy", config.decMode2034Policy.wireName)
+            putInt("dec2034_max_lines", config.decMode2034MaxLines)
             putBoolean("flag_secure_enabled", config.flagSecureEnabled)
             putBoolean("biometric_key_gate_enabled", config.biometricKeyGateEnabled)
             apply()

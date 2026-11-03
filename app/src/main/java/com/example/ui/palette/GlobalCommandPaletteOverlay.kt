@@ -1,10 +1,13 @@
 package com.example.ui.palette
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,26 +27,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.CallMade
-import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.KeyboardCommandKey
-import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.Splitscreen
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,12 +58,12 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -87,10 +73,11 @@ import com.example.data.shortcuts.ShortcutPayloadType
 import com.example.data.shortcuts.ShortcutsYamlManager
 
 /**
- * Global Command Palette overlay that can be launched from anywhere in VT-Neo.
- * Displays a compact, unified searchable list without category tabs. Each row renders:
- * Line 1: Plaintext Name + inline small color-coded category pill ("In App" or "In Server") on the left, Shortcut Key Combo on the right.
- * Line 2: Content / Prompt / Code / Docstring.
+ * VS Code-style Global Command Palette overlay:
+ * - Anchored at the top center of the screen
+ * - Exactly 70% of screen width (`maxWidth * 0.70f`)
+ * - At most 40% of screen height (`maxHeight * 0.40f`), vertically scrollable for more items
+ * - Non-blocking see-through backdrop so the live terminal view remains clearly visible behind it
  */
 @Composable
 fun GlobalCommandPaletteOverlay(
@@ -112,6 +99,8 @@ fun GlobalCommandPaletteOverlay(
     var selectedIndex by remember { mutableIntStateOf(0) }
     val focusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
+    val dismissInteractionSource = remember { MutableInteractionSource() }
+    val cardInteractionSource = remember { MutableInteractionSource() }
 
     // Filter entries across both In-App and In-Server scopes based on context and search query
     val filteredEntries = remember(allShortcuts, isTerminalOpen, searchQuery) {
@@ -143,165 +132,114 @@ fun GlobalCommandPaletteOverlay(
 
     BackHandler(onBack = onDismiss)
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(100f)
-            .background(Color.Black.copy(alpha = 0.55f))
-            .clickable(onClick = onDismiss)
-            .imePadding(),
-        contentAlignment = Alignment.BottomCenter
+            .background(Color.Black.copy(alpha = 0.08f))
+            .clickable(
+                interactionSource = dismissInteractionSource,
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.TopCenter
     ) {
+        val paletteWidth = maxWidth * 0.70f
+        val maxPaletteHeight = maxHeight * 0.40f
+
         Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp)
-                    .clickable(enabled = false, onClick = {})
-                    .border(
-                        width = 1.dp,
-                        color = Color(0xFF1E293B),
-                        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
-                    )
-                    .onPreviewKeyEvent { keyEvent ->
-                        if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (keyEvent.key) {
-                            Key.DirectionDown -> {
-                                if (filteredEntries.isNotEmpty()) {
-                                    selectedIndex = (selectedIndex + 1) % filteredEntries.size
-                                }
-                                true
+            modifier = Modifier
+                .padding(top = 14.dp)
+                .width(paletteWidth)
+                .heightIn(max = maxPaletteHeight)
+                .clickable(
+                    interactionSource = cardInteractionSource,
+                    indication = null,
+                    onClick = {}
+                )
+                .border(
+                    width = 1.dp,
+                    color = Color(0xFF0284C7).copy(alpha = 0.75f),
+                    shape = RoundedCornerShape(8.dp)
+                )
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (keyEvent.key) {
+                        Key.DirectionDown -> {
+                            if (filteredEntries.isNotEmpty()) {
+                                selectedIndex = (selectedIndex + 1) % filteredEntries.size
                             }
-                            Key.DirectionUp -> {
-                                if (filteredEntries.isNotEmpty()) {
-                                    selectedIndex = if (selectedIndex - 1 < 0) filteredEntries.lastIndex else selectedIndex - 1
-                                }
-                                true
-                            }
-                            Key.Enter, Key.NumPadEnter -> {
-                                triggerSelected()
-                                true
-                            }
-                            Key.Escape -> {
-                                onDismiss()
-                                true
-                            }
-                            else -> false
+                            true
                         }
+                        Key.DirectionUp -> {
+                            if (filteredEntries.isNotEmpty()) {
+                                selectedIndex = if (selectedIndex - 1 < 0) filteredEntries.lastIndex else selectedIndex - 1
+                            }
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter -> {
+                            triggerSelected()
+                            true
+                        }
+                        Key.Escape -> {
+                            onDismiss()
+                            true
+                        }
+                        else -> false
                     }
-                    .testTag("global_command_palette_overlay"),
-                shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 8.dp, bottomEnd = 8.dp),
-                color = Color(0xFF0B111E),
-                contentColor = Color(0xFFF8FAFC)
+                }
+                .testTag("global_command_palette_overlay"),
+            shape = RoundedCornerShape(8.dp),
+            shadowElevation = 10.dp,
+            color = Color(0xEE0B111E),
+            contentColor = Color(0xFFF8FAFC)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
+                // VS Code Top Search Input Bar + Inline Action Icons
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // Compact Header Row: Title + Quick Action Icons
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = "Command Palette",
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFF1F5F9)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "⌘ In App & In Server",
-                                fontSize = 11.sp,
-                                color = Color(0xFF64748B),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (isTerminalOpen && onOpenVoiceAndPasteSheet != null) {
-                                IconButton(
-                                    onClick = onOpenVoiceAndPasteSheet,
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .testTag("palette_voice_composer_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Mic,
-                                        contentDescription = "Voice & Multi-line Composer",
-                                        tint = Color(0xFF38BDF8),
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = onOpenShortcutManager,
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .testTag("palette_open_shortcut_manager_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "Manage shortcuts.yml",
-                                    tint = Color(0xFF94A3B8),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onDismiss,
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .testTag("palette_close_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Close Command Palette",
-                                    tint = Color(0xFF94A3B8),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Compact Search Input Field
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp)
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF070C16))
-                            .border(1.dp, Color(0xFF0284C7), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp),
+                            .weight(1f)
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(0xFF060A12))
+                            .border(0.75.dp, Color(0xFF0284C7), RoundedCornerShape(5.dp))
+                            .padding(horizontal = 6.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                tint = Color(0xFF38BDF8),
-                                modifier = Modifier.size(15.dp)
+                            Text(
+                                text = ">",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
                             Box(modifier = Modifier.weight(1f)) {
                                 if (searchQuery.isEmpty()) {
                                     Text(
                                         text = if (isTerminalOpen) {
-                                            "Search commands, shortcuts, or prompts..."
+                                            "Type a command, shortcut, or prompt..."
                                         } else {
-                                            "Search in-app commands..."
+                                            "Type an in-app command..."
                                         },
                                         color = Color(0xFF64748B),
-                                        fontSize = 12.5.sp
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                                     )
                                 }
                                 BasicTextField(
@@ -310,8 +248,9 @@ fun GlobalCommandPaletteOverlay(
                                     singleLine = true,
                                     textStyle = TextStyle(
                                         color = Color(0xFFF8FAFC),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false)
                                     ),
                                     cursorBrush = SolidColor(Color(0xFF38BDF8)),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
@@ -325,130 +264,137 @@ fun GlobalCommandPaletteOverlay(
                             if (searchQuery.isNotEmpty()) {
                                 IconButton(
                                     onClick = { searchQuery = "" },
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "Clear search",
                                         tint = Color(0xFF64748B),
-                                        modifier = Modifier.size(13.dp)
+                                        modifier = Modifier.size(11.dp)
                                     )
                                 }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
-                    HorizontalDivider(color = Color(0xFF1E293B), thickness = 1.dp)
-
-                    // Results List
-                    if (filteredEntries.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(140.dp)
-                                .padding(12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "No matching commands found.",
-                                    fontSize = 12.5.sp,
-                                    color = Color(0xFF94A3B8),
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = "Tap + to add an entry to shortcuts.yml",
-                                    fontSize = 11.sp,
-                                    color = Color(0xFF64748B)
-                                )
-                            }
-                        }
-                    } else {
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(vertical = 2.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 160.dp, max = 320.dp)
-                                .testTag("command_palette_results_list")
-                        ) {
-                            itemsIndexed(
-                                items = filteredEntries,
-                                key = { _, item -> item.id }
-                            ) { index, entry ->
-                                val isHighlighted = index == selectedIndex
-                                CommandPaletteRow(
-                                    entry = entry,
-                                    isHighlighted = isHighlighted,
-                                    onClick = {
-                                        selectedIndex = index
-                                        onExecuteEntry(entry)
-                                    }
-                                )
-                                if (index < filteredEntries.lastIndex) {
-                                    HorizontalDivider(
-                                        color = Color(0xFF162032),
-                                        thickness = 0.5.dp,
-                                        modifier = Modifier.padding(horizontal = 10.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Compact Footer Bar: Match count + keyboard navigation hints + select checkmark
-                    HorizontalDivider(color = Color(0xFF1E293B), thickness = 1.dp)
-                    Row(
+                    // Match count badge
+                    Text(
+                        text = "${filteredEntries.size}",
+                        fontSize = 9.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF94A3B8),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF070C15))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = "${filteredEntries.size} ${if (filteredEntries.size == 1) "MATCH" else "MATCHES"}",
-                                fontSize = 10.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF94A3B8),
-                                modifier = Modifier.testTag("command_palette_match_count")
-                            )
-                            Text(
-                                text = "•",
-                                fontSize = 10.5.sp,
-                                color = Color(0xFF475569)
-                            )
-                            Text(
-                                text = "↑↓ navigate  ↵ select  esc close",
-                                fontSize = 10.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = Color(0xFF94A3B8),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                            .padding(horizontal = 2.dp)
+                            .testTag("command_palette_match_count")
+                    )
 
+                    if (isTerminalOpen && onOpenVoiceAndPasteSheet != null) {
                         IconButton(
-                            onClick = { triggerSelected() },
-                            enabled = filteredEntries.isNotEmpty(),
+                            onClick = onOpenVoiceAndPasteSheet,
                             modifier = Modifier
                                 .size(22.dp)
-                                .testTag("command_palette_confirm_button")
+                                .testTag("palette_voice_composer_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Execute selected command",
-                                tint = if (filteredEntries.isNotEmpty()) Color(0xFF22D3EE) else Color(0xFF475569),
-                                modifier = Modifier.size(14.dp)
+                                imageVector = Icons.Default.Mic,
+                                contentDescription = "Voice & Multi-line Composer",
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(13.dp)
                             )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onOpenShortcutManager,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .testTag("palette_open_shortcut_manager_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Manage shortcuts.yml",
+                            tint = Color(0xFF94A3B8),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { triggerSelected() },
+                        enabled = filteredEntries.isNotEmpty(),
+                        modifier = Modifier
+                            .size(22.dp)
+                            .testTag("command_palette_confirm_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Execute selected command",
+                            tint = if (filteredEntries.isNotEmpty()) Color(0xFF22D3EE) else Color(0xFF475569),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .testTag("palette_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close Command Palette",
+                            tint = Color(0xFF94A3B8),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF1E293B), thickness = 0.75.dp)
+
+                // Vertically Scrollable Concise Results List (constrained by parent 40% screen height)
+                if (filteredEntries.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp, horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No matching commands • Tap + to add to shortcuts.yml",
+                            fontSize = 10.5.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .testTag("command_palette_results_list")
+                    ) {
+                        itemsIndexed(
+                            items = filteredEntries,
+                            key = { _, item -> item.id }
+                        ) { index, entry ->
+                            val isHighlighted = index == selectedIndex
+                            CommandPaletteRow(
+                                entry = entry,
+                                isHighlighted = isHighlighted,
+                                onClick = {
+                                    selectedIndex = index
+                                    onExecuteEntry(entry)
+                                }
+                            )
+                            if (index < filteredEntries.lastIndex) {
+                                HorizontalDivider(
+                                    color = Color(0xFF162032),
+                                    thickness = 0.5.dp,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -457,9 +403,9 @@ fun GlobalCommandPaletteOverlay(
 }
 
 /**
- * Renders a compact Command Palette item in the exact 2-line layout:
- * Line 1: Plaintext Name ‹In App | In Server pill› (left)                  Shortcut Key Combo (right)
- * Line 2: Content / Prompt / Code / Docstring
+ * Concise VS Code Command Palette row:
+ * Line 1: Name + Scope Pill (left) • Keybinding Badge (right)
+ * Line 2: Compact description / command preview
  */
 @Composable
 private fun CommandPaletteRow(
@@ -467,7 +413,7 @@ private fun CommandPaletteRow(
     isHighlighted: Boolean,
     onClick: () -> Unit
 ) {
-    val rowBg = if (isHighlighted) Color(0xFF131F33) else Color.Transparent
+    val rowBg = if (isHighlighted) Color(0xFF13233A) else Color.Transparent
     val secondLineText = remember(entry) { resolveSecondLineContent(entry) }
 
     Column(
@@ -475,10 +421,9 @@ private fun CommandPaletteRow(
             .fillMaxWidth()
             .background(rowBg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
             .testTag("palette_item_${entry.id}")
     ) {
-        // 1st Line: Plaintext Name + inline small color-coded category pill on the left, Shortcut Key Combo on the right
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -490,45 +435,49 @@ private fun CommandPaletteRow(
             ) {
                 Text(
                     text = entry.name,
-                    fontSize = 13.5.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFFF1F5F9),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 InlineCategoryPill(category = entry.resolvedScope)
             }
 
             if (entry.shortcut.isNotBlank()) {
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Surface(
                     color = Color(0xFF151E2E),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier.border(0.75.dp, Color(0xFF223049), RoundedCornerShape(4.dp))
+                    shape = RoundedCornerShape(3.dp),
+                    modifier = Modifier.border(0.5.dp, Color(0xFF223049), RoundedCornerShape(3.dp))
                 ) {
                     Text(
                         text = entry.shortcut,
-                        fontSize = 10.5.sp,
+                        fontSize = 9.5.sp,
+                        lineHeight = 10.5.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Medium,
                         color = Color(0xFFCBD5E1),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                     )
                 }
             }
         }
 
-        // 2nd Line: Content / Prompt / Code / Docstring
         if (secondLineText.isNotBlank()) {
-            Spacer(modifier = Modifier.height(1.5.dp))
             Text(
                 text = secondLineText,
-                fontSize = 11.5.sp,
+                fontSize = 10.sp,
+                lineHeight = 11.5.sp,
                 color = Color(0xFF64748B),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -552,15 +501,17 @@ private fun InlineCategoryPill(category: PaletteCategory) {
 
     Surface(
         color = bgColor,
-        shape = RoundedCornerShape(4.dp),
-        modifier = Modifier.border(0.75.dp, borderColor, RoundedCornerShape(4.dp))
+        shape = RoundedCornerShape(3.dp),
+        modifier = Modifier.border(0.5.dp, borderColor, RoundedCornerShape(3.dp))
     ) {
         Text(
             text = category.tabTitle,
-            fontSize = 9.5.sp,
+            fontSize = 8.5.sp,
+            lineHeight = 9.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = textColor,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
         )
     }
 }

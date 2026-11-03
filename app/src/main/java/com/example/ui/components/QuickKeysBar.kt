@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,7 +33,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -50,6 +48,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -117,23 +117,23 @@ fun QuickKeysBar(
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Expandable Secondary Function & Navigation Row (F1-F12, Home/End, PgUp/PgDn + Spacebar Trackpad)
+            // Expandable Secondary Function & Navigation Row (50% reduced height: 24.dp)
             AnimatedVisibility(visible = showFunctionRow) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .height(24.dp)
+                        .padding(horizontal = 3.dp, vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Trackpad Spacebar Strip: drag horizontally/vertically for smooth rate-controlled cursor keys
                     Surface(
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        shape = RoundedCornerShape(5.dp),
                         modifier = Modifier
-                            .height(42.dp)
-                            .width(108.dp)
+                            .height(21.dp)
+                            .width(84.dp)
                             .testTag("keybar_trackpad_strip")
                             .pointerInput(Unit) {
                                 detectDragGestures(
@@ -159,21 +159,23 @@ fun QuickKeysBar(
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = "⇄ TRACKPAD",
-                                fontSize = 10.sp,
+                                fontSize = 8.5.sp,
+                                lineHeight = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
 
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .horizontalScroll(secondaryScrollState),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         functionAndNavKeys.forEach { fnItem ->
@@ -187,19 +189,19 @@ fun QuickKeysBar(
                 }
             }
 
-            // Primary 48dp Ergonomic Keybar Row
+            // Primary Slim Keybar Row (50% reduced height: 25.dp total row height, 21.dp key buttons)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 50.dp)
-                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                    .height(25.dp)
+                    .padding(horizontal = 3.dp, vertical = 1.5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .horizontalScroll(scrollState),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Built-in SHIFT modifier with Latch/Lock badge
@@ -346,33 +348,33 @@ fun QuickKeysBar(
                     Spacer(modifier = Modifier.width(2.dp))
                 }
 
-                // Toggle Function Row & Trackpad Button
+                // Toggle Function Row & Trackpad Button (24.dp slim height)
                 IconButton(
                     onClick = { showFunctionRow = !showFunctionRow },
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(24.dp)
                         .testTag("toggle_fn_trackpad_row_button")
                 ) {
                     Icon(
                         imageVector = if (showFunctionRow) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
                         contentDescription = "Toggle Function Keys & Trackpad Row",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
 
-                // Customize button directly on keybar (48dp touch target)
+                // Customize button directly on keybar (24.dp slim height)
                 IconButton(
                     onClick = onOpenCustomize,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(24.dp)
                         .testTag("customize_keybar_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Tune,
                         contentDescription = "Customize Keybar Order",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
@@ -401,14 +403,13 @@ private fun ModifierKeyButton(
 
     Surface(
         color = bg,
-        border = if (isLocked) BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)) else null,
-        shape = RoundedCornerShape(8.dp),
+        border = if (isLocked) BorderStroke(1.dp, Color.White.copy(alpha = 0.85f)) else null,
+        shape = RoundedCornerShape(5.dp),
         shadowElevation = if (isActive) 2.dp else 1.dp,
         modifier = modifier
-            .minimumInteractiveComponentSize()
-            .height(42.dp)
-            .widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .height(21.dp)
+            .widthIn(min = 32.dp)
+            .clip(RoundedCornerShape(5.dp))
             .combinedClickable(
                 onClick = onClick,
                 onDoubleClick = onClick,
@@ -416,30 +417,32 @@ private fun ModifierKeyButton(
             )
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = label,
                     color = fg,
-                    fontSize = 12.sp,
+                    fontSize = 9.5.sp,
+                    lineHeight = 10.5.sp,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                 )
                 if (isLocked) {
-                    Spacer(modifier = Modifier.width(3.dp))
+                    Spacer(modifier = Modifier.width(2.dp))
                     Icon(
                         imageVector = Icons.Default.Lock,
                         contentDescription = "Locked",
                         tint = fg,
-                        modifier = Modifier.size(11.dp)
+                        modifier = Modifier.size(8.dp)
                     )
                 } else if (latchState == ModifierLatchState.LATCHED) {
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Box(
                         modifier = Modifier
-                            .size(6.dp)
+                            .size(4.5.dp)
                             .background(fg, CircleShape)
                     )
                 }
@@ -458,13 +461,12 @@ private fun RepeatableKeyButton(
 
     Surface(
         color = if (isPressed) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(5.dp),
         shadowElevation = 1.dp,
         modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .height(42.dp)
-            .widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .height(21.dp)
+            .widthIn(min = 28.dp)
+            .clip(RoundedCornerShape(5.dp))
             .pointerInput(item.id) {
                 detectTapGestures(
                     onPress = {
@@ -488,7 +490,7 @@ private fun RepeatableKeyButton(
             }
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 10.dp),
+            modifier = Modifier.padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             if (item.icon != null) {
@@ -496,15 +498,17 @@ private fun RepeatableKeyButton(
                     imageVector = item.icon,
                     contentDescription = item.label,
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(13.dp)
                 )
             } else {
                 Text(
                     text = item.label,
-                    fontSize = 12.sp,
+                    fontSize = 10.sp,
+                    lineHeight = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                 )
             }
         }
@@ -528,13 +532,12 @@ private fun KeyButton(
 
     Surface(
         color = bg,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(5.dp),
         shadowElevation = 1.dp,
         modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .height(42.dp)
-            .widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .height(21.dp)
+            .widthIn(min = 28.dp)
+            .clip(RoundedCornerShape(5.dp))
             .then(
                 if (onSwipeUp != null) {
                     Modifier.pointerInput(label) {
@@ -542,7 +545,7 @@ private fun KeyButton(
                             onDragStart = { verticalDragAccum = 0f },
                             onVerticalDrag = { change, dragAmount ->
                                 verticalDragAccum += dragAmount
-                                if (verticalDragAccum < -24f) {
+                                if (verticalDragAccum < -18f) {
                                     verticalDragAccum = 0f
                                     change.consume()
                                     onSwipeUp()
@@ -560,24 +563,28 @@ private fun KeyButton(
             )
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
             contentAlignment = Alignment.Center
         ) {
             if (swipeUpHint != null && swipeUpHint.length <= 2) {
                 Text(
                     text = swipeUpHint,
                     color = fg.copy(alpha = 0.55f),
-                    fontSize = 8.5.sp,
+                    fontSize = 6.5.sp,
+                    lineHeight = 7.sp,
                     fontFamily = FontFamily.Monospace,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                     modifier = Modifier.align(Alignment.TopEnd)
                 )
             }
             Text(
                 text = label,
                 color = fg,
-                fontSize = 12.sp,
+                fontSize = 9.5.sp,
+                lineHeight = 10.5.sp,
                 fontFamily = FontFamily.Monospace,
-                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
+                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
             )
         }
     }
@@ -592,20 +599,19 @@ private fun KeyIconButton(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(5.dp),
         shadowElevation = 1.dp,
         modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .height(42.dp)
-            .widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .height(21.dp)
+            .widthIn(min = 28.dp)
+            .clip(RoundedCornerShape(5.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 10.dp),
+            modifier = Modifier.padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             if (item.icon != null) {
@@ -613,15 +619,17 @@ private fun KeyIconButton(
                     imageVector = item.icon,
                     contentDescription = item.label,
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(13.dp)
                 )
             } else {
                 Text(
                     text = item.label,
-                    fontSize = 12.sp,
+                    fontSize = 9.5.sp,
+                    lineHeight = 10.5.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                 )
             }
         }

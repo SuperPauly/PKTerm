@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -106,6 +107,7 @@ fun TabbedSessionManager(
     sessionManager: SessionManager,
     database: AppDatabase? = null,
     onOpenMenu: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onNavigateToSavedSessions: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -132,6 +134,7 @@ fun TabbedSessionManager(
         },
         onOpenOverview = { showOverviewSheet = true },
         onOpenMenu = onOpenMenu,
+        onOpenSettings = onOpenSettings,
         onDuplicateTab = { tabId -> sessionManager.duplicateTab(tabId) },
         onRenameTab = { tab ->
             tabToRename = tab
@@ -253,6 +256,7 @@ fun TabbedSessionBar(
     onAddTab: () -> Unit,
     onOpenOverview: () -> Unit,
     onOpenMenu: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onDuplicateTab: (String) -> Unit,
     onRenameTab: (SessionTab) -> Unit,
     onMoveTab: (Int, Int) -> Unit,
@@ -338,6 +342,19 @@ fun TabbedSessionBar(
                     contentDescription = "New Session Tab",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
+                )
+            }
+
+            // Settings button inline
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.size(32.dp).testTag("terminal_settings_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "Open Settings",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
@@ -438,26 +455,36 @@ private fun SessionTabItem(
 
             Spacer(modifier = Modifier.width(6.dp))
 
-            // Tab Title and host info
+            // Tab Title and host info (tight line height & zero font padding so 2nd line never overflows)
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 1.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically)
             ) {
                 Text(
                     text = tab.title,
                     color = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
+                    fontSize = 10.5.sp,
+                    lineHeight = 11.sp,
                     fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    style = androidx.compose.ui.text.TextStyle(
+                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+                    )
                 )
                 tab.host?.let { host ->
                     Text(
                         text = "${host.username}@${host.host}",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        fontSize = 9.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        fontSize = 8.sp,
+                        lineHeight = 8.5.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        style = androidx.compose.ui.text.TextStyle(
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+                        )
                     )
                 }
             }

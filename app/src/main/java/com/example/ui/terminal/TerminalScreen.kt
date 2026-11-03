@@ -243,10 +243,11 @@ fun TerminalScreen(
     val yamlShortcuts by com.example.data.shortcuts.ShortcutsYamlManager.shortcutsFlow.collectAsState()
     val latestInAppAlert by TerminalNotificationManager.latestInAppAlert.collectAsState()
 
-    // Synchronize OSC 9 policies & remote macro lookup across tabs
-    LaunchedEffect(tabs, notificationConfig.osc9PolicyConfig, allMacros) {
+    // Synchronize OSC 9 policies, cursor style & remote macro lookup across tabs
+    LaunchedEffect(tabs, notificationConfig.osc9PolicyConfig, typographyConfig.cursorStyle, allMacros) {
         tabs.forEach { tab ->
             tab.buffer.oscState.osc9PolicyConfig = notificationConfig.osc9PolicyConfig
+            tab.buffer.cursorStyle = typographyConfig.cursorStyle
             tab.parser.onRemoteMacroLookup = { macroName ->
                 allMacros.find { it.allowRemoteTrigger && it.name.equals(macroName, ignoreCase = true) }?.id
             }
@@ -282,7 +283,24 @@ fun TerminalScreen(
     var showCommandMenuOverlay by remember { mutableStateOf(false) }
     var commandMenuInitialTab by remember { mutableIntStateOf(0) }
     var showLocalCommandPalette by remember { mutableStateOf(false) }
+    var showQuickCopyMenu by remember { mutableStateOf(false) }
     var pendingHyperlinkConfirmation by remember { mutableStateOf<ResolvedHyperlink?>(null) }
+
+    fun copyTextToClipboard(label: String, rawText: String) {
+        val cleaned = rawText.trimEnd()
+        if (cleaned.isEmpty()) {
+            Toast.makeText(context, "Nothing to copy ($label is empty)", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipMgr = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipMgr?.setPrimaryClip(ClipData.newPlainText(label, cleaned))
+        val lineCount = cleaned.lines().size
+        Toast.makeText(
+            context,
+            "Copied $label ($lineCount ${if (lineCount == 1) "line" else "lines"})",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
 
     fun launchCommandPalette() {
         if (onOpenCommandPalette != null) {
@@ -409,6 +427,7 @@ fun TerminalScreen(
         mutableStateOf(TextFieldValue(TERMINAL_IME_SENTINEL, TextRange(TERMINAL_IME_SENTINEL.length)))
     }
 
+    // Keep KittyHardwareCanvas rendered when showLocalCommandPalette is active so the terminal stays visible behind it
     val isModalOverlayActive = showThemeSheet ||
         showFontSelectionSheet ||
         showRenameDialog ||
@@ -419,12 +438,11 @@ fun TerminalScreen(
         showGitReviewSheet ||
         showPortForwardingSheet ||
         showScrollbackSearchBar ||
-        showCommandMenuOverlay ||
-        showLocalCommandPalette
+        showCommandMenuOverlay
 
-    // Guard focusRequester so it only runs when BasicTextField is attached in composition and no modal sheet is active
-    LaunchedEffect(activeTabId, activeTab != null, isModalOverlayActive) {
-        if (activeTab != null && !isModalOverlayActive) {
+    // Guard focusRequester so it only runs when BasicTextField is attached in composition and no modal sheet or palette is active
+    LaunchedEffect(activeTabId, activeTab != null, isModalOverlayActive, showLocalCommandPalette) {
+        if (activeTab != null && !isModalOverlayActive && !showLocalCommandPalette) {
             activeTab.buffer.oscState.markTasks7501Seen()
             androidx.compose.runtime.withFrameNanos { }
             runCatching { focusRequester.requestFocus() }
@@ -441,6 +459,7 @@ fun TerminalScreen(
             sessionManager = sessionManager,
             database = database,
             onOpenMenu = onOpenMenu,
+            onOpenSettings = onOpenSettings,
             onNavigateToSavedSessions = onNavigateToSavedSessions
         )
 
@@ -736,6 +755,152 @@ fun TerminalScreen(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (splitPaneLayout != SplitPaneLayout.NONE) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                // Fast 1-Tap Quick Copy Toolbar Button & Dropdown Menu
+                Box {
+                    Surface(
+                        onClick = { showQuickCopyMenu = true },
+                        color = if (selectionRange != null) Color(0xFF10B981).copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        border = if (selectionRange != null) BorderStroke(1.dp, Color(0xFF10B981)) else null,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .height(26.dp)
+                            .testTag("quick_copy_toolbar_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Quick Copy Output",
+                                tint = if (selectionRange != null) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = if (selectionRange != null) "Copy Sel" else "Copy",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selectionRange != null) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = showQuickCopyMenu,
+                        onDismissRequest = { showQuickCopyMenu = false }
+                    ) {
+                        if (selectionRange != null && activeTab != null) {
+                            DropdownMenuItem(
+                                text = { Text("Copy Active Selection", fontWeight = FontWeight.Bold) },
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                onClick = {
+                                    showQuickCopyMenu = false
+                                    val sel = selectionRange
+                                    if (sel != null) {
+                                        val selectedText = TerminalSelectionController.extractSelectedText(activeTab.buffer, sel)
+                                        copyTextToClipboard("Selection", selectedText)
+                                        selectionRange = null
+                                    }
+                                },
+                                modifier = Modifier.testTag("quick_copy_active_selection")
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Copy Last Command Output", fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            onClick = {
+                                showQuickCopyMenu = false
+                                activeTab?.let { tab ->
+                                    val lastCmdOut = com.example.kitty.TerminalTextExtractor.extractText(
+                                        buffer = tab.buffer,
+                                        scope = com.example.kitty.ExtractionScope.LastCommandOutput,
+                                        options = com.example.kitty.ExtractionOptions(
+                                            joinSoftWrappedRows = true,
+                                            trimTrailingWhitespace = true
+                                        )
+                                    ).ifBlank {
+                                        com.example.kitty.TerminalTextExtractor.extractText(
+                                            buffer = tab.buffer,
+                                            scope = com.example.kitty.ExtractionScope.VisibleScreen,
+                                            options = com.example.kitty.ExtractionOptions(
+                                                joinSoftWrappedRows = true,
+                                                trimTrailingWhitespace = true
+                                            )
+                                        )
+                                    }
+                                    copyTextToClipboard("Last Output", lastCmdOut)
+                                }
+                            },
+                            modifier = Modifier.testTag("quick_copy_last_command_output")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Copy Last Non-Empty Line") },
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            onClick = {
+                                showQuickCopyMenu = false
+                                activeTab?.let { tab ->
+                                    val lastLine = com.example.kitty.TerminalTextExtractor.extractText(
+                                        buffer = tab.buffer,
+                                        scope = com.example.kitty.ExtractionScope.LastNLines(15),
+                                        options = com.example.kitty.ExtractionOptions(
+                                            joinSoftWrappedRows = true,
+                                            trimTrailingWhitespace = true
+                                        )
+                                    ).lines().lastOrNull { it.isNotBlank() }.orEmpty()
+                                    copyTextToClipboard("Last Line", lastLine)
+                                }
+                            },
+                            modifier = Modifier.testTag("quick_copy_last_line")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Copy Visible Screen") },
+                            leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            onClick = {
+                                showQuickCopyMenu = false
+                                activeTab?.let { tab ->
+                                    val screenText = com.example.kitty.TerminalTextExtractor.extractText(
+                                        buffer = tab.buffer,
+                                        scope = com.example.kitty.ExtractionScope.VisibleScreen,
+                                        options = com.example.kitty.ExtractionOptions(
+                                            joinSoftWrappedRows = true,
+                                            trimTrailingWhitespace = true
+                                        )
+                                    )
+                                    copyTextToClipboard("Visible Screen", screenText)
+                                }
+                            },
+                            modifier = Modifier.testTag("quick_copy_visible_screen")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Select & Auto-Copy Cursor Line") },
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            onClick = {
+                                showQuickCopyMenu = false
+                                activeTab?.let { tab ->
+                                    val targetRow = tab.buffer.cursorRow.coerceIn(0, (tab.buffer.rows - 1).coerceAtLeast(0))
+                                    val lineSel = TerminalSelectionController.selectLineAt(tab.buffer, targetRow)
+                                    selectionRange = lineSel
+                                    val lineText = TerminalSelectionController.extractSelectedText(tab.buffer, lineSel)
+                                    copyTextToClipboard("Cursor Line", lineText)
+                                }
+                            },
+                            modifier = Modifier.testTag("quick_copy_cursor_line")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Advanced Copy & Command Blocks...") },
+                            leadingIcon = { Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            onClick = {
+                                showQuickCopyMenu = false
+                                showCopyOutputSheet = true
+                            },
+                            modifier = Modifier.testTag("quick_copy_open_sheet")
                         )
                     }
                 }
@@ -1573,6 +1738,21 @@ fun TerminalScreen(
                             selectionRange = newSel
                             if (newSel != null) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        },
+                        onSelectionFinished = { finishedSel ->
+                            val selectedText = TerminalSelectionController.extractSelectedText(
+                                activeTab.buffer,
+                                finishedSel
+                            )
+                            if (selectedText.isNotBlank()) {
+                                val clipMgr = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipMgr?.setPrimaryClip(ClipData.newPlainText("VT-Neo Selection", selectedText))
+                                Toast.makeText(
+                                    context,
+                                    "Auto-copied selection (${selectedText.length} chars)",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         },
                         onFontSizeChanged = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
