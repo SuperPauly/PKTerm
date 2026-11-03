@@ -166,7 +166,7 @@ private class FakeMigrationSqliteDatabase(
     override val path: String = ":memory:"
     override fun setLocale(locale: java.util.Locale) {}
     override fun setMaxSqlCacheSize(cacheSize: Int) {}
-    override fun setForeignKeyConstraintsEnabled(enable: Boolean) {}
+    override fun setForeignKeyConstraintsEnabled(enabled: Boolean) {}
     override fun enableWriteAheadLogging(): Boolean = true
     override fun disableWriteAheadLogging() {}
     override val isWriteAheadLoggingEnabled: Boolean = true

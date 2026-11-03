@@ -115,10 +115,9 @@ object SshService {
         }
 
         // Configure Private Key identity if PRIVATE_KEY auth or if privateKeyPem is provided
-        val usePrivateKey = (hostConfig.authType == SshAuthType.PRIVATE_KEY || !privateKeyPem.isNullOrBlank()) &&
-            !privateKeyPem.isNullOrBlank()
+        val usePrivateKey = !privateKeyPem.isNullOrBlank()
 
-        if (usePrivateKey && privateKeyPem != null) {
+        if (!privateKeyPem.isNullOrBlank()) {
             val passphraseBytes = resolvedSecret.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
             val pubKeyBytes = publicKeyOpenSsh?.trim()?.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
             jsch.addIdentity(

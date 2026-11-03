@@ -57,6 +57,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -768,7 +769,7 @@ private fun CreateOrEditShortcutDialog(
                                 readOnly = true,
                                 label = { Text("Select In-App Action") },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = actionDropdownExpanded) },
-                                modifier = Modifier.menuAnchor().fillMaxWidth()
+                                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                             )
                             ExposedDropdownMenu(
                                 expanded = actionDropdownExpanded,
@@ -806,7 +807,7 @@ private fun CreateOrEditShortcutDialog(
                                 readOnly = true,
                                 label = { Text("Choose from ANSI Keycode Reference") },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = ansiDropdownExpanded) },
-                                modifier = Modifier.menuAnchor().fillMaxWidth()
+                                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                             )
                             ExposedDropdownMenu(
                                 expanded = ansiDropdownExpanded,

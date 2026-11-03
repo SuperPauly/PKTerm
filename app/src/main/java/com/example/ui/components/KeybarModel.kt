@@ -6,7 +6,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.KeyboardReturn
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.kitty.KittyProtocol
 import org.json.JSONArray
@@ -58,7 +58,7 @@ data class KeybarItem(
                     "right" -> Icons.AutoMirrored.Filled.KeyboardArrowRight
                     "up" -> Icons.Default.KeyboardArrowUp
                     "down" -> Icons.Default.KeyboardArrowDown
-                    "enter" -> Icons.Default.KeyboardReturn
+                    "enter" -> Icons.AutoMirrored.Filled.KeyboardReturn
                     else -> null
                 }
 
@@ -144,7 +144,7 @@ object KeybarDefaults {
         KeybarItem("hash", "#", KeyType.TEXT_SYMBOL, textPayload = "#"),
         KeybarItem("exclamation", "!", KeyType.TEXT_SYMBOL, textPayload = "!"),
         KeybarItem("question", "?", KeyType.TEXT_SYMBOL, textPayload = "?"),
-        KeybarItem("enter", "ENTER", KeyType.KITTY_KEY, kittyKeyCode = KittyProtocol.KEY_ENTER, icon = Icons.Default.KeyboardReturn)
+        KeybarItem("enter", "ENTER", KeyType.KITTY_KEY, kittyKeyCode = KittyProtocol.KEY_ENTER, icon = Icons.AutoMirrored.Filled.KeyboardReturn)
     )
 
     // Complete catalogue of all Kitty Keyboard Protocol keys ready to add to keybar
