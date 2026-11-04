@@ -29,25 +29,23 @@ data class RainglowTheme(
     val ansiBrightCyan: Color,
     val ansiBrightWhite: Color
 ) {
-    fun getAnsiColor(index: Int): Color {
-        return when (index) {
-            0 -> ansiBlack
-            1 -> ansiRed
-            2 -> ansiGreen
-            3 -> ansiYellow
-            4 -> ansiBlue
-            5 -> ansiMagenta
-            6 -> ansiCyan
-            7 -> ansiWhite
-            8 -> ansiBrightBlack
-            9 -> ansiBrightRed
-            10 -> ansiBrightGreen
-            11 -> ansiBrightYellow
-            12 -> ansiBrightBlue
-            13 -> ansiBrightMagenta
-            14 -> ansiBrightCyan
-            15 -> ansiBrightWhite
-            else -> foreground
-        }
+    fun getAnsiColor(index: Int): Color = when (index) {
+        0 -> ansiBlack
+        1 -> ansiRed
+        2 -> ansiGreen
+        3 -> ansiYellow
+        4 -> ansiBlue
+        5 -> ansiMagenta
+        6 -> ansiCyan
+        7 -> ansiWhite
+        8 -> ansiBrightBlack
+        9 -> ansiBrightRed
+        10 -> ansiBrightGreen
+        11 -> ansiBrightYellow
+        12 -> ansiBrightBlue
+        13 -> ansiBrightMagenta
+        14 -> ansiBrightCyan
+        15 -> ansiBrightWhite
+        else -> foreground
     }
 }

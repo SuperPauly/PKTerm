@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -29,8 +28,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
@@ -439,7 +438,11 @@ fun KeyManagementScreen(
                                             .height(40.dp)
                                             .testTag("empty_state_generate_key_button")
                                     ) {
-                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Default.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             "Generate SSH Key",
@@ -721,7 +724,9 @@ fun KeyManagementScreen(
             onDismissRequest = { keyToDelete = null },
             title = { Text("Delete SSH Key") },
             text = {
-                Text("Are you sure you want to delete '${key.name}'? VPS profiles configured with this private key will no longer authenticate.")
+                Text(
+                    "Are you sure you want to delete '${key.name}'? VPS profiles configured with this private key will no longer authenticate."
+                )
             },
             confirmButton = {
                 Button(
@@ -1006,7 +1011,11 @@ private fun DeployKeyToVpsDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Auto-Deploy via JSch, 1 = Manual authorized_hosts Snippet
+    var selectedTab by remember {
+        mutableIntStateOf(
+            0
+        )
+    } // 0 = Auto-Deploy via JSch, 1 = Manual authorized_hosts Snippet
     var selectedHostId by remember { mutableStateOf(savedHosts.firstOrNull()?.id ?: "__new__") }
     var hostDropdownExpanded by remember { mutableStateOf(false) }
 
@@ -1022,7 +1031,9 @@ private fun DeployKeyToVpsDialog(
         mutableStateOf(
             if (initialHost != null && initialHost.authType == SshAuthType.PASSWORD && initialHost.encryptedSecret.isNotEmpty()) {
                 KeystoreManager.decrypt(initialHost.encryptedSecret)
-            } else ""
+            } else {
+                ""
+            }
         )
     }
 
@@ -1039,10 +1050,12 @@ private fun DeployKeyToVpsDialog(
         val existing = savedHosts.find { it.id == selectedHostId }
             ?: savedHosts.find { it.host.equals(vpsHost.trim(), ignoreCase = true) && it.port == vpsPort }
 
-        val updatedHost = (existing ?: SshHost(
-            label = vpsLabel.ifBlank { vpsHost.trim() },
-            host = vpsHost.trim()
-        )).copy(
+        val updatedHost = (
+            existing ?: SshHost(
+                label = vpsLabel.ifBlank { vpsHost.trim() },
+                host = vpsHost.trim()
+            )
+            ).copy(
             label = vpsLabel.ifBlank { vpsHost.trim() },
             host = vpsHost.trim(),
             port = vpsPort,
@@ -1151,7 +1164,11 @@ private fun DeployKeyToVpsDialog(
                             ) {
                                 savedHosts.forEach { hostItem ->
                                     DropdownMenuItem(
-                                        text = { Text("${hostItem.label} (${hostItem.username}@${hostItem.host}:${hostItem.port})") },
+                                        text = {
+                                            Text(
+                                                "${hostItem.label} (${hostItem.username}@${hostItem.host}:${hostItem.port})"
+                                            )
+                                        },
                                         onClick = {
                                             selectedHostId = hostItem.id
                                             hostDropdownExpanded = false
@@ -1284,7 +1301,13 @@ private fun DeployKeyToVpsDialog(
                                         text = if (res.success) "Public Key Installed on VPS" else "SSH Push Notice",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
-                                        color = if (res.success) Color(0xFF10B981) else MaterialTheme.colorScheme.onErrorContainer
+                                        color = if (res.success) {
+                                            Color(
+                                                0xFF10B981
+                                            )
+                                        } else {
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        }
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -1331,7 +1354,11 @@ private fun DeployKeyToVpsDialog(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Copy .ssh/authorized_hosts Install Command", fontSize = 12.sp)
                             }
@@ -1364,7 +1391,11 @@ private fun DeployKeyToVpsDialog(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Copy Raw Public Key", fontSize = 12.sp)
                             }
@@ -1688,10 +1719,12 @@ private fun RemoteExecRunnerDialog(
                         isRunning = true
                         try {
                             val privPem = KeystoreManager.decrypt(key.encryptedPrivateKey)
-                            val targetHost = (initialHost ?: SshHost(
-                                label = hostAddress.trim(),
-                                host = hostAddress.trim()
-                            )).copy(
+                            val targetHost = (
+                                initialHost ?: SshHost(
+                                    label = hostAddress.trim(),
+                                    host = hostAddress.trim()
+                                )
+                                ).copy(
                                 host = hostAddress.trim(),
                                 port = port,
                                 username = username.trim().ifEmpty { "root" },

@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.example.data.ssh.TranscriptEntry
 import java.util.Locale
@@ -88,9 +87,16 @@ data class PrettyLogItem(
 object LogPrettyPrinter {
 
     private val HTTP_ERROR_PATTERN = Pattern.compile("(?i)(HTTP|Status)\\s+(\\d{3})")
-    private val MODEL_PATTERN = Pattern.compile("(?i)(oneprovider/[\\w.-]+|gpt-[\\w.-]+|claude-[\\w.-]+|gemini-[\\w.-]+)")
-    private val DURATION_METRIC_PATTERN = Pattern.compile("(?i)(\\d+[mh]\\s*\\d*s?|\\d+\\.?\\d*\\s*s|\\d+\\s*ms|TTFT\\s*\\d+\\.?\\d*s?|AVG\\s*\\d+|\\d+\\s*TPS)")
-    private val TOOL_COMMAND_PATTERN = Pattern.compile("^\\s*\\+\\s*\\d+\\s*(commands?|tools?|edits?|thoughts?|reads?)", Pattern.CASE_INSENSITIVE)
+    private val MODEL_PATTERN = Pattern.compile(
+        "(?i)(oneprovider/[\\w.-]+|gpt-[\\w.-]+|claude-[\\w.-]+|gemini-[\\w.-]+)"
+    )
+    private val DURATION_METRIC_PATTERN = Pattern.compile(
+        "(?i)(\\d+[mh]\\s*\\d*s?|\\d+\\.?\\d*\\s*s|\\d+\\s*ms|TTFT\\s*\\d+\\.?\\d*s?|AVG\\s*\\d+|\\d+\\s*TPS)"
+    )
+    private val TOOL_COMMAND_PATTERN = Pattern.compile(
+        "^\\s*\\+\\s*\\d+\\s*(commands?|tools?|edits?|thoughts?|reads?)",
+        Pattern.CASE_INSENSITIVE
+    )
 
     /**
      * Parses a raw TranscriptEntry into a structured, categorized PrettyLogItem.
@@ -190,20 +196,50 @@ object LogPrettyPrinter {
             when (item.category) {
                 LogCategory.ERROR -> {
                     // Highlight error keywords in vivid coral red
-                    highlightKeywords(text, listOf("error:", "failed", "failure", "exception", "fatal", "panic", "502", "500", "404"), Color(0xFFFF6B6B), FontWeight.Bold)
+                    highlightKeywords(
+                        text,
+                        listOf("error:", "failed", "failure", "exception", "fatal", "panic", "502", "500", "404"),
+                        Color(0xFFFF6B6B),
+                        FontWeight.Bold
+                    )
                 }
                 LogCategory.WARN -> {
-                    highlightKeywords(text, listOf("warn:", "warning:", "deprecated", "caution"), Color(0xFFFBBF24), FontWeight.Bold)
+                    highlightKeywords(
+                        text,
+                        listOf("warn:", "warning:", "deprecated", "caution"),
+                        Color(0xFFFBBF24),
+                        FontWeight.Bold
+                    )
                 }
                 LogCategory.AI_AGENT -> {
                     // Highlight tools & commands count in bright cyan
                     highlightRegex(text, "\\+\\s*\\d+\\s*\\w+", Color(0xFF38BDF8), FontWeight.SemiBold)
-                    highlightKeywords(text, listOf("commands", "thoughts", "tools", "edit", "edits", "read"), Color(0xFF38BDF8), FontWeight.Medium)
-                    highlightKeywords(text, listOf("switched model to", "branch ai", "staged scope"), Color(0xFFC084FC), FontWeight.SemiBold)
+                    highlightKeywords(
+                        text,
+                        listOf("commands", "thoughts", "tools", "edit", "edits", "read"),
+                        Color(0xFF38BDF8),
+                        FontWeight.Medium
+                    )
+                    highlightKeywords(
+                        text,
+                        listOf("switched model to", "branch ai", "staged scope"),
+                        Color(0xFFC084FC),
+                        FontWeight.SemiBold
+                    )
                 }
                 LogCategory.METRICS -> {
-                    highlightRegex(text, "\\d+[mh]\\s*\\d*s?|\\d+\\.?\\d*\\s*s|\\d+\\s*TPS|TTFT|AVG", Color(0xFF34D399), FontWeight.SemiBold)
-                    highlightKeywords(text, listOf("Build ·", "Build auto", "OmniRoute"), Color(0xFF2DD4BF), FontWeight.Bold)
+                    highlightRegex(
+                        text,
+                        "\\d+[mh]\\s*\\d*s?|\\d+\\.?\\d*\\s*s|\\d+\\s*TPS|TTFT|AVG",
+                        Color(0xFF34D399),
+                        FontWeight.SemiBold
+                    )
+                    highlightKeywords(
+                        text,
+                        listOf("Build ·", "Build auto", "OmniRoute"),
+                        Color(0xFF2DD4BF),
+                        FontWeight.Bold
+                    )
                 }
                 LogCategory.COMMAND -> {
                     highlightRegex(text, "^\\s*[$#]\\s*\\w+", Color(0xFF22D3EE), FontWeight.Bold)
@@ -215,9 +251,24 @@ object LogPrettyPrinter {
             }
 
             // Universal token highlights: paths, git commands, URLs, model names
-            highlightRegex(text, "([~/][\\w./-]+|\\.[\\w./-]+)", Color(0xFFFDE047), FontWeight.Normal) // file paths & extensions
-            highlightRegex(text, "git\\s+(diff|add|commit|status|checkout|branch|push|pull|merge|rebase)", Color(0xFF67E8F9), FontWeight.SemiBold)
-            highlightRegex(text, "(oneprovider/[\\w.-]+|gpt-[\\w.-]+|claude-[\\w.-]+|gemini-[\\w.-]+)", Color(0xFFE879F9), FontWeight.SemiBold)
+            highlightRegex(
+                text,
+                "([~/][\\w./-]+|\\.[\\w./-]+)",
+                Color(0xFFFDE047),
+                FontWeight.Normal
+            ) // file paths & extensions
+            highlightRegex(
+                text,
+                "git\\s+(diff|add|commit|status|checkout|branch|push|pull|merge|rebase)",
+                Color(0xFF67E8F9),
+                FontWeight.SemiBold
+            )
+            highlightRegex(
+                text,
+                "(oneprovider/[\\w.-]+|gpt-[\\w.-]+|claude-[\\w.-]+|gemini-[\\w.-]+)",
+                Color(0xFFE879F9),
+                FontWeight.SemiBold
+            )
             highlightRegex(text, "HTTP\\s+\\d{3}", Color(0xFFF87171), FontWeight.Bold)
 
             // Search query match highlights with high-visibility amber pill

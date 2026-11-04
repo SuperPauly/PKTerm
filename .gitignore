@@ -22,3 +22,6 @@ debug.keystore
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+
+# Local offline speech model binaries (excluded from repository; see commit cd61774)
+*.tflite

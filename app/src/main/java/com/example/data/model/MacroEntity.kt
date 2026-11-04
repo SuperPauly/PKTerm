@@ -19,24 +19,20 @@ data class MacroStep(
     val keyCode: Int = 0,
     val delayMs: Long = 200L
 ) {
-    fun toJson(): JSONObject {
-        return JSONObject().apply {
-            put("type", type.name)
-            put("payload", payload)
-            put("keyCode", keyCode)
-            put("delayMs", delayMs)
-        }
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("type", type.name)
+        put("payload", payload)
+        put("keyCode", keyCode)
+        put("delayMs", delayMs)
     }
 
     companion object {
-        fun fromJson(json: JSONObject): MacroStep {
-            return MacroStep(
-                type = MacroStepType.valueOf(json.optString("type", MacroStepType.SEND_TEXT.name)),
-                payload = json.optString("payload", ""),
-                keyCode = json.optInt("keyCode", 0),
-                delayMs = json.optLong("delayMs", 200L)
-            )
-        }
+        fun fromJson(json: JSONObject): MacroStep = MacroStep(
+            type = MacroStepType.valueOf(json.optString("type", MacroStepType.SEND_TEXT.name)),
+            payload = json.optString("payload", ""),
+            keyCode = json.optInt("keyCode", 0),
+            delayMs = json.optLong("delayMs", 200L)
+        )
     }
 }
 

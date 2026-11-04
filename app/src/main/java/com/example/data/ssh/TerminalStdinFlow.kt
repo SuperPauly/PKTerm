@@ -205,41 +205,39 @@ class TerminalStdinFlow(
         fun encodeEventToBytes(
             event: StdinEvent,
             keyboardState: KittyProtocol.KeyboardState = KittyProtocol.KeyboardState()
-        ): ByteArray {
-            return when (event) {
-                is StdinEvent.Key -> {
-                    if (event.unicodeKey == '\n'.code || event.unicodeKey == KittyProtocol.KEY_ENTER) {
-                        KittyProtocol.encodeKeyEvent(
-                            unicodeKey = KittyProtocol.KEY_ENTER,
-                            shift = event.shift,
-                            alt = event.alt,
-                            ctrl = event.ctrl,
-                            keyboardState = keyboardState
-                        )
-                    } else {
-                        KittyProtocol.encodeKeyEvent(
-                            unicodeKey = event.unicodeKey,
-                            shift = event.shift,
-                            alt = event.alt,
-                            ctrl = event.ctrl,
-                            keyboardState = keyboardState
-                        )
-                    }
-                }
-                is StdinEvent.Text -> {
-                    encodeTextWithModifiersAndCr(
-                        text = event.text,
-                        ctrl = event.ctrl,
+        ): ByteArray = when (event) {
+            is StdinEvent.Key -> {
+                if (event.unicodeKey == '\n'.code || event.unicodeKey == KittyProtocol.KEY_ENTER) {
+                    KittyProtocol.encodeKeyEvent(
+                        unicodeKey = KittyProtocol.KEY_ENTER,
+                        shift = event.shift,
                         alt = event.alt,
+                        ctrl = event.ctrl,
+                        keyboardState = keyboardState
+                    )
+                } else {
+                    KittyProtocol.encodeKeyEvent(
+                        unicodeKey = event.unicodeKey,
+                        shift = event.shift,
+                        alt = event.alt,
+                        ctrl = event.ctrl,
                         keyboardState = keyboardState
                     )
                 }
-                is StdinEvent.Bytes -> {
-                    if (!event.normalizeNewlinesToCr) {
-                        event.bytes
-                    } else {
-                        normalizeByteArrayNewlinesToCr(event.bytes)
-                    }
+            }
+            is StdinEvent.Text -> {
+                encodeTextWithModifiersAndCr(
+                    text = event.text,
+                    ctrl = event.ctrl,
+                    alt = event.alt,
+                    keyboardState = keyboardState
+                )
+            }
+            is StdinEvent.Bytes -> {
+                if (!event.normalizeNewlinesToCr) {
+                    event.bytes
+                } else {
+                    normalizeByteArrayNewlinesToCr(event.bytes)
                 }
             }
         }

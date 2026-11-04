@@ -51,7 +51,9 @@ object CodeLinter {
             // Check for tabs in indentation (fatal in YAML)
             val indent = line.takeWhile { it.isWhitespace() }
             if (indent.contains('\t')) {
-                problems.add(LintProblem(lineNum, 1, "YAML syntax error: Tabs are forbidden for indentation. Use spaces."))
+                problems.add(
+                    LintProblem(lineNum, 1, "YAML syntax error: Tabs are forbidden for indentation. Use spaces.")
+                )
             }
 
             if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
@@ -62,7 +64,9 @@ object CodeLinter {
                 if (colonIdx != -1 && colonIdx < line.length - 1) {
                     val afterColon = line[colonIdx + 1]
                     if (afterColon != ' ' && afterColon != '\n' && afterColon != '\r' && !line.substring(colonIdx).startsWith("://")) {
-                        problems.add(LintProblem(lineNum, colonIdx + 1, "YAML: Missing space after colon in key-value mapping."))
+                        problems.add(
+                            LintProblem(lineNum, colonIdx + 1, "YAML: Missing space after colon in key-value mapping.")
+                        )
                     }
                 }
             }
@@ -80,10 +84,24 @@ object CodeLinter {
                 if (c == '"') doubleQuotes++
             }
             if (singleQuotes % 2 != 0) {
-                problems.add(LintProblem(lineNum, line.length, "YAML: Unclosed single quote (') on this line.", LintSeverity.WARNING))
+                problems.add(
+                    LintProblem(
+                        lineNum,
+                        line.length,
+                        "YAML: Unclosed single quote (') on this line.",
+                        LintSeverity.WARNING
+                    )
+                )
             }
             if (doubleQuotes % 2 != 0) {
-                problems.add(LintProblem(lineNum, line.length, "YAML: Unclosed double quote (\") on this line.", LintSeverity.WARNING))
+                problems.add(
+                    LintProblem(
+                        lineNum,
+                        line.length,
+                        "YAML: Unclosed double quote (\") on this line.",
+                        LintSeverity.WARNING
+                    )
+                )
             }
         }
         return problems
@@ -153,7 +171,14 @@ object CodeLinter {
                 }
                 val value = trimmed.substring(eqIdx + 1).trim()
                 if (value.isEmpty()) {
-                    problems.add(LintProblem(lineNum, trimmed.length, "TOML: Missing value after '=' sign.", LintSeverity.WARNING))
+                    problems.add(
+                        LintProblem(
+                            lineNum,
+                            trimmed.length,
+                            "TOML: Missing value after '=' sign.",
+                            LintSeverity.WARNING
+                        )
+                    )
                 }
                 // Check unclosed string in value
                 if (value.startsWith("\"") && (!value.endsWith("\"") || value.length == 1)) {
@@ -262,7 +287,14 @@ object CodeLinter {
             // TypeScript specific checks
             if (isTypeScript) {
                 if (trimmed.startsWith("interface ") && !trimmed.contains("{") && !line.endsWith(";")) {
-                    problems.add(LintProblem(lineNum, line.length, "TypeScript: Interface declaration missing '{' body.", LintSeverity.WARNING))
+                    problems.add(
+                        LintProblem(
+                            lineNum,
+                            line.length,
+                            "TypeScript: Interface declaration missing '{' body.",
+                            LintSeverity.WARNING
+                        )
+                    )
                 }
             }
         }
@@ -284,7 +316,8 @@ object CodeLinter {
         val problems = mutableListOf<LintProblem>()
         val lines = content.lines()
         val tagStack = Stack<Pair<String, Int>>()
-        val voidTags = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
+        val voidTags =
+            setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
 
         val tagRegex = Regex("<(/?)(\\w+)([^>]*)>")
 
@@ -307,13 +340,25 @@ object CodeLinter {
 
                 if (isClosing) {
                     if (tagStack.isEmpty()) {
-                        problems.add(LintProblem(lineNum, match.range.first + 1, "HTML: Stray closing tag '</$tagName>' without matching opening tag."))
+                        problems.add(
+                            LintProblem(
+                                lineNum,
+                                match.range.first + 1,
+                                "HTML: Stray closing tag '</$tagName>' without matching opening tag."
+                            )
+                        )
                     } else {
                         val top = tagStack.peek()
                         if (top.first == tagName) {
                             tagStack.pop()
                         } else {
-                            problems.add(LintProblem(lineNum, match.range.first + 1, "HTML: Mismatched tag: expected '</${top.first}>' but found '</$tagName>'."))
+                            problems.add(
+                                LintProblem(
+                                    lineNum,
+                                    match.range.first + 1,
+                                    "HTML: Mismatched tag: expected '</${top.first}>' but found '</$tagName>'."
+                                )
+                            )
                         }
                     }
                 } else {
@@ -350,7 +395,14 @@ object CodeLinter {
             // Inside a ruleset block: verify property: value syntax
             if (openBraces > 0 && trimmed.contains(":") && !trimmed.endsWith("{") && !trimmed.startsWith("@")) {
                 if (!trimmed.endsWith(";") && !trimmed.endsWith("}")) {
-                    problems.add(LintProblem(lineNum, lines[i].length, "CSS: Missing semicolon ';' at end of property declaration.", LintSeverity.WARNING))
+                    problems.add(
+                        LintProblem(
+                            lineNum,
+                            lines[i].length,
+                            "CSS: Missing semicolon ';' at end of property declaration.",
+                            LintSeverity.WARNING
+                        )
+                    )
                 }
             }
         }
@@ -372,7 +424,8 @@ object CodeLinter {
         var hasSeenSpaces = false
         val bracketStack = Stack<Pair<Char, Int>>()
 
-        val colonKeywords = setOf("def", "class", "if", "elif", "else", "for", "while", "try", "except", "finally", "with")
+        val colonKeywords =
+            setOf("def", "class", "if", "elif", "else", "for", "while", "try", "except", "finally", "with")
 
         for (i in lines.indices) {
             val lineNum = i + 1
@@ -387,7 +440,14 @@ object CodeLinter {
             if (indent.contains(' ')) hasSeenSpaces = true
 
             if (hasSeenTabs && hasSeenSpaces) {
-                problems.add(LintProblem(lineNum, 1, "Python: Inconsistent indentation (mixing tabs and spaces).", LintSeverity.WARNING))
+                problems.add(
+                    LintProblem(
+                        lineNum,
+                        1,
+                        "Python: Inconsistent indentation (mixing tabs and spaces).",
+                        LintSeverity.WARNING
+                    )
+                )
                 hasSeenTabs = false // Only alert once
             }
 
@@ -406,13 +466,21 @@ object CodeLinter {
             if (colonKeywords.contains(firstWord)) {
                 val clean = trimmed.substringBefore("#").trim()
                 if (!clean.endsWith(":")) {
-                    problems.add(LintProblem(lineNum, rawLine.length, "Python: Missing colon ':' at end of '$firstWord' statement."))
+                    problems.add(
+                        LintProblem(
+                            lineNum,
+                            rawLine.length,
+                            "Python: Missing colon ':' at end of '$firstWord' statement."
+                        )
+                    )
                 }
             }
 
             // C-style operators check (++ or --)
             if (trimmed.contains("++") || trimmed.contains("--")) {
-                problems.add(LintProblem(lineNum, 1, "Python: '++' and '--' are invalid operators in Python. Use '+= 1'."))
+                problems.add(
+                    LintProblem(lineNum, 1, "Python: '++' and '--' are invalid operators in Python. Use '+= 1'.")
+                )
             }
         }
 
@@ -454,7 +522,14 @@ object CodeLinter {
 
             // func check: func name(...) must have opening brace
             if (trimmed.startsWith("func ") && !trimmed.contains("{") && !trimmed.endsWith(";")) {
-                problems.add(LintProblem(lineNum, lines[i].length, "Go: Function declaration missing opening '{'.", LintSeverity.WARNING))
+                problems.add(
+                    LintProblem(
+                        lineNum,
+                        lines[i].length,
+                        "Go: Function declaration missing opening '{'.",
+                        LintSeverity.WARNING
+                    )
+                )
             }
         }
 

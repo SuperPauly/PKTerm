@@ -1,6 +1,5 @@
 package com.example.ui.terminal
 
-import com.example.kitty.PrimitiveTerminalRow
 import com.example.kitty.TerminalBuffer
 
 /**
@@ -47,9 +46,7 @@ object TerminalSelectionHelper {
     /**
      * Determines whether a character is part of a standard word token.
      */
-    fun isWordChar(ch: Char): Boolean {
-        return ch.isLetterOrDigit() || ch == '_' || ch == '-' || ch == '.' || ch == '/' || ch == '~' || ch == '$' || ch == '@'
-    }
+    fun isWordChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_' || ch == '-' || ch == '.' || ch == '/' || ch == '~' || ch == '$' || ch == '@'
 
     /**
      * Finds the start (inclusive) and end (inclusive) column of the word at [col] on the given row text.

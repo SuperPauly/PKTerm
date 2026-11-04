@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -71,7 +70,7 @@ private val AVAILABLE_ACCENT_COLORS = listOf(
     "#F59E0B", // Amber
     "#EF4444", // Crimson
     "#06B6D4", // Cyan
-    "#EC4899"  // Pink
+    "#EC4899" // Pink
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -97,7 +96,9 @@ fun EditSessionDialog(
         mutableStateOf(
             if (initialSession != null && initialSession.encryptedPassword.isNotEmpty()) {
                 KeystoreManager.decrypt(initialSession.encryptedPassword)
-            } else ""
+            } else {
+                ""
+            }
         )
     }
 
@@ -343,14 +344,20 @@ fun EditSessionDialog(
                             val activeKey = availableKeys.find { it.id == selectedKeyId }
                             val displayText = if (activeKey != null) {
                                 "${activeKey.name} (${activeKey.keyType})"
-                            } else "Select Private Key"
+                            } else {
+                                "Select Private Key"
+                            }
 
                             OutlinedTextField(
                                 value = displayText,
                                 onValueChange = {},
                                 readOnly = true,
                                 label = { Text("Android Keystore Private Key") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = keyDropdownExpanded) },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(
+                                        expanded = keyDropdownExpanded
+                                    )
+                                },
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .menuAnchor(MenuAnchorType.PrimaryNotEditable)
@@ -366,7 +373,10 @@ fun EditSessionDialog(
                                     DropdownMenuItem(
                                         text = {
                                             Column {
-                                                Text("${key.name} • ${key.keyType} (Keystore AES-256)", fontWeight = FontWeight.Bold)
+                                                Text(
+                                                    "${key.name} • ${key.keyType} (Keystore AES-256)",
+                                                    fontWeight = FontWeight.Bold
+                                                )
                                                 Text(
                                                     text = key.fingerprint.take(28) + "...",
                                                     fontFamily = FontFamily.Monospace,
@@ -531,14 +541,18 @@ fun EditSessionDialog(
                     if (host.isNotBlank()) {
                         val encryptedSecret = if (passwordOrPassphrase.isNotEmpty()) {
                             KeystoreManager.encrypt(passwordOrPassphrase)
-                        } else ""
+                        } else {
+                            ""
+                        }
 
                         val associatedKeyAlias = availableKeys.find { it.id == selectedKeyId }?.name
 
-                        val finalSession = (initialSession ?: SavedSessionEntity(
-                            name = name.ifEmpty { host.trim() },
-                            host = host.trim()
-                        )).copy(
+                        val finalSession = (
+                            initialSession ?: SavedSessionEntity(
+                                name = name.ifEmpty { host.trim() },
+                                host = host.trim()
+                            )
+                            ).copy(
                             name = name.ifEmpty { host.trim() },
                             host = host.trim(),
                             port = port,

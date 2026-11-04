@@ -1,0 +1,28 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>LongMethod:PhononSynthesizer.kt$PhononSynthesizer$fun synthesizeStream(text: String, maxFrames: Int = 120): Flow&lt;FloatArray&gt;</ID>
+    <ID>MagicNumber:Asr4AllRecognizer.kt$Asr4AllRecognizer$16</ID>
+    <ID>MagicNumber:Asr4AllRecognizer.kt$Asr4AllRecognizer$21</ID>
+    <ID>MagicNumber:Asr4AllRecognizer.kt$Asr4AllRecognizer$512</ID>
+    <ID>MagicNumber:AudioStreamPlayer.kt$AudioStreamPlayer$4</ID>
+    <ID>MagicNumber:MicrophoneStreamRecorder.kt$MicrophoneStreamRecorder$32768.0f</ID>
+    <ID>MagicNumber:MicrophoneStreamRecorder.kt$MicrophoneStreamRecorder$4</ID>
+    <ID>MagicNumber:PhononSynthesizer.kt$PhononSynthesizer$10</ID>
+    <ID>MagicNumber:PhononSynthesizer.kt$PhononSynthesizer$18</ID>
+    <ID>MagicNumber:PhononSynthesizer.kt$PhononSynthesizer$64</ID>
+    <ID>MagicNumber:PhononSynthesizer.kt$PhononSynthesizer$8</ID>
+    <ID>MagicNumber:PhononTokenizer.kt$PhononTokenizer$1e8</ID>
+    <ID>MagicNumber:PhononTokenizer.kt$PhononTokenizer$1e9</ID>
+    <ID>MagicNumber:PhononTokenizer.kt$PhononTokenizer$4096</ID>
+    <ID>MagicNumber:SpeechEngineConfig.kt$CpuCorePreference.QUAD$4</ID>
+    <ID>MagicNumber:SpeechEngineConfig.kt$SpeechEngineConfig$4</ID>
+    <ID>MaxLineLength:HardwareAcceleration.kt$HardwareAcceleration$"GPU delegate unavailable or incompatible with multi-sig model; falling back to XNNPACK CPU ($numThreads threads)"</ID>
+    <ID>MaximumLineLength:HardwareAcceleration.kt$HardwareAcceleration$ </ID>
+    <ID>NestedBlockDepth:PhononTokenizer.kt$PhononTokenizer$fun encode(text: String): IntArray</ID>
+    <ID>TooGenericExceptionCaught:HardwareAcceleration.kt$HardwareAcceleration$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:MicrophoneStreamRecorder.kt$MicrophoneStreamRecorder$e: Exception</ID>
+    <ID>UseCheckOrError:MicrophoneStreamRecorder.kt$MicrophoneStreamRecorder$throw IllegalStateException("Failed to initialize AudioRecord for 16 kHz mono")</ID>
+  </CurrentIssues>
+</SmellBaseline>

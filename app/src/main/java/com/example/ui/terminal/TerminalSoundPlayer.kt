@@ -154,7 +154,7 @@ object TerminalSoundPlayer {
         runCatching {
             track.stop()
             track.release()
-        }
+        }.let {}
     }
 
     fun triggerVibration(context: Context, durationMs: Long = 60L) {

@@ -105,7 +105,9 @@ class Phase14To17Test {
         assertTrue(redacted.contains("Bearer [REDACTED]"))
         assertTrue(redacted.contains("[REDACTED_KEY]"))
         assertTrue(redacted.contains("password=[REDACTED]"))
-        assertTrue(redacted.contains("-----BEGIN OPENSSH PRIVATE KEY-----\n[REDACTED]\n-----END OPENSSH PRIVATE KEY-----"))
+        assertTrue(
+            redacted.contains("-----BEGIN OPENSSH PRIVATE KEY-----\n[REDACTED]\n-----END OPENSSH PRIVATE KEY-----")
+        )
     }
 
     @Test

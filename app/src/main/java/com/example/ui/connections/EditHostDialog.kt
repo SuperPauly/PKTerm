@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,11 +29,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.platform.testTag
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
@@ -57,7 +57,9 @@ fun EditHostDialog(
         mutableStateOf(
             if (initialHost != null && initialHost.encryptedSecret.isNotEmpty()) {
                 KeystoreManager.decrypt(initialHost.encryptedSecret)
-            } else ""
+            } else {
+                ""
+            }
         )
     }
     var selectedKeyId by remember { mutableStateOf(initialHost?.keyId ?: availableKeys.firstOrNull()?.id) }
@@ -180,7 +182,11 @@ fun EditHostDialog(
                                 onValueChange = {},
                                 readOnly = true,
                                 label = { Text("Private Key (Android Keystore)") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = keyDropdownExpanded) },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(
+                                        expanded = keyDropdownExpanded
+                                    )
+                                },
                                 modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                             )
                             ExposedDropdownMenu(
@@ -340,7 +346,9 @@ fun EditHostDialog(
                     if (host.isNotBlank()) {
                         val encryptedSecret = if (passwordOrPassphrase.isNotEmpty()) {
                             KeystoreManager.encrypt(passwordOrPassphrase)
-                        } else ""
+                        } else {
+                            ""
+                        }
 
                         val newHost = (initialHost ?: SshHost(label = label.ifEmpty { host }, host = host)).copy(
                             label = label.ifEmpty { host },

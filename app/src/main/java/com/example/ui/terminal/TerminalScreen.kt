@@ -1,11 +1,16 @@
 package com.example.ui.terminal
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,27 +24,36 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lan
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -50,15 +64,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -69,51 +87,25 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.systemGestureExclusion
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import com.example.data.db.AppDatabase
 import com.example.data.model.MacroStepType
-import com.example.data.model.MacroEntity
 import com.example.data.ssh.SessionManager
 import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
 import com.example.kitty.OscSessionSnapshot
 import com.example.kitty.ResolvedHyperlink
-import com.example.kitty.TerminalBuffer
 import com.example.ui.components.CustomizeKeybarSheet
 import com.example.ui.components.HardwareKeyMapper
 import com.example.ui.components.KeyType
@@ -411,7 +403,13 @@ fun TerminalScreen(
                         MacroStepType.PRESS_KEY -> sessionManager.sendKeyToActiveTab(step.keyCode)
                         MacroStepType.CTRL_COMBO -> {
                             val key = step.payload.firstOrNull() ?: 'c'
-                            val ctrlCode = if (key in 'a'..'z') key.code - 96 else if (key in 'A'..'Z') key.code - 64 else key.code
+                            val ctrlCode = if (key in 'a'..'z') {
+                                key.code - 96
+                            } else if (key in 'A'..'Z') {
+                                key.code - 64
+                            } else {
+                                key.code
+                            }
                             sessionManager.sendBytesToActiveTab(byteArrayOf(ctrlCode.toByte()))
                         }
                         MacroStepType.DELAY -> delay(step.delayMs)
@@ -445,7 +443,7 @@ fun TerminalScreen(
         if (activeTab != null && !isModalOverlayActive && !showLocalCommandPalette) {
             activeTab.buffer.oscState.markTasks7501Seen()
             androidx.compose.runtime.withFrameNanos { }
-            runCatching { focusRequester.requestFocus() }
+            runCatching { focusRequester.requestFocus() }.let {}
         }
     }
 
@@ -522,10 +520,15 @@ fun TerminalScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     val pillColor = when {
                         primaryTask?.state == Osc7501State.BLOCKED -> Color(0xFFF59E0B)
-                        primaryTask?.state == Osc7501State.ERROR || (lastExit != null && lastExit != 0) -> Color(0xFFEF4444)
+                        primaryTask?.state == Osc7501State.ERROR || (lastExit != null && lastExit != 0) -> Color(
+                            0xFFEF4444
+                        )
                         primaryTask?.state == Osc7501State.WORKING -> Color(0xFF38BDF8)
                         primaryTask?.state == Osc7501State.DONE -> Color(0xFF10B981)
-                        status21337.indicatorColorHex != null -> parseHexColorOrDefault(status21337.indicatorColorHex, Color(0xFFA855F7))
+                        status21337.indicatorColorHex != null -> parseHexColorOrDefault(
+                            status21337.indicatorColorHex,
+                            Color(0xFFA855F7)
+                        )
                         else -> Color(0xFF38BDF8)
                     }
                     val pillText = buildString {
@@ -534,14 +537,21 @@ fun TerminalScreen(
                                 append(primaryTask.app ?: primaryTask.id)
                                 append(": ")
                                 append(primaryTask.title ?: primaryTask.state.wireName)
-                                primaryTask.progress?.let { append(" ($it%)") }
+                                primaryTask.progress?.let {
+                                    append(" ($it%)")
+                                    Unit
+                                }
                             }
                             status21337.isActive -> {
                                 append(status21337.status ?: status21337.detail ?: "Status")
                             }
                             currentCtx != null -> {
                                 append("[${currentCtx.type}] ")
-                                append(listOfNotNull(currentCtx.user, currentCtx.hostname).joinToString("@").ifEmpty { currentCtx.cwd ?: currentCtx.id })
+                                append(
+                                    listOfNotNull(currentCtx.user, currentCtx.hostname).joinToString("@").ifEmpty {
+                                        currentCtx.cwd ?: currentCtx.id
+                                    }
+                                )
                             }
                             !badge1337.isNullOrBlank() -> {
                                 append(badge1337)
@@ -622,10 +632,22 @@ fun TerminalScreen(
                 val attentionAgentsCount = crossTabAgents.count { it.isAttentionNeeded }
                 Surface(
                     onClick = onOpenAgents,
-                    color = if (attentionAgentsCount > 0) Color(0xFFF59E0B).copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    color = if (attentionAgentsCount > 0) {
+                        Color(
+                            0xFFF59E0B
+                        ).copy(alpha = 0.2f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
                     border = BorderStroke(
                         1.dp,
-                        if (attentionAgentsCount > 0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        if (attentionAgentsCount > 0) {
+                            Color(
+                                0xFFF59E0B
+                            )
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        }
                     ),
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
@@ -640,7 +662,13 @@ fun TerminalScreen(
                             text = if (attentionAgentsCount > 0) "Agents ($attentionAgentsCount)" else "Agents",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (attentionAgentsCount > 0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface
+                            color = if (attentionAgentsCount > 0) {
+                                Color(
+                                    0xFFF59E0B
+                                )
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
                         )
                     }
                 }
@@ -702,7 +730,13 @@ fun TerminalScreen(
                 val activePortForwardsCount = activeTab?.portForwards?.collectAsState()?.value?.size ?: 0
                 Surface(
                     onClick = { showPortForwardingSheet = true },
-                    color = if (activePortForwardsCount > 0) Color(0xFF0284C7).copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    color = if (activePortForwardsCount > 0) {
+                        Color(
+                            0xFF0284C7
+                        ).copy(alpha = 0.22f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
                         .height(26.dp)
@@ -716,7 +750,13 @@ fun TerminalScreen(
                             text = if (activePortForwardsCount > 0) "Ports ($activePortForwardsCount)" else "Ports",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (activePortForwardsCount > 0) Color(0xFF38BDF8) else MaterialTheme.colorScheme.onSurface
+                            color = if (activePortForwardsCount > 0) {
+                                Color(
+                                    0xFF38BDF8
+                                )
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
                         )
                     }
                 }
@@ -736,7 +776,13 @@ fun TerminalScreen(
                             secondarySplitTabId = otherTab?.id
                         }
                     },
-                    color = if (splitPaneLayout != SplitPaneLayout.NONE) Color(0xFF10B981).copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    color = if (splitPaneLayout != SplitPaneLayout.NONE) {
+                        Color(
+                            0xFF10B981
+                        ).copy(alpha = 0.22f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
                         .height(26.dp)
@@ -754,7 +800,13 @@ fun TerminalScreen(
                             },
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (splitPaneLayout != SplitPaneLayout.NONE) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface
+                            color = if (splitPaneLayout != SplitPaneLayout.NONE) {
+                                Color(
+                                    0xFF10B981
+                                )
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
                         )
                     }
                 }
@@ -765,7 +817,13 @@ fun TerminalScreen(
                 Box {
                     Surface(
                         onClick = { showQuickCopyMenu = true },
-                        color = if (selectionRange != null) Color(0xFF10B981).copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        color = if (selectionRange != null) {
+                            Color(
+                                0xFF10B981
+                            ).copy(alpha = 0.24f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
                         border = if (selectionRange != null) BorderStroke(1.dp, Color(0xFF10B981)) else null,
                         shape = RoundedCornerShape(6.dp),
                         modifier = Modifier
@@ -779,7 +837,13 @@ fun TerminalScreen(
                             Icon(
                                 imageVector = Icons.Default.ContentCopy,
                                 contentDescription = "Quick Copy Output",
-                                tint = if (selectionRange != null) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface,
+                                tint = if (selectionRange != null) {
+                                    Color(
+                                        0xFF10B981
+                                    )
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
@@ -787,7 +851,13 @@ fun TerminalScreen(
                                 text = if (selectionRange != null) "Copy Sel" else "Copy",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (selectionRange != null) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface
+                                color = if (selectionRange != null) {
+                                    Color(
+                                        0xFF10B981
+                                    )
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
                             )
                         }
                     }
@@ -799,12 +869,21 @@ fun TerminalScreen(
                         if (selectionRange != null && activeTab != null) {
                             DropdownMenuItem(
                                 text = { Text("Copy Active Selection", fontWeight = FontWeight.Bold) },
-                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
                                 onClick = {
                                     showQuickCopyMenu = false
                                     val sel = selectionRange
                                     if (sel != null) {
-                                        val selectedText = TerminalSelectionController.extractSelectedText(activeTab.buffer, sel)
+                                        val selectedText = TerminalSelectionController.extractSelectedText(
+                                            activeTab.buffer,
+                                            sel
+                                        )
                                         copyTextToClipboard("Selection", selectedText)
                                         selectionRange = null
                                     }
@@ -814,7 +893,13 @@ fun TerminalScreen(
                         }
                         DropdownMenuItem(
                             text = { Text("Copy Last Command Output", fontWeight = FontWeight.SemiBold) },
-                            leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.Terminal,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
                             onClick = {
                                 showQuickCopyMenu = false
                                 activeTab?.let { tab ->
@@ -842,7 +927,13 @@ fun TerminalScreen(
                         )
                         DropdownMenuItem(
                             text = { Text("Copy Last Non-Empty Line") },
-                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
                             onClick = {
                                 showQuickCopyMenu = false
                                 activeTab?.let { tab ->
@@ -861,7 +952,13 @@ fun TerminalScreen(
                         )
                         DropdownMenuItem(
                             text = { Text("Copy Visible Screen") },
-                            leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.SelectAll,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
                             onClick = {
                                 showQuickCopyMenu = false
                                 activeTab?.let { tab ->
@@ -880,11 +977,20 @@ fun TerminalScreen(
                         )
                         DropdownMenuItem(
                             text = { Text("Select & Auto-Copy Cursor Line") },
-                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
                             onClick = {
                                 showQuickCopyMenu = false
                                 activeTab?.let { tab ->
-                                    val targetRow = tab.buffer.cursorRow.coerceIn(0, (tab.buffer.rows - 1).coerceAtLeast(0))
+                                    val targetRow = tab.buffer.cursorRow.coerceIn(
+                                        0,
+                                        (tab.buffer.rows - 1).coerceAtLeast(0)
+                                    )
                                     val lineSel = TerminalSelectionController.selectLineAt(tab.buffer, targetRow)
                                     selectionRange = lineSel
                                     val lineText = TerminalSelectionController.extractSelectedText(tab.buffer, lineSel)
@@ -895,7 +1001,13 @@ fun TerminalScreen(
                         )
                         DropdownMenuItem(
                             text = { Text("Advanced Copy & Command Blocks...") },
-                            leadingIcon = { Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.Description,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
                             onClick = {
                                 showQuickCopyMenu = false
                                 showCopyOutputSheet = true
@@ -1000,7 +1112,7 @@ fun TerminalScreen(
                 // Toggle Soft Keyboard button
                 IconButton(
                     onClick = {
-                        runCatching { focusRequester.requestFocus() }
+                        runCatching { focusRequester.requestFocus() }.let {}
                         keyboardController?.show()
                     },
                     modifier = Modifier.size(32.dp)
@@ -1449,7 +1561,12 @@ fun TerminalScreen(
                                 onClick = { sessionManager.triggerImmediateReconnect(activeTab.id) },
                                 modifier = Modifier.testTag("reconnect_now_button")
                             ) {
-                                Text("Reconnect Now", color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Reconnect Now",
+                                    color = Color(0xFF38BDF8),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                             TextButton(
                                 onClick = { sessionManager.cancelTabReconnect(activeTab.id) },
@@ -1571,7 +1688,9 @@ fun TerminalScreen(
                         } else {
                             val composeKey = if (rawDiff.length == 1) {
                                 com.example.data.shortcuts.ShortcutsYamlManager.parseComposeKey(rawDiff)
-                            } else null
+                            } else {
+                                null
+                            }
                             val matchedYamlShortcut = if (composeKey != null && (isCtrlActive || isAltActive)) {
                                 com.example.data.shortcuts.ShortcutsYamlManager.findMatchingShortcutByKeyChord(
                                     key = composeKey,
@@ -1581,7 +1700,9 @@ fun TerminalScreen(
                                     isTerminalOpen = true,
                                     entries = yamlShortcuts
                                 )
-                            } else null
+                            } else {
+                                null
+                            }
 
                             if (matchedYamlShortcut != null) {
                                 modifierMachine.clearAll()
@@ -1719,9 +1840,12 @@ fun TerminalScreen(
 
                 // Native Hardware-Accelerated Canvas with Phase 15 Selection, Mouse Mode, Scrollbar Thumb, and Phase 22 Split Panes
                 val secondarySplitTab = remember(tabs, activeTabId, secondarySplitTabId, splitPaneLayout) {
-                    if (splitPaneLayout == SplitPaneLayout.NONE) null
-                    else tabs.find { it.id == secondarySplitTabId && it.id != activeTabId }
-                        ?: tabs.firstOrNull { it.id != activeTabId }
+                    if (splitPaneLayout == SplitPaneLayout.NONE) {
+                        null
+                    } else {
+                        tabs.find { it.id == secondarySplitTabId && it.id != activeTabId }
+                            ?: tabs.firstOrNull { it.id != activeTabId }
+                    }
                 }
 
                 @Composable
@@ -1769,7 +1893,7 @@ fun TerminalScreen(
                             pendingHyperlinkConfirmation = resolvedLink
                         },
                         onTap = {
-                            runCatching { focusRequester.requestFocus() }
+                            runCatching { focusRequester.requestFocus() }.let {}
                             keyboardController?.show()
                         },
                         modifier = paneModifier
@@ -1815,7 +1939,10 @@ fun TerminalScreen(
                                                 sessionManager.selectTab(secondarySplitTab.id)
                                             },
                                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                            ),
                                             shape = RoundedCornerShape(6.dp),
                                             modifier = Modifier.testTag("split_pane_focus_button")
                                         ) {
@@ -1949,7 +2076,9 @@ fun TerminalScreen(
                         onClick = {
                             showContextMenuPopup = false
                             val clipMgr = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val clipText = clipMgr?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            val clipText = clipMgr?.primaryClip?.getItemAt(
+                                0
+                            )?.coerceToText(context)?.toString().orEmpty()
                             if (clipText.isNotEmpty()) {
                                 val bracketed = activeTab.buffer.bracketedPasteMode
                                 if (TerminalPasteHelper.requiresMultilineWarning(clipText, bracketed)) {
@@ -1967,7 +2096,10 @@ fun TerminalScreen(
                         leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null) },
                         onClick = {
                             showContextMenuPopup = false
-                            val targetRow = activeTab.buffer.cursorRow.coerceIn(0, (activeTab.buffer.rows - 1).coerceAtLeast(0))
+                            val targetRow = activeTab.buffer.cursorRow.coerceIn(
+                                0,
+                                (activeTab.buffer.rows - 1).coerceAtLeast(0)
+                            )
                             selectionRange = TerminalSelectionController.selectLineAt(activeTab.buffer, targetRow)
                         },
                         modifier = Modifier.testTag("context_menu_select_on_screen")
@@ -2006,7 +2138,9 @@ fun TerminalScreen(
                                         activeSel
                                     )
                                     if (selectedText.isNotEmpty()) {
-                                        val clipMgr = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        val clipMgr = context.getSystemService(
+                                            Context.CLIPBOARD_SERVICE
+                                        ) as? ClipboardManager
                                         clipMgr?.setPrimaryClip(ClipData.newPlainText("VT-Neo Selection", selectedText))
                                         Toast.makeText(context, "Copied selection", Toast.LENGTH_SHORT).show()
                                     }
@@ -2014,7 +2148,11 @@ fun TerminalScreen(
                                 },
                                 modifier = Modifier.testTag("selection_bar_copy_button")
                             ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy selection", modifier = Modifier.size(16.dp))
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = "Copy selection",
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Copy", fontSize = 12.sp)
                             }
@@ -2029,13 +2167,19 @@ fun TerminalScreen(
                                             type = "text/plain"
                                             putExtra(Intent.EXTRA_TEXT, selectedText)
                                         }
-                                        context.startActivity(Intent.createChooser(shareIntent, "Share terminal selection"))
+                                        context.startActivity(
+                                            Intent.createChooser(shareIntent, "Share terminal selection")
+                                        )
                                     }
                                     selectionRange = null
                                 },
                                 modifier = Modifier.testTag("selection_bar_share_button")
                             ) {
-                                Icon(Icons.Default.Share, contentDescription = "Share selection", modifier = Modifier.size(16.dp))
+                                Icon(
+                                    Icons.Default.Share,
+                                    contentDescription = "Share selection",
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Share", fontSize = 12.sp)
                             }
@@ -2045,7 +2189,11 @@ fun TerminalScreen(
                                     .size(32.dp)
                                     .testTag("selection_bar_clear_button")
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear selection", modifier = Modifier.size(16.dp))
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Clear selection",
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
                     }
@@ -2068,7 +2216,9 @@ fun TerminalScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
                                     onClick = {
-                                        val currentTopAbs = (activeTab.buffer.totalScrolledRows - activeTab.buffer.scrollOffset).coerceAtLeast(0L)
+                                        val currentTopAbs = (activeTab.buffer.totalScrolledRows - activeTab.buffer.scrollOffset).coerceAtLeast(
+                                            0L
+                                        )
                                         val prevMark = oscSnapshot.commandBlocks
                                             .map { it.promptStartRow }
                                             .filter { it < currentTopAbs }
@@ -2089,7 +2239,9 @@ fun TerminalScreen(
                                 }
                                 IconButton(
                                     onClick = {
-                                        val currentTopAbs = (activeTab.buffer.totalScrolledRows - activeTab.buffer.scrollOffset).coerceAtLeast(0L)
+                                        val currentTopAbs = (activeTab.buffer.totalScrolledRows - activeTab.buffer.scrollOffset).coerceAtLeast(
+                                            0L
+                                        )
                                         val nextMark = oscSnapshot.commandBlocks
                                             .map { it.promptStartRow }
                                             .filter { it > currentTopAbs }
@@ -2355,7 +2507,7 @@ fun TerminalScreen(
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
                             context.startActivity(intent)
-                        }
+                        }.let {}
                     },
                     modifier = Modifier.testTag("osc8_hyperlink_open_button")
                 ) {
@@ -2409,7 +2561,9 @@ fun TerminalScreen(
                         Text("Dismiss All")
                     }
                 }
-            } else null,
+            } else {
+                null
+            },
             modifier = Modifier.testTag("osc9_message_box_dialog")
         )
     }
@@ -2637,4 +2791,3 @@ private fun parseHexColorOrDefault(hex: String?, defaultColor: Color): Color {
         defaultColor
     }
 }
-

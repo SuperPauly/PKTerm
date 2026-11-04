@@ -23,13 +23,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -61,14 +61,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Warning
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.SftpClientManager
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -123,7 +118,11 @@ fun FedCodeEditorScreen(
             try {
                 val session = activeTab?.sshClient?.getSession()
                 if (session == null || !session.isConnected) {
-                    Toast.makeText(context, "No active SSH session. Connect to a server first.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        "No active SSH session. Connect to a server first.",
+                        Toast.LENGTH_SHORT
+                    ).show()
                     originalContent = ""
                     editorContent = TextFieldValue("", TextRange(0))
                     return@launch
@@ -151,7 +150,11 @@ fun FedCodeEditorScreen(
             try {
                 val session = activeTab?.sshClient?.getSession()
                 if (session == null || !session.isConnected) {
-                    Toast.makeText(context, "No active SSH session. Connect to a server first.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        "No active SSH session. Connect to a server first.",
+                        Toast.LENGTH_SHORT
+                    ).show()
                     return@launch
                 }
                 val currentText = editorContent.text
@@ -204,7 +207,13 @@ fun FedCodeEditorScreen(
                     // Lint Diagnostics Button
                     Surface(
                         onClick = { showLintPanel = !showLintPanel },
-                        color = if (lintProblems.isEmpty()) Color(0xFF10B981).copy(alpha = 0.15f) else MaterialTheme.colorScheme.errorContainer,
+                        color = if (lintProblems.isEmpty()) {
+                            Color(
+                                0xFF10B981
+                            ).copy(alpha = 0.15f)
+                        } else {
+                            MaterialTheme.colorScheme.errorContainer
+                        },
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.padding(end = 4.dp).height(32.dp)
                     ) {
@@ -215,7 +224,13 @@ fun FedCodeEditorScreen(
                             Icon(
                                 imageVector = if (lintProblems.isEmpty()) Icons.Default.CheckCircle else Icons.Default.Warning,
                                 contentDescription = "Lint Status",
-                                tint = if (lintProblems.isEmpty()) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
+                                tint = if (lintProblems.isEmpty()) {
+                                    Color(
+                                        0xFF10B981
+                                    )
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -223,7 +238,13 @@ fun FedCodeEditorScreen(
                                 text = if (lintProblems.isEmpty()) "${fileExtension.uppercase()}: 0" else "${lintProblems.size} issues",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (lintProblems.isEmpty()) Color(0xFF10B981) else MaterialTheme.colorScheme.onErrorContainer
+                                color = if (lintProblems.isEmpty()) {
+                                    Color(
+                                        0xFF10B981
+                                    )
+                                } else {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                }
                             )
                         }
                     }
@@ -343,7 +364,8 @@ fun FedCodeEditorScreen(
                     })
 
                     // Common programming symbols
-                    val symbols = listOf("{", "}", "[", "]", "(", ")", "<", ">", "=", ":", ";", "\"", "'", "$", "#", "/", "\\", "_")
+                    val symbols =
+                        listOf("{", "}", "[", "]", "(", ")", "<", ">", "=", ":", ";", "\"", "'", "$", "#", "/", "\\", "_")
                     for (sym in symbols) {
                         SymbolButton(label = sym, onClick = {
                             val text = editorContent.text
@@ -379,7 +401,13 @@ fun FedCodeEditorScreen(
                                 Icon(
                                     imageVector = Icons.Default.BugReport,
                                     contentDescription = null,
-                                    tint = if (lintProblems.isEmpty()) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
+                                    tint = if (lintProblems.isEmpty()) {
+                                        Color(
+                                            0xFF10B981
+                                        )
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    },
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -390,7 +418,11 @@ fun FedCodeEditorScreen(
                                 )
                             }
                             IconButton(onClick = { showLintPanel = false }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Close linter panel", modifier = Modifier.size(16.dp))
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Close linter panel",
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
 
@@ -497,7 +529,13 @@ fun FedCodeEditorScreen(
                                     text = "$i",
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 13.sp,
-                                    color = if (hasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                    color = if (hasError) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                            alpha = 0.5f
+                                        )
+                                    },
                                     lineHeight = 20.sp
                                 )
                             }

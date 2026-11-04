@@ -1,0 +1,124 @@
+default_install_hook_types:
+  - pre-commit
+  - prepare-commit-msg
+  - commit-msg
+  - post-commit
+  - post-checkout
+  - post-merge
+  - pre-push
+
+exclude: ^(\.trail/|\.tokensave/|build/|app/build/|lib/speech-kit/build/|codex_improvements/|.*\.(apk|aar|tflite|so|gz|tar|jks|keystore))$
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-merge-conflict
+        stages: [pre-commit]
+      - id: check-yaml
+        stages: [pre-commit]
+      - id: check-json
+        stages: [pre-commit]
+      - id: check-toml
+        stages: [pre-commit]
+      - id: check-added-large-files
+        args: ["--maxkb=2000"]
+        exclude: ^(lib/.*\.(tflite|aar)|app/src/main/assets/.*|app/src/main/jniLibs/.*)$
+        stages: [pre-commit]
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.24.0
+    hooks:
+      - id: gitleaks
+        name: Gitleaks (Redacted staged secret scan)
+        entry: gitleaks protect --verbose --redact --staged --config=.gitleaks.toml
+        stages: [pre-commit]
+
+  - repo: https://github.com/codespell-project/codespell
+    rev: v2.4.1
+    hooks:
+      - id: codespell
+        name: Codespell (Catch typos in source and docs)
+        args:
+          - "--ignore-words-list=ansi,osc,sgr,proot,dropbear,terminfo,keybar,litert,jsch,katex,zshrc,crate,nd,ot,te,ba,ue,inout,statics,reenable,optin,rin,bais"
+          - "--skip=*.xml,*.json,*.tflite,*.apk,*.aar,*.so,*.gz,*.tar,*.jks,*.keystore,.git,.gradle,.trail,.tokensave,build"
+        additional_dependencies: [tomli]
+        stages: [pre-commit]
+
+  - repo: https://github.com/commitizen-tools/commitizen
+    rev: v4.4.1
+    hooks:
+      - id: commitizen
+        name: Commitizen (Validate Conventional Commit message)
+        stages: [commit-msg]
+
+  - repo: local
+    hooks:
+      - id: no-commit-to-main
+        name: Block direct commits to protected branches or detached HEAD
+        entry: bash scripts/git-workflow guard
+        language: system
+        stages: [pre-commit]
+        always_run: true
+        pass_filenames: false
+
+      - id: proselint-docs
+        name: Proselint (Markdown prose check)
+        entry: bash scripts/git-workflow proselint
+        language: system
+        files: ^(README\.md|docs/.*\.md)$
+        stages: [pre-commit]
+
+      - id: gradle-quality-fast
+        name: Gradle qualityFast (Spotless Ktlint check + Detekt structural check)
+        entry: bash scripts/git-workflow quality-fast
+        language: system
+        files: ^(.*\.(kt|kts|java|xml)|gradle/.*|config/detekt/.*|\.editorconfig|gradle\.properties|gradlew|settings\.gradle\.kts|build\.gradle\.kts)$
+        stages: [pre-commit]
+        pass_filenames: false
+
+      - id: prepare-commit-msg-slug
+        name: Derive proposed wip-* branch slug safely (prepare-commit-msg)
+        entry: bash scripts/git-workflow prepare-commit-msg
+        language: system
+        stages: [prepare-commit-msg]
+        always_run: true
+
+      - id: commit-msg-rename-wip
+        name: Rename wip-* branch after valid Conventional Commit subject (commit-msg)
+        entry: bash scripts/git-workflow commit-msg
+        language: system
+        stages: [commit-msg]
+        always_run: true
+
+      - id: tokensave-post-commit
+        name: Tokensave Auto-Sync (post-commit)
+        entry: bash scripts/git-workflow post-commit
+        language: system
+        stages: [post-commit]
+        always_run: true
+        pass_filenames: false
+
+      - id: tokensave-post-checkout
+        name: Tokensave Auto-Init (post-checkout)
+        entry: bash scripts/git-workflow post-checkout
+        language: system
+        stages: [post-checkout]
+        always_run: true
+        pass_filenames: false
+
+      - id: trail-post-merge
+        name: Trail Post-Merge Check & Status (post-merge)
+        entry: bash scripts/git-workflow post-merge
+        language: system
+        stages: [post-merge]
+        always_run: true
+        pass_filenames: false
+
+      - id: quality-and-trail-pre-push
+        name: Protected branch guard, Gradle qualityCheck & Trail check (pre-push)
+        entry: bash scripts/git-workflow pre-push
+        language: system
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false

@@ -168,12 +168,12 @@ class ThemeRenderPalette(val theme: RainglowTheme) {
             }
 
             return when (hueDeg) {
-                in 0..24, in 335..360 -> 1   // Red
-                in 25..72 -> 3               // Yellow / Orange / Amber
-                in 73..162 -> 2              // Green
-                in 163..206 -> 6             // Cyan / Teal
-                in 207..268 -> 4             // Blue
-                else -> 5                    // Magenta / Purple / Pink
+                in 0..24, in 335..360 -> 1 // Red
+                in 25..72 -> 3 // Yellow / Orange / Amber
+                in 73..162 -> 2 // Green
+                in 163..206 -> 6 // Cyan / Teal
+                in 207..268 -> 4 // Blue
+                else -> 5 // Magenta / Purple / Pink
             }
         }
 

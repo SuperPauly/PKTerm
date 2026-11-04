@@ -3,7 +3,6 @@ package com.example.speech
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -108,9 +107,10 @@ class AudioStreamPlayer(
                     it.stop()
                 }
                 it.flush()
-            } catch (e: Exception) {
+            } catch (e: IllegalStateException) {
                 Log.w(TAG, "Error stopping audio track", e)
             }
+            Unit
         }
         isPlaying = false
     }

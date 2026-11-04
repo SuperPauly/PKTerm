@@ -69,7 +69,7 @@ data class GitStatusEntry(
         get() = workTreeStatus != ' ' && workTreeStatus != '?'
 
     val statusCode: String
-        get() = "${indexStatus}${workTreeStatus}".trim().ifEmpty { "M" }
+        get() = "${indexStatus}$workTreeStatus".trim().ifEmpty { "M" }
 }
 
 enum class DiffLineType {
@@ -499,7 +499,11 @@ fun GitReviewSheet(
                                             .heightIn(min = 48.dp)
                                             .testTag("git_open_editor_${entry.path}")
                                     ) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Open in Editor", modifier = Modifier.size(14.dp))
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            contentDescription = "Open in Editor",
+                                            modifier = Modifier.size(14.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Edit", fontSize = 11.sp)
                                     }

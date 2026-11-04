@@ -1,0 +1,18 @@
+title = "VT-Neo / PKTerm Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist public Android debug keystore fixtures, example env templates, and baseline reports"
+paths = [
+  '''^\.env\.example$''',
+  '''^debug\.keystore$''',
+  '''^\.github/workflows/build-apk\.yml$''',
+  '''^app/detekt-baseline\.xml$''',
+  '''^app/lint-baseline\.xml$''',
+  '''^lib/speech-kit/detekt-baseline\.xml$''',
+  '''^lib/speech-kit/lint-baseline\.xml$''',
+  '''^\.trail/''',
+  '''^\.tokensave/''',
+]

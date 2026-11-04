@@ -2,15 +2,14 @@ package com.example.data.security
 
 import android.util.Base64
 import com.jcraft.jsch.JSch
-import com.jcraft.jsch.KeyPair as JschKeyPair
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.security.KeyPair
 import java.security.KeyPairGenerator
-import java.security.MessageDigest
 import java.security.interfaces.ECPublicKey
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.ECGenParameterSpec
+import com.jcraft.jsch.KeyPair as JschKeyPair
 
 /**
  * Generates cryptographic SSH key pairs on device using JSch KeyPair (with Java Security fallback)
@@ -106,45 +105,45 @@ object SshKeyGenerator {
         privateKeyPem: String,
         passphrase: String = "",
         comment: String = "imported@vtneo"
-    ): GeneratedSshKey? {
-        return try {
-            val jsch = JSch()
-            val kpair = JschKeyPair.load(
-                jsch,
-                privateKeyPem.trim().toByteArray(Charsets.UTF_8),
-                null
-            )
-            if (passphrase.isNotEmpty()) {
-                kpair.decrypt(passphrase.toByteArray(Charsets.UTF_8))
-            }
-            val pubOut = ByteArrayOutputStream()
-            kpair.writePublicKey(pubOut, comment.ifBlank { "imported@vtneo" })
-            val pubKeyStr = pubOut.toString(Charsets.UTF_8.name()).trim()
-            val blob = kpair.publicKeyBlob
-            val sha256 = if (blob != null) {
-                HostKeyVerifier.computeSha256Fingerprint(blob)
-            } else {
-                "SHA256:${kpair.fingerPrint}"
-            }
-            val md5 = if (blob != null) {
-                HostKeyVerifier.computeMd5Fingerprint(blob)
-            } else ""
-            val detectedType = when (kpair.keyType) {
-                JschKeyPair.ED25519 -> KeyType.ED25519
-                JschKeyPair.ECDSA -> KeyType.ECDSA_256
-                else -> KeyType.RSA_2048
-            }
-            kpair.dispose()
-            GeneratedSshKey(
-                type = detectedType,
-                publicKeyOpenSsh = pubKeyStr,
-                privateKeyPem = privateKeyPem.trim(),
-                fingerprintSha256 = sha256,
-                fingerprintMd5 = md5
-            )
-        } catch (_: Throwable) {
+    ): GeneratedSshKey? = try {
+        val jsch = JSch()
+        val kpair = JschKeyPair.load(
+            jsch,
+            privateKeyPem.trim().toByteArray(Charsets.UTF_8),
             null
+        )
+        if (passphrase.isNotEmpty()) {
+            kpair.decrypt(passphrase.toByteArray(Charsets.UTF_8))
         }
+        val pubOut = ByteArrayOutputStream()
+        kpair.writePublicKey(pubOut, comment.ifBlank { "imported@vtneo" })
+        val pubKeyStr = pubOut.toString(Charsets.UTF_8.name()).trim()
+        val blob = kpair.publicKeyBlob
+        val sha256 = if (blob != null) {
+            HostKeyVerifier.computeSha256Fingerprint(blob)
+        } else {
+            "SHA256:${kpair.fingerPrint}"
+        }
+        val md5 = if (blob != null) {
+            HostKeyVerifier.computeMd5Fingerprint(blob)
+        } else {
+            ""
+        }
+        val detectedType = when (kpair.keyType) {
+            JschKeyPair.ED25519 -> KeyType.ED25519
+            JschKeyPair.ECDSA -> KeyType.ECDSA_256
+            else -> KeyType.RSA_2048
+        }
+        kpair.dispose()
+        GeneratedSshKey(
+            type = detectedType,
+            publicKeyOpenSsh = pubKeyStr,
+            privateKeyPem = privateKeyPem.trim(),
+            fingerprintSha256 = sha256,
+            fingerprintMd5 = md5
+        )
+    } catch (_: Throwable) {
+        null
     }
 
     /**
@@ -293,4 +292,3 @@ object SshKeyGenerator {
         return header + base64.trim() + "\n" + footer
     }
 }
-

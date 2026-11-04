@@ -55,7 +55,9 @@ class SshClientManager(
     private var writeJob: Job? = null
 
     // Unbounded FIFO channel + flow for stdin and protocol replies (never drops keystrokes or responses)
-    private val stdinChannel = kotlinx.coroutines.channels.Channel<ByteArray>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+    private val stdinChannel = kotlinx.coroutines.channels.Channel<ByteArray>(
+        kotlinx.coroutines.channels.Channel.UNLIMITED
+    )
     private val _stdinBytesFlow = MutableSharedFlow<ByteArray>(
         replay = 0,
         extraBufferCapacity = Int.MAX_VALUE,
@@ -136,7 +138,9 @@ class SshClientManager(
             }
             val finalRule = validated.copy(
                 id = rule.id,
-                label = rule.label.ifBlank { "${validated.direction.flag} :$assigned → ${validated.targetHost}:${validated.targetPort}" },
+                label = rule.label.ifBlank {
+                    "${validated.direction.flag} :$assigned → ${validated.targetHost}:${validated.targetPort}"
+                },
                 active = true,
                 assignedPort = assigned
             )
@@ -145,6 +149,7 @@ class SshClientManager(
                     it.id == finalRule.id || (it.direction == finalRule.direction && it.bindHost == finalRule.bindHost && it.assignedPort == finalRule.assignedPort)
                 }
                 activePortForwards.add(finalRule)
+                Unit
             }
             Result.success(finalRule)
         } catch (e: Exception) {
@@ -162,8 +167,14 @@ class SshClientManager(
             val activeSession = session
             if (activeSession != null && activeSession.isConnected) {
                 when (removed.direction) {
-                    PortForwardDirection.LOCAL -> activeSession.delPortForwardingL(removed.bindHost, removed.assignedPort)
-                    PortForwardDirection.REMOTE -> activeSession.delPortForwardingR(removed.bindHost, removed.assignedPort)
+                    PortForwardDirection.LOCAL -> activeSession.delPortForwardingL(
+                        removed.bindHost,
+                        removed.assignedPort
+                    )
+                    PortForwardDirection.REMOTE -> activeSession.delPortForwardingR(
+                        removed.bindHost,
+                        removed.assignedPort
+                    )
                 }
             }
         } catch (_: Exception) {
@@ -171,15 +182,13 @@ class SshClientManager(
         return true
     }
 
-    private fun applyPortForwardToSession(targetSession: Session, rule: PortForwardRule): Int {
-        return when (rule.direction) {
-            PortForwardDirection.LOCAL -> {
-                targetSession.setPortForwardingL(rule.bindHost, rule.bindPort, rule.targetHost, rule.targetPort)
-            }
-            PortForwardDirection.REMOTE -> {
-                targetSession.setPortForwardingR(rule.bindHost, rule.bindPort, rule.targetHost, rule.targetPort)
-                rule.bindPort
-            }
+    private fun applyPortForwardToSession(targetSession: Session, rule: PortForwardRule): Int = when (rule.direction) {
+        PortForwardDirection.LOCAL -> {
+            targetSession.setPortForwardingL(rule.bindHost, rule.bindPort, rule.targetHost, rule.targetPort)
+        }
+        PortForwardDirection.REMOTE -> {
+            targetSession.setPortForwardingR(rule.bindHost, rule.bindPort, rule.targetHost, rule.targetPort)
+            rule.bindPort
         }
     }
 
@@ -195,7 +204,7 @@ class SshClientManager(
                         activePortForwards[idx] = activePortForwards[idx].copy(assignedPort = assigned)
                     }
                 }
-            }
+            }.let {}
         }
     }
 

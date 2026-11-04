@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<issues format="6" by="lint 9.1.1" type="baseline" client="gradle" dependencies="false" name="AGP (9.1.1)" variant="all" version="9.1.1">
+
+    <issue
+        id="Aligned16KB"
+        message="The native library `x86_64/libtensorflowlite_gpu_jni.so` (from `com.google.ai.edge.litert:litert-gpu:1.0.1`) is not 16 KB aligned">
+        <location
+            file="$GRADLE_USER_HOME/caches/9.3.1/transforms/df3e3103557eecbf2bb41e58d3dddce3/transformed/litert-gpu-1.0.1/jni/x86_64/libtensorflowlite_gpu_jni.so"/>
+    </issue>
+
+    <issue
+        id="Aligned16KB"
+        message="The native library `x86_64/libtensorflowlite_gpu_jni.so` (from `com.google.ai.edge.litert:litert-gpu:1.0.1`) is not 16 KB aligned">
+        <location
+            file="$GRADLE_USER_HOME/caches/9.3.1/transforms/df3e3103557eecbf2bb41e58d3dddce3/transformed/litert-gpu-1.0.1/jni/x86_64/libtensorflowlite_gpu_jni.so"/>
+    </issue>
+
+    <issue
+        id="Aligned16KB"
+        message="The native library `x86_64/libtensorflowlite_gpu_jni.so` (from `com.google.ai.edge.litert:litert-gpu:1.0.1`) is not 16 KB aligned">
+        <location
+            file="$GRADLE_USER_HOME/caches/9.3.1/transforms/df3e3103557eecbf2bb41e58d3dddce3/transformed/litert-gpu-1.0.1/jni/x86_64/libtensorflowlite_gpu_jni.so"/>
+    </issue>
+
+    <issue
+        id="Aligned16KB"
+        message="The native library `x86_64/libtensorflowlite_jni.so` (from `com.google.ai.edge.litert:litert:1.0.1`) is not 16 KB aligned">
+        <location
+            file="$GRADLE_USER_HOME/caches/9.3.1/transforms/2feac037efd9fa2438df1cbbc3947703/transformed/litert-1.0.1/jni/x86_64/libtensorflowlite_jni.so"/>
+    </issue>
+
+    <issue
+        id="Aligned16KB"
+        message="The native library `x86_64/libtensorflowlite_jni.so` (from `com.google.ai.edge.litert:litert:1.0.1`) is not 16 KB aligned">
+        <location
+            file="$GRADLE_USER_HOME/caches/9.3.1/transforms/2feac037efd9fa2438df1cbbc3947703/transformed/litert-1.0.1/jni/x86_64/libtensorflowlite_jni.so"/>
+    </issue>
+
+    <issue
+        id="Aligned16KB"
+        message="The native library `x86_64/libtensorflowlite_jni.so` (from `com.google.ai.edge.litert:litert:1.0.1`) is not 16 KB aligned">
+        <location
+            file="$GRADLE_USER_HOME/caches/9.3.1/transforms/2feac037efd9fa2438df1cbbc3947703/transformed/litert-1.0.1/jni/x86_64/libtensorflowlite_jni.so"/>
+    </issue>
+
+</issues>

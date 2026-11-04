@@ -139,7 +139,7 @@ class EmbeddedLinuxManager(context: Context) {
                             pb.environment().apply {
                                 put("HOME", "/root")
                                 put("TMPDIR", prootTmpDir.absolutePath)
-                            }
+                            }.let {}
 
                             runCatching {
                                 val proc = pb.start()
@@ -150,7 +150,7 @@ class EmbeddedLinuxManager(context: Context) {
                                 }
                             }.onFailure { e ->
                                 Log.w(TAG, "busybox tar invocation warning: ${e.message}")
-                            }
+                            }.let {}
 
                             extractedViaBusybox = File(rootfsDir, "bin").list()?.isNotEmpty() == true
                         }
@@ -172,8 +172,8 @@ class EmbeddedLinuxManager(context: Context) {
                 listOf("proc", "var/empty").forEach { relDir ->
                     val dir = File(rootfsDir, relDir)
                     if (dir.exists()) {
-                        runCatching { dir.setWritable(true, true) }
-                        runCatching { Os.chmod(dir.absolutePath, 493) } // 0755
+                        runCatching { dir.setWritable(true, true) }.let {}
+                        runCatching { Os.chmod(dir.absolutePath, 493) }.let {} // 0755
                     }
                 }
 
@@ -301,7 +301,7 @@ class EmbeddedLinuxManager(context: Context) {
                         installAlpinePackagesDirectly(onProgress)
                     }.onFailure { e ->
                         Log.w(TAG, "Direct package unpack warning: ${e.message}")
-                    }
+                    }.let {}
 
                     val installedDirectly = (dropbearFile.exists() || dropbearFile.parentFile?.list()?.contains("dropbear") == true) &&
                         (bashFile.exists() || bashFile.parentFile?.list()?.contains("bash") == true)
@@ -335,7 +335,7 @@ class EmbeddedLinuxManager(context: Context) {
                             Log.d(TAG, "First-boot apk install completed with exitCode=$exitCode")
                         }.onFailure { e ->
                             Log.w(TAG, "PRoot apk install warning: ${e.message}")
-                        }
+                        }.let {}
                     }
                 } else {
                     dropbearEtcDir.mkdirs()
@@ -368,8 +368,11 @@ class EmbeddedLinuxManager(context: Context) {
                         val proc = pb.start()
                         proc.inputStream.bufferedReader().use { it.readText() }
                         proc.waitFor()
-                        Log.d(TAG, "Pre-generated /etc/dropbear/dropbear_ed25519_host_key (exists=${ed25519KeyFile.exists()})")
-                    }
+                        Log.d(
+                            TAG,
+                            "Pre-generated /etc/dropbear/dropbear_ed25519_host_key (exists=${ed25519KeyFile.exists()})"
+                        )
+                    }.let {}
                 }
 
                 onProgress?.invoke("Verified /bin/bash and /usr/sbin/dropbear in Alpine container.")
@@ -418,7 +421,7 @@ class EmbeddedLinuxManager(context: Context) {
                         val proc = pb.start()
                         proc.inputStream.bufferedReader().use { it.readText() }
                         proc.waitFor()
-                    }
+                    }.let {}
                     extracted = File(rootfsDir, "usr/sbin/dropbear").exists() ||
                         File(rootfsDir, "bin/bash").exists() ||
                         pkgName.startsWith("ncurses") ||
@@ -512,7 +515,7 @@ class EmbeddedLinuxManager(context: Context) {
                                 onLogLine?.invoke(text)
                             }
                         }
-                    }
+                    }.let {}
                 }
 
                 stderrLogJob = scope.launch {
@@ -525,7 +528,7 @@ class EmbeddedLinuxManager(context: Context) {
                                 onLogLine?.invoke(text)
                             }
                         }
-                    }
+                    }.let {}
                 }
 
                 updateStatus(
@@ -586,9 +589,15 @@ class EmbeddedLinuxManager(context: Context) {
             put("PS1", "alpine:\\w# ")
             put(
                 "PATH",
-                "${File(rootfsDir, "usr/local/bin").absolutePath}:${File(rootfsDir, "usr/bin").absolutePath}:${File(rootfsDir, "bin").absolutePath}:/system/bin"
+                "${File(
+                    rootfsDir,
+                    "usr/local/bin"
+                ).absolutePath}:${File(
+                    rootfsDir,
+                    "usr/bin"
+                ).absolutePath}:${File(rootfsDir, "bin").absolutePath}:/system/bin"
             )
-        }
+        }.let {}
         return pb.start()
     }
 
@@ -668,7 +677,7 @@ class EmbeddedLinuxManager(context: Context) {
                 if (proc.isAlive) {
                     proc.destroyForcibly()
                 }
-            }
+            }.let {}
         }
         updateStatus(EmbeddedLinuxState.STOPPED, "Dropbear SSH stopped")
     }
@@ -678,27 +687,25 @@ class EmbeddedLinuxManager(context: Context) {
         return proc != null && proc.isAlive
     }
 
-    private fun buildProotCommand(vararg guestCommand: String): List<String> {
-        return buildList {
-            add(prootBin.absolutePath)
-            add("--link2symlink")
-            add("-0")
-            add("-r")
-            add(rootfsDir.absolutePath)
+    private fun buildProotCommand(vararg guestCommand: String): List<String> = buildList {
+        add(prootBin.absolutePath)
+        add("--link2symlink")
+        add("-0")
+        add("-r")
+        add(rootfsDir.absolutePath)
+        add("-b")
+        add("/dev")
+        add("-b")
+        add("/proc")
+        add("-b")
+        add("/sys")
+        if (busyboxBin.exists() && busyboxBin.length() > 1024L) {
             add("-b")
-            add("/dev")
-            add("-b")
-            add("/proc")
-            add("-b")
-            add("/sys")
-            if (busyboxBin.exists() && busyboxBin.length() > 1024L) {
-                add("-b")
-                add("${busyboxBin.absolutePath}:/bin/busybox")
-            }
-            add("-w")
-            add("/root")
-            addAll(guestCommand)
+            add("${busyboxBin.absolutePath}:/bin/busybox")
         }
+        add("-w")
+        add("/root")
+        addAll(guestCommand)
     }
 
     private fun configureProotEnvironment(env: MutableMap<String, String>) {
@@ -801,11 +808,20 @@ class EmbeddedLinuxManager(context: Context) {
             val bytes = dropbearFile.readBytes()
             // Pattern: ldr x0, [x22] (c0 02 40 f9); mov w1, #0x80000 (01 01 a0 52); bl open; str w0, [sp, #24] (e0 1b 00 b9)
             val prefix = byteArrayOf(
-                0xc0.toByte(), 0x02.toByte(), 0x40.toByte(), 0xf9.toByte(),
-                0x01.toByte(), 0x01.toByte(), 0xa0.toByte(), 0x52.toByte()
+                0xc0.toByte(),
+                0x02.toByte(),
+                0x40.toByte(),
+                0xf9.toByte(),
+                0x01.toByte(),
+                0x01.toByte(),
+                0xa0.toByte(),
+                0x52.toByte()
             )
             val suffix = byteArrayOf(
-                0xe0.toByte(), 0x1b.toByte(), 0x00.toByte(), 0xb9.toByte()
+                0xe0.toByte(),
+                0x1b.toByte(),
+                0x00.toByte(),
+                0xb9.toByte()
             )
             var patched = false
             var i = 0
@@ -845,7 +861,7 @@ class EmbeddedLinuxManager(context: Context) {
                 val tmpFile = File(dropbearFile.parentFile, "dropbear.patched.tmp")
                 tmpFile.writeBytes(bytes)
                 tmpFile.setExecutable(true, false)
-                runCatching { Os.chmod(tmpFile.absolutePath, 493) } // 0755
+                runCatching { Os.chmod(tmpFile.absolutePath, 493) }.let {} // 0755
                 dropbearFile.delete()
                 if (!tmpFile.renameTo(dropbearFile)) {
                     dropbearFile.writeBytes(bytes)
@@ -856,7 +872,7 @@ class EmbeddedLinuxManager(context: Context) {
             }
         }.onFailure { e ->
             Log.w(TAG, "Failed to inspect/patch dropbear binary: ${e.message}")
-        }
+        }.let {}
     }
 
     /**
@@ -883,9 +899,9 @@ class EmbeddedLinuxManager(context: Context) {
                         runCatching {
                             Os.kill(pid, android.system.OsConstants.SIGKILL)
                             killedPids.add(pid)
-                        }
+                        }.let {}
                     }
-                    runCatching { pf.delete() }
+                    runCatching { pf.delete() }.let {}
                 }
             }
 
@@ -908,14 +924,14 @@ class EmbeddedLinuxManager(context: Context) {
                     runCatching {
                         Os.kill(pid, android.system.OsConstants.SIGKILL)
                         killedPids.add(pid)
-                    }
+                    }.let {}
                 }
             }
 
             if (killedPids.isNotEmpty()) {
                 Thread.sleep(120L)
             }
-        }
+        }.let {}
     }
 
     private fun downloadFileTo(urlStr: String, dest: File) {
@@ -968,7 +984,9 @@ class EmbeddedLinuxManager(context: Context) {
                 val magic = extractNullTerminatedString(header, 257, 6)
                 val prefix = if (magic.startsWith("ustar")) {
                     extractNullTerminatedString(header, 345, 155)
-                } else ""
+                } else {
+                    ""
+                }
 
                 // Handle GNU tar LongLink / LongName extensions
                 if (typeFlag == 'L' || typeFlag == 'K') {
@@ -1009,19 +1027,19 @@ class EmbeddedLinuxManager(context: Context) {
                     '2' -> {
                         // Symbolic link
                         targetFile.parentFile?.mkdirs()
-                        runCatching { targetFile.delete() }
+                        runCatching { targetFile.delete() }.let {}
                         runCatching {
                             Os.symlink(linkTarget, targetFile.absolutePath)
-                        }
+                        }.let {}
                     }
                     '1' -> {
                         // Hard link -> create symlink on Android filesystems
                         targetFile.parentFile?.mkdirs()
-                        runCatching { targetFile.delete() }
+                        runCatching { targetFile.delete() }.let {}
                         val normalizedTarget = File(destRoot, linkTarget.removePrefix("./").removePrefix("/"))
                         runCatching {
                             Os.symlink(normalizedTarget.absolutePath, targetFile.absolutePath)
-                        }
+                        }.let {}
                     }
                     '0', '\u0000' -> {
                         targetFile.parentFile?.mkdirs()
@@ -1044,7 +1062,7 @@ class EmbeddedLinuxManager(context: Context) {
                         if ((mode and 0b001_001_001) != 0) {
                             targetFile.setExecutable(true, false)
                         }
-                        runCatching { Os.chmod(targetFile.absolutePath, mode and 0xFFF) }
+                        runCatching { Os.chmod(targetFile.absolutePath, mode and 0xFFF) }.let {}
                     }
                     else -> {
                         val totalSkip = size + ((512 - (size % 512)) % 512)
@@ -1088,28 +1106,24 @@ class EmbeddedLinuxManager(context: Context) {
         return str.toLongOrNull(8) ?: 0L
     }
 
-    private fun isLocalPortOpen(port: Int, timeoutMs: Int): Boolean {
-        return try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
-                true
-            }
-        } catch (_: Exception) {
-            false
+    private fun isLocalPortOpen(port: Int, timeoutMs: Int): Boolean = try {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
+            true
         }
+    } catch (_: Exception) {
+        false
     }
 
-    private fun isSshBannerReady(port: Int, timeoutMs: Int): Boolean {
-        return try {
-            Socket().use { socket ->
-                socket.soTimeout = timeoutMs
-                socket.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
-                val line = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.US_ASCII)).readLine()
-                line != null && line.startsWith("SSH-2.0-")
-            }
-        } catch (_: Exception) {
-            false
+    private fun isSshBannerReady(port: Int, timeoutMs: Int): Boolean = try {
+        Socket().use { socket ->
+            socket.soTimeout = timeoutMs
+            socket.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
+            val line = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.US_ASCII)).readLine()
+            line != null && line.startsWith("SSH-2.0-")
         }
+    } catch (_: Exception) {
+        false
     }
 
     private fun updateStatus(
@@ -1139,10 +1153,8 @@ class EmbeddedLinuxManager(context: Context) {
         @Volatile
         private var instance: EmbeddedLinuxManager? = null
 
-        fun getInstance(context: Context): EmbeddedLinuxManager {
-            return instance ?: synchronized(this) {
-                instance ?: EmbeddedLinuxManager(context.applicationContext).also { instance = it }
-            }
+        fun getInstance(context: Context): EmbeddedLinuxManager = instance ?: synchronized(this) {
+            instance ?: EmbeddedLinuxManager(context.applicationContext).also { instance = it }
         }
     }
 }

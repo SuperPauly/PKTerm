@@ -28,8 +28,8 @@ class Asr4AllRecognizer(
 
         const val SAMPLE_RATE = 16000
         const val VAD_WINDOW_SAMPLES = 16000
-        const val CHUNK_SAMPLES = 24960      // 19.5 frames
-        const val COMMIT_SAMPLES = 20480     // 16 frames @ 1280 samples/frame
+        const val CHUNK_SAMPLES = 24960 // 19.5 frames
+        const val COMMIT_SAMPLES = 20480 // 16 frames @ 1280 samples/frame
         const val FILTER_CACHE_SIZE = 1728000
         const val ATTN_CACHE_SIZE = 548354
         const val CTC_VOCAB_SIZE = 257
@@ -56,7 +56,10 @@ class Asr4AllRecognizer(
     private var lastEmittedToken: Int = -1
 
     init {
-        Log.i(TAG, "Initializing Asr4AllRecognizer with ${config.accelerationMode} (${config.effectiveNumThreads} threads)...")
+        Log.i(
+            TAG,
+            "Initializing Asr4AllRecognizer with ${config.accelerationMode} (${config.effectiveNumThreads} threads)..."
+        )
         val modelBuffer = HardwareAcceleration.loadMappedAsset(context, MODEL_ASSET)
         val options = HardwareAcceleration.createInterpreterOptions(config)
         interpreter = Interpreter(modelBuffer, options)

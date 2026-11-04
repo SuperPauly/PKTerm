@@ -4,9 +4,9 @@ import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.kitty.KittyProtocol
 import org.json.JSONArray
@@ -30,51 +30,47 @@ data class KeybarItem(
     val colorHex: String? = null,
     val icon: ImageVector? = null
 ) {
-    fun toJson(): JSONObject {
-        return JSONObject().apply {
-            put("id", id)
-            put("label", label)
-            put("type", type.name)
-            if (kittyKeyCode != null) put("keyCode", kittyKeyCode)
-            if (textPayload != null) put("textPayload", textPayload)
-            if (macroId != null) put("macroId", macroId)
-            if (colorHex != null) put("colorHex", colorHex)
-        }
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("label", label)
+        put("type", type.name)
+        if (kittyKeyCode != null) put("keyCode", kittyKeyCode)
+        if (textPayload != null) put("textPayload", textPayload)
+        if (macroId != null) put("macroId", macroId)
+        if (colorHex != null) put("colorHex", colorHex)
     }
 
     companion object {
-        fun fromJson(json: JSONObject): KeybarItem? {
-            return try {
-                val id = json.getString("id")
-                val label = json.getString("label")
-                val type = KeyType.valueOf(json.getString("type"))
-                val keyCode = if (json.has("keyCode")) json.getInt("keyCode") else null
-                val textPayload = if (json.has("textPayload")) json.getString("textPayload") else null
-                val macroId = if (json.has("macroId")) json.getString("macroId") else null
-                val colorHex = if (json.has("colorHex")) json.getString("colorHex") else null
+        fun fromJson(json: JSONObject): KeybarItem? = try {
+            val id = json.getString("id")
+            val label = json.getString("label")
+            val type = KeyType.valueOf(json.getString("type"))
+            val keyCode = if (json.has("keyCode")) json.getInt("keyCode") else null
+            val textPayload = if (json.has("textPayload")) json.getString("textPayload") else null
+            val macroId = if (json.has("macroId")) json.getString("macroId") else null
+            val colorHex = if (json.has("colorHex")) json.getString("colorHex") else null
 
-                val icon = when (id) {
-                    "left" -> Icons.AutoMirrored.Filled.KeyboardArrowLeft
-                    "right" -> Icons.AutoMirrored.Filled.KeyboardArrowRight
-                    "up" -> Icons.Default.KeyboardArrowUp
-                    "down" -> Icons.Default.KeyboardArrowDown
-                    "enter" -> Icons.AutoMirrored.Filled.KeyboardReturn
-                    else -> null
-                }
-
-                KeybarItem(
-                    id = id,
-                    label = label,
-                    type = type,
-                    kittyKeyCode = keyCode,
-                    textPayload = textPayload,
-                    macroId = macroId,
-                    colorHex = colorHex,
-                    icon = icon
-                )
-            } catch (e: Exception) {
-                null
+            val icon = when (id) {
+                "left" -> Icons.AutoMirrored.Filled.KeyboardArrowLeft
+                "right" -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+                "up" -> Icons.Default.KeyboardArrowUp
+                "down" -> Icons.Default.KeyboardArrowDown
+                "enter" -> Icons.AutoMirrored.Filled.KeyboardReturn
+                else -> null
             }
+
+            KeybarItem(
+                id = id,
+                label = label,
+                type = type,
+                kittyKeyCode = keyCode,
+                textPayload = textPayload,
+                macroId = macroId,
+                colorHex = colorHex,
+                icon = icon
+            )
+        } catch (e: Exception) {
+            null
         }
     }
 }
@@ -89,10 +85,34 @@ object KeybarDefaults {
         KeybarItem("tab", "TAB", KeyType.KITTY_KEY, kittyKeyCode = KittyProtocol.KEY_TAB),
 
         // Arrow keys
-        KeybarItem("left", "←", KeyType.KITTY_KEY, kittyKeyCode = KittyProtocol.KEY_LEFT, icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft),
-        KeybarItem("up", "↑", KeyType.KITTY_KEY, kittyKeyCode = KittyProtocol.KEY_UP, icon = Icons.Default.KeyboardArrowUp),
-        KeybarItem("down", "↓", KeyType.KITTY_KEY, kittyKeyCode = KittyProtocol.KEY_DOWN, icon = Icons.Default.KeyboardArrowDown),
-        KeybarItem("right", "→", KeyType.KITTY_KEY, kittyKeyCode = KittyProtocol.KEY_RIGHT, icon = Icons.AutoMirrored.Filled.KeyboardArrowRight),
+        KeybarItem(
+            "left",
+            "←",
+            KeyType.KITTY_KEY,
+            kittyKeyCode = KittyProtocol.KEY_LEFT,
+            icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft
+        ),
+        KeybarItem(
+            "up",
+            "↑",
+            KeyType.KITTY_KEY,
+            kittyKeyCode = KittyProtocol.KEY_UP,
+            icon = Icons.Default.KeyboardArrowUp
+        ),
+        KeybarItem(
+            "down",
+            "↓",
+            KeyType.KITTY_KEY,
+            kittyKeyCode = KittyProtocol.KEY_DOWN,
+            icon = Icons.Default.KeyboardArrowDown
+        ),
+        KeybarItem(
+            "right",
+            "→",
+            KeyType.KITTY_KEY,
+            kittyKeyCode = KittyProtocol.KEY_RIGHT,
+            icon = Icons.AutoMirrored.Filled.KeyboardArrowRight
+        ),
 
         // Function Keys (F1-F12)
         KeybarItem("f1", "F1", KeyType.KITTY_KEY, kittyKeyCode = KittyProtocol.KEY_F1),
@@ -144,7 +164,13 @@ object KeybarDefaults {
         KeybarItem("hash", "#", KeyType.TEXT_SYMBOL, textPayload = "#"),
         KeybarItem("exclamation", "!", KeyType.TEXT_SYMBOL, textPayload = "!"),
         KeybarItem("question", "?", KeyType.TEXT_SYMBOL, textPayload = "?"),
-        KeybarItem("enter", "ENTER", KeyType.KITTY_KEY, kittyKeyCode = KittyProtocol.KEY_ENTER, icon = Icons.AutoMirrored.Filled.KeyboardReturn)
+        KeybarItem(
+            "enter",
+            "ENTER",
+            KeyType.KITTY_KEY,
+            kittyKeyCode = KittyProtocol.KEY_ENTER,
+            icon = Icons.AutoMirrored.Filled.KeyboardReturn
+        )
     )
 
     // Complete catalogue of all Kitty Keyboard Protocol keys ready to add to keybar
@@ -170,7 +196,10 @@ object KeybarDefaults {
             val items = mutableListOf<KeybarItem>()
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
-                KeybarItem.fromJson(obj)?.let { items.add(it) }
+                KeybarItem.fromJson(obj)?.let {
+                    items.add(it)
+                    Unit
+                }
             }
             if (items.isEmpty()) defaultKeys else items
         } catch (e: Exception) {

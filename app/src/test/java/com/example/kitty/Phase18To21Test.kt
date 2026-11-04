@@ -1,7 +1,5 @@
 package com.example.kitty
 
-import android.content.Intent
-import android.database.MatrixCursor
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteQuery
 import com.example.data.agents.AgentRecord
@@ -40,7 +38,8 @@ private class FakeMigrationSqliteDatabase(
         executedSql.add(sql)
         val normalized = sql.trim()
         // Parse CREATE TABLE IF NOT EXISTS `tableName` (...)
-        val createRegex = Regex("""CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+`([^`]+)`\s*\(([\s\S]+)\)""", RegexOption.IGNORE_CASE)
+        val createRegex =
+            Regex("""CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+`([^`]+)`\s*\(([\s\S]+)\)""", RegexOption.IGNORE_CASE)
         val createMatch = createRegex.find(normalized)
         if (createMatch != null) {
             val table = createMatch.groupValues[1]
@@ -51,13 +50,14 @@ private class FakeMigrationSqliteDatabase(
                     .filter { it.startsWith("`") }
                     .map { it.substringAfter("`").substringBefore("`") }
                 tableColumns[table] = cols.toMutableList()
-                tableRows.putIfAbsent(table, mutableListOf())
+                tableRows[table] = tableRows[table] ?: mutableListOf()
             }
             return
         }
 
         // Parse ALTER TABLE `tableName` ADD COLUMN `colName` ...
-        val alterRegex = Regex("""ALTER\s+TABLE\s+`([^`]+)`\s+ADD\s+COLUMN\s+`([^`]+)`\s+(.*)""", RegexOption.IGNORE_CASE)
+        val alterRegex =
+            Regex("""ALTER\s+TABLE\s+`([^`]+)`\s+ADD\s+COLUMN\s+`([^`]+)`\s+(.*)""", RegexOption.IGNORE_CASE)
         val alterMatch = alterRegex.find(normalized)
         if (alterMatch != null) {
             val table = alterMatch.groupValues[1]
@@ -74,7 +74,7 @@ private class FakeMigrationSqliteDatabase(
                     else -> null
                 }
                 tableRows[table]?.forEach { row ->
-                    row.putIfAbsent(col, defaultVal)
+                    row[col] = row[col] ?: defaultVal
                 }
             }
         }
@@ -142,7 +142,10 @@ private class FakeMigrationSqliteDatabase(
     override fun beginTransaction() {}
     override fun beginTransactionNonExclusive() {}
     override fun beginTransactionWithListener(transactionListener: android.database.sqlite.SQLiteTransactionListener) {}
-    override fun beginTransactionWithListenerNonExclusive(transactionListener: android.database.sqlite.SQLiteTransactionListener) {}
+    override fun beginTransactionWithListenerNonExclusive(
+        transactionListener: android.database.sqlite.SQLiteTransactionListener
+    ) {
+    }
     override fun endTransaction() {}
     override fun setTransactionSuccessful() {}
     override fun inTransaction(): Boolean = false
@@ -155,10 +158,21 @@ private class FakeMigrationSqliteDatabase(
     override var pageSize: Long = 4096L
     override fun query(query: String, bindArgs: Array<out Any?>): android.database.Cursor = query(query)
     override fun query(query: SupportSQLiteQuery): android.database.Cursor = query(query.sql)
-    override fun query(query: SupportSQLiteQuery, cancellationSignal: android.os.CancellationSignal?): android.database.Cursor = query(query.sql)
+    override fun query(
+        query: SupportSQLiteQuery,
+        cancellationSignal: android.os.CancellationSignal?
+    ): android.database.Cursor = query(
+        query.sql
+    )
     override fun insert(table: String, conflictAlgorithm: Int, values: android.content.ContentValues): Long = 1L
     override fun delete(table: String, whereClause: String?, whereArgs: Array<out Any?>?): Int = 0
-    override fun update(table: String, conflictAlgorithm: Int, values: android.content.ContentValues, whereClause: String?, whereArgs: Array<out Any?>?): Int = 0
+    override fun update(
+        table: String,
+        conflictAlgorithm: Int,
+        values: android.content.ContentValues,
+        whereClause: String?,
+        whereArgs: Array<out Any?>?
+    ): Int = 0
     override fun execSQL(sql: String, bindArgs: Array<out Any?>) = execSQL(sql)
     override val isReadOnly: Boolean = false
     override val isOpen: Boolean = true
@@ -360,12 +374,55 @@ class Phase18To21Test {
     @Test
     fun phase19_agentRepository_ordersBlockedThenUnseenErrorThenUnseenDoneThenWorkingThenIdle() {
         val shuffled = listOf(
-            AgentRecord(tabId = "t1", tabTitle = "T1", id = "idle-1", state = Osc7501State.IDLE, seen = false, updatedAtMs = 500L),
-            AgentRecord(tabId = "t1", tabTitle = "T1", id = "working-1", state = Osc7501State.WORKING, seen = false, updatedAtMs = 600L),
-            AgentRecord(tabId = "t1", tabTitle = "T1", id = "done-seen", state = Osc7501State.DONE, seen = true, updatedAtMs = 900L),
-            AgentRecord(tabId = "t1", tabTitle = "T1", id = "done-unseen", state = Osc7501State.DONE, seen = false, updatedAtMs = 700L),
-            AgentRecord(tabId = "t1", tabTitle = "T1", id = "blocked-1", state = Osc7501State.BLOCKED, kind = "permission", seen = false, updatedAtMs = 100L),
-            AgentRecord(tabId = "t1", tabTitle = "T1", id = "error-unseen", state = Osc7501State.ERROR, seen = false, updatedAtMs = 400L)
+            AgentRecord(
+                tabId = "t1",
+                tabTitle = "T1",
+                id = "idle-1",
+                state = Osc7501State.IDLE,
+                seen = false,
+                updatedAtMs = 500L
+            ),
+            AgentRecord(
+                tabId = "t1",
+                tabTitle = "T1",
+                id = "working-1",
+                state = Osc7501State.WORKING,
+                seen = false,
+                updatedAtMs = 600L
+            ),
+            AgentRecord(
+                tabId = "t1",
+                tabTitle = "T1",
+                id = "done-seen",
+                state = Osc7501State.DONE,
+                seen = true,
+                updatedAtMs = 900L
+            ),
+            AgentRecord(
+                tabId = "t1",
+                tabTitle = "T1",
+                id = "done-unseen",
+                state = Osc7501State.DONE,
+                seen = false,
+                updatedAtMs = 700L
+            ),
+            AgentRecord(
+                tabId = "t1",
+                tabTitle = "T1",
+                id = "blocked-1",
+                state = Osc7501State.BLOCKED,
+                kind = "permission",
+                seen = false,
+                updatedAtMs = 100L
+            ),
+            AgentRecord(
+                tabId = "t1",
+                tabTitle = "T1",
+                id = "error-unseen",
+                state = Osc7501State.ERROR,
+                seen = false,
+                updatedAtMs = 400L
+            )
         )
 
         val sorted = AgentRepository.sortAgentRecords(shuffled)

@@ -607,7 +607,11 @@ private fun OrchestratorTreeNodeCard(
                         .heightIn(min = 34.dp, max = 34.dp)
                         .testTag("orchestrator_send_prompt_${record.id}")
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send Prompt", modifier = Modifier.size(14.dp))
+                    Icon(
+                        Icons.AutoMirrored.Filled.Send,
+                        contentDescription = "Send Prompt",
+                        modifier = Modifier.size(14.dp)
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Send Prompt", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                 }

@@ -76,7 +76,9 @@ class Phase6And7VtReflowTest {
 
         // Dynamically set fg (10), bg (11), cursor (12), and palette 4 (index 5)
         replies.clear()
-        parser.processString("\u001b]10;#112233\u0007\u001b]11;rgb:aaaa/bbbb/cccc\u001b\\\u001b]12;#445566\u0007\u001b]4;5;#778899\u0007")
+        parser.processString(
+            "\u001b]10;#112233\u0007\u001b]11;rgb:aaaa/bbbb/cccc\u001b\\\u001b]12;#445566\u0007\u001b]4;5;#778899\u0007"
+        )
         assertEquals(androidx.compose.ui.graphics.Color(0x11, 0x22, 0x33), buffer.dynamicFgOverride)
         assertEquals(androidx.compose.ui.graphics.Color(0xaa, 0xbb, 0xcc), buffer.dynamicBgOverride)
         assertEquals(androidx.compose.ui.graphics.Color(0x44, 0x55, 0x66), buffer.dynamicCursorOverride)
@@ -197,7 +199,10 @@ class Phase6And7VtReflowTest {
 
         // Scrollback size is capped at 3000, but totalScrolledRows and currentAbsoluteRow() exceed 3500
         assertEquals(3000, buffer.getScrollbackLinesCount())
-        assertTrue("Expected currentAbsoluteRow() > 3500, got ${buffer.currentAbsoluteRow()}", buffer.currentAbsoluteRow() >= 3600)
+        assertTrue(
+            "Expected currentAbsoluteRow() > 3500, got ${buffer.currentAbsoluteRow()}",
+            buffer.currentAbsoluteRow() >= 3600
+        )
     }
 
     @Test

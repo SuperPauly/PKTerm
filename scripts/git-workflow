@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="${PATH}:/root/.local/bin:/root/.nvm/versions/node/v24.13.0/bin"
+
+CONVENTIONAL_REGEX='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-zA-Z0-9_./-]+\))?!?: .+'
+
+discover_default_branch() {
+  local ref
+  if ref=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null); then
+    printf '%s\n' "${ref#origin/}"
+    return 0
+  fi
+  if git show-ref --verify --quiet refs/remotes/origin/main || git show-ref --verify --quiet refs/heads/main; then
+    printf 'main\n'
+    return 0
+  fi
+  if git show-ref --verify --quiet refs/remotes/origin/master || git show-ref --verify --quiet refs/heads/master; then
+    printf 'master\n'
+    return 0
+  fi
+  printf 'main\n'
+}
+
+guard_branch() {
+  local branch default_branch
+  branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || {
+    echo "ERROR: Detached HEAD state detected. Switch to a feature or wip-* branch first." >&2
+    return 1
+  }
+  if [[ "${ALLOW_MAIN_COMMIT:-0}" == "1" || "${ALLOW_MAIN_PUSH:-0}" == "1" ]]; then
+    return 0
+  fi
+  default_branch=$(discover_default_branch)
+  if [[ "$branch" == "main" || "$branch" == "master" || "$branch" == "$default_branch" ]]; then
+    echo "ERROR: Direct commits and pushes on protected branch '$branch' are blocked. Use a wip-* or feature branch." >&2
+    return 1
+  fi
+}
+
+derive_slug() {
+  local title=$1
+  [[ "$title" =~ $CONVENTIONAL_REGEX ]] || return 1
+  local slug
+  slug=$(printf '%s\n' "$title" \
+    | sed -E 's/^[a-z]+(\([^)]+\))?!?: //' \
+    | tr '[:upper:]' '[:lower:]' \
+    | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' \
+    | cut -c 1-50 \
+    | sed -E 's/-+$//')
+  [[ -n "$slug" ]] || return 1
+  git check-ref-format --branch "$slug" >/dev/null 2>&1 || return 1
+  printf '%s\n' "$slug"
+}
+
+rename_wip_from_title() {
+  local title=$1
+  local branch slug target_branch suffix
+  branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || return 0
+  [[ "$branch" == wip-* ]] || return 0
+
+  slug=$(derive_slug "$title") || return 0
+  target_branch="$slug"
+
+  if [[ "$target_branch" == "main" || "$target_branch" == "master" ]]; then
+    target_branch="feat-${slug}"
+  fi
+
+  if [[ "$target_branch" != "$branch" ]] && git show-ref --verify --quiet "refs/heads/$target_branch"; then
+    suffix="${branch#wip-}"
+    suffix=$(printf '%s' "$suffix" | tr -cd 'a-z0-9' | cut -c 1-6)
+    [[ -n "$suffix" ]] || suffix=$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')
+    target_branch="${slug}-${suffix}"
+  fi
+
+  git check-ref-format --branch "$target_branch" >/dev/null
+  git branch -m "$target_branch"
+  printf 'Renamed branch from %s to %s\n' "$branch" "$target_branch"
+}
+
+first_subject_line() {
+  local msg_file=$1
+  [[ -f "$msg_file" ]] || return 0
+  grep -v -E '^\s*(#|$)' "$msg_file" | head -n 1 | sed -E 's/^\s+|\s+$//g' || true
+}
+
+run_quality_fast() {
+  if [[ -n "${GIT_WORKFLOW_FAST_CMD:-}" ]]; then
+    eval "$GIT_WORKFLOW_FAST_CMD"
+  else
+    ./gradlew qualityFast --console=plain
+  fi
+}
+
+run_quality_check() {
+  if [[ -n "${GIT_WORKFLOW_CHECK_CMD:-}" ]]; then
+    eval "$GIT_WORKFLOW_CHECK_CMD"
+  else
+    ./gradlew qualityCheck --console=plain
+  fi
+}
+
+run_trail_check_if_configured() {
+  if [[ -d ".trail" || "${TRAIL_REQUIRED:-0}" == "1" ]]; then
+    if command -v trail >/dev/null 2>&1; then
+      trail check
+    else
+      echo "ERROR: .trail is configured in this repository, but 'trail' CLI was not found on PATH." >&2
+      return 1
+    fi
+  else
+    echo "Trail not configured in this repository (.trail absent); skipping trail check."
+  fi
+}
+
+cd "$(git rev-parse --show-toplevel)"
+
+case "${1:-}" in
+  guard)
+    guard_branch
+    ;;
+
+  prepare-commit-msg)
+    msg_file="${2:-}"
+    if [[ -z "$msg_file" || ! -f "$msg_file" ]]; then
+      exit 0
+    fi
+    subject=$(first_subject_line "$msg_file")
+    if [[ -z "$subject" ]]; then
+      if ! grep -q "type(scope): concise imperative summary" "$msg_file" 2>/dev/null; then
+        tmp_msg=$(mktemp)
+        printf '# type(scope): concise imperative summary\n' > "$tmp_msg"
+        cat "$msg_file" >> "$tmp_msg"
+        mv "$tmp_msg" "$msg_file"
+      fi
+      exit 0
+    fi
+    if slug=$(derive_slug "$subject" 2>/dev/null); then
+      git_dir=$(git rev-parse --git-dir)
+      printf '%s\n' "$slug" > "${git_dir}/PROPOSED_WIP_SLUG"
+    fi
+    ;;
+
+  commit-msg)
+    msg_file="${2:-}"
+    if [[ -z "$msg_file" || ! -f "$msg_file" ]]; then
+      echo "ERROR: commit-msg requires a commit message file path." >&2
+      exit 1
+    fi
+    subject=$(first_subject_line "$msg_file")
+    if [[ -z "$subject" || ! "$subject" =~ $CONVENTIONAL_REGEX ]]; then
+      echo "ERROR: Commit message must follow Conventional Commits (e.g. 'feat(scope): summary')." >&2
+      exit 1
+    fi
+    rename_wip_from_title "$subject"
+    ;;
+
+  quality-fast)
+    run_quality_fast
+    ;;
+
+  quality-check)
+    run_quality_check
+    ;;
+
+  proselint)
+    shift
+    if command -v proselint >/dev/null 2>&1 && [[ $# -gt 0 ]]; then
+      proselint check "$@" || true
+    fi
+    ;;
+
+  post-commit)
+    if [[ -d ".tokensave" ]]; then
+      if command -v tokensave >/dev/null 2>&1; then
+        tokensave sync >/dev/null 2>&1 &
+      else
+        echo "Notice: .tokensave directory exists but 'tokensave' binary is not on PATH." >&2
+      fi
+    else
+      echo "Tokensave index not initialized in this repository (.tokensave absent)."
+    fi
+    ;;
+
+  post-checkout)
+    from_ref="${2:-${PRE_COMMIT_FROM_REF:-}}"
+    to_ref="${3:-${PRE_COMMIT_TO_REF:-}}"
+    checkout_type="${4:-${PRE_COMMIT_CHECKOUT_TYPE:-1}}"
+    if [[ -d ".tokensave" ]]; then
+      if command -v tokensave >/dev/null 2>&1; then
+        tokensave hook post-checkout "$from_ref" "$to_ref" "$checkout_type" >/dev/null 2>&1 &
+      else
+        echo "Notice: .tokensave directory exists but 'tokensave' binary is not on PATH." >&2
+      fi
+    fi
+    ;;
+
+  post-merge)
+    if [[ -d ".trail" || "${TRAIL_REQUIRED:-0}" == "1" ]]; then
+      if command -v trail >/dev/null 2>&1; then
+        trail check
+        trail status
+      else
+        echo "ERROR: .trail is configured but 'trail' binary is not on PATH." >&2
+        exit 1
+      fi
+    else
+      echo "Trail not configured in this repository (.trail absent)."
+    fi
+    ;;
+
+  pre-push)
+    guard_branch
+    default_branch=$(discover_default_branch)
+    if [[ "${ALLOW_MAIN_PUSH:-0}" != "1" && "${PRE_COMMIT_REMOTE_BRANCH:-}" =~ ^refs/heads/(main|master|${default_branch})$ ]]; then
+      echo "ERROR: Pushing directly to protected remote branch '${PRE_COMMIT_REMOTE_BRANCH}' is blocked." >&2
+      exit 1
+    fi
+    run_quality_check
+    run_trail_check_if_configured
+    ;;
+
+  ship)
+    guard_branch
+    if [[ -n "$(git status --porcelain)" ]]; then
+      echo "ERROR: Working tree is dirty. Commit or stash all changes before running 'git ship'." >&2
+      exit 1
+    fi
+    if ! command -v gh >/dev/null 2>&1; then
+      echo "ERROR: 'gh' CLI is required for 'git ship'." >&2
+      exit 1
+    fi
+
+    title=$(git log -1 --pretty=%s)
+    body=$(git log -1 --pretty=%b)
+    if [[ ! "$title" =~ $CONVENTIONAL_REGEX ]]; then
+      echo "ERROR: HEAD commit subject '$title' is not a valid Conventional Commit." >&2
+      exit 1
+    fi
+
+    run_quality_check
+    run_trail_check_if_configured
+
+    rename_wip_from_title "$title"
+    branch=$(git symbolic-ref --quiet --short HEAD)
+    default_branch=$(discover_default_branch)
+
+    git push -u origin "$branch"
+
+    existing_pr=$(gh pr list --head "$branch" --base "$default_branch" --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
+    if [[ -n "$existing_pr" ]]; then
+      echo "Reusing existing open PR #${existing_pr} for branch '$branch'."
+    else
+      gh pr create \
+        --head "$branch" \
+        --base "$default_branch" \
+        --title "$title" \
+        --body "${body:-Automated PR for $title}"
+    fi
+
+    if [[ -d ".trail" || "${TRAIL_REQUIRED:-0}" == "1" ]]; then
+      clean_note_title=$(printf '%s\n' "$title" | sed -E 's/^[a-z]+(\([^)]+\))?!?: //; s/[A-Za-z0-9_./-]+\.[a-z]{1,4}/component/g')
+      printf '## Decided\n- %s\n\n## Tried and ruled out\n- %s\n\n## Watch out\n- Verify CI qualityCheck and Android Lint reports before merging.\n' \
+        "$title" \
+        "${body:-Validated via qualityCheck and trail check prior to shipping.}" \
+        | trail note --title "$clean_note_title"
+      trail status
+    fi
+
+    git fetch origin "$default_branch"
+    suffix=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+    git checkout -b "wip-${suffix}" "origin/${default_branch}"
+    ;;
+
+  *)
+    echo "Usage: git-workflow {guard|prepare-commit-msg FILE|commit-msg FILE|quality-fast|quality-check|proselint [FILES...]|post-commit|post-checkout|post-merge|pre-push|ship}" >&2
+    exit 2
+    ;;
+esac

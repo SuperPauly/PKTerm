@@ -2,7 +2,6 @@ package com.example.ui.menu
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,13 +22,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
@@ -65,9 +64,6 @@ import androidx.compose.ui.unit.sp
 import com.example.data.db.AppDatabase
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.SshConnectionStatus
-
-import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.SmartToy
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -189,8 +185,11 @@ fun AppMenuScreen(
                                     .size(10.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (tab.status == SshConnectionStatus.CONNECTED) Color(0xFF10B981)
-                                        else Color(0xFFF59E0B)
+                                        if (tab.status == SshConnectionStatus.CONNECTED) {
+                                            Color(0xFF10B981)
+                                        } else {
+                                            Color(0xFFF59E0B)
+                                        }
                                     )
                             )
                             Spacer(modifier = Modifier.width(10.dp))

@@ -52,7 +52,7 @@ class SshKeepAliveService : Service() {
         if (action == ACTION_STOP || activeCount <= 0) {
             isServiceActive = false
             releaseLocks()
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }.let {}
             stopSelf()
             return START_NOT_STICKY
         }
@@ -144,6 +144,7 @@ class SshKeepAliveService : Service() {
         try {
             if (wifiLock == null) {
                 val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+
                 @Suppress("DEPRECATION")
                 val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     WifiManager.WIFI_MODE_FULL_LOW_LATENCY

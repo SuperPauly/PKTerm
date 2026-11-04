@@ -1046,7 +1046,5 @@ object RainglowThemes {
     val darkThemes: List<RainglowTheme> = allThemes.filter { it.isDark }
     val lightThemes: List<RainglowTheme> = allThemes.filter { !it.isDark }
 
-    fun getThemeById(id: String): RainglowTheme {
-        return allThemes.find { it.id.equals(id, ignoreCase = true) } ?: Aztec
-    }
+    fun getThemeById(id: String): RainglowTheme = allThemes.find { it.id.equals(id, ignoreCase = true) } ?: Aztec
 }

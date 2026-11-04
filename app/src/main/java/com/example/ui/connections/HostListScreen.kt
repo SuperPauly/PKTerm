@@ -39,7 +39,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -98,11 +97,14 @@ fun HostListScreen(
     var showKnownHostsDialog by remember { mutableStateOf(false) }
 
     val filteredHosts = remember(hosts, searchQuery) {
-        if (searchQuery.isBlank()) hosts
-        else hosts.filter {
-            it.label.contains(searchQuery, ignoreCase = true) ||
-                it.host.contains(searchQuery, ignoreCase = true) ||
-                it.username.contains(searchQuery, ignoreCase = true)
+        if (searchQuery.isBlank()) {
+            hosts
+        } else {
+            hosts.filter {
+                it.label.contains(searchQuery, ignoreCase = true) ||
+                    it.host.contains(searchQuery, ignoreCase = true) ||
+                    it.username.contains(searchQuery, ignoreCase = true)
+            }
         }
     }
 
@@ -460,7 +462,13 @@ private fun HostCard(
                     .fillMaxWidth()
                     .border(
                         width = 1.dp,
-                        color = if (knownHost != null) Color(0xFF10B981).copy(alpha = 0.35f) else Color(0xFFF59E0B).copy(alpha = 0.4f),
+                        color = if (knownHost != null) {
+                            Color(
+                                0xFF10B981
+                            ).copy(alpha = 0.35f)
+                        } else {
+                            Color(0xFFF59E0B).copy(alpha = 0.4f)
+                        },
                         shape = RoundedCornerShape(8.dp)
                     )
                     .clickable { onVerifyFingerprint() }
@@ -661,7 +669,9 @@ private fun KnownHostsManagementDialog(
                                             fontSize = 13.sp
                                         )
                                         Text(
-                                            text = "Algorithm: ${item.keyType} • Trusted ${dateFormat.format(Date(item.trustedAt))}",
+                                            text = "Algorithm: ${item.keyType} • Trusted ${dateFormat.format(
+                                                Date(item.trustedAt)
+                                            )}",
                                             fontSize = 10.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

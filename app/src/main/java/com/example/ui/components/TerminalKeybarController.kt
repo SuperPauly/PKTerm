@@ -83,18 +83,16 @@ class ModifierStateMachine(
         current: ModifierLatchState,
         nowMs: Long,
         lastTapMs: Long
-    ): ModifierLatchState {
-        return when (current) {
-            ModifierLatchState.OFF -> ModifierLatchState.LATCHED
-            ModifierLatchState.LATCHED -> {
-                if ((nowMs - lastTapMs) in 0..doubleTapTimeoutMs) {
-                    ModifierLatchState.LOCKED
-                } else {
-                    ModifierLatchState.OFF
-                }
+    ): ModifierLatchState = when (current) {
+        ModifierLatchState.OFF -> ModifierLatchState.LATCHED
+        ModifierLatchState.LATCHED -> {
+            if ((nowMs - lastTapMs) in 0..doubleTapTimeoutMs) {
+                ModifierLatchState.LOCKED
+            } else {
+                ModifierLatchState.OFF
             }
-            ModifierLatchState.LOCKED -> ModifierLatchState.OFF
         }
+        ModifierLatchState.LOCKED -> ModifierLatchState.OFF
     }
 }
 
@@ -172,14 +170,14 @@ object HardwareKeyMapper {
                 KittyProtocol.KEY_F2 -> if (modParam > 1) "\u001b[1;${modParam}Q" else "\u001bOQ"
                 KittyProtocol.KEY_F3 -> if (modParam > 1) "\u001b[1;${modParam}R" else "\u001bOR"
                 KittyProtocol.KEY_F4 -> if (modParam > 1) "\u001b[1;${modParam}S" else "\u001bOS"
-                KittyProtocol.KEY_F5 -> if (modParam > 1) "\u001b[15;${modParam}~" else "\u001b[15~"
-                KittyProtocol.KEY_F6 -> if (modParam > 1) "\u001b[17;${modParam}~" else "\u001b[17~"
-                KittyProtocol.KEY_F7 -> if (modParam > 1) "\u001b[18;${modParam}~" else "\u001b[18~"
-                KittyProtocol.KEY_F8 -> if (modParam > 1) "\u001b[19;${modParam}~" else "\u001b[19~"
-                KittyProtocol.KEY_F9 -> if (modParam > 1) "\u001b[20;${modParam}~" else "\u001b[20~"
-                KittyProtocol.KEY_F10 -> if (modParam > 1) "\u001b[21;${modParam}~" else "\u001b[21~"
-                KittyProtocol.KEY_F11 -> if (modParam > 1) "\u001b[23;${modParam}~" else "\u001b[23~"
-                KittyProtocol.KEY_F12 -> if (modParam > 1) "\u001b[24;${modParam}~" else "\u001b[24~"
+                KittyProtocol.KEY_F5 -> if (modParam > 1) "\u001b[15;$modParam~" else "\u001b[15~"
+                KittyProtocol.KEY_F6 -> if (modParam > 1) "\u001b[17;$modParam~" else "\u001b[17~"
+                KittyProtocol.KEY_F7 -> if (modParam > 1) "\u001b[18;$modParam~" else "\u001b[18~"
+                KittyProtocol.KEY_F8 -> if (modParam > 1) "\u001b[19;$modParam~" else "\u001b[19~"
+                KittyProtocol.KEY_F9 -> if (modParam > 1) "\u001b[20;$modParam~" else "\u001b[20~"
+                KittyProtocol.KEY_F10 -> if (modParam > 1) "\u001b[21;$modParam~" else "\u001b[21~"
+                KittyProtocol.KEY_F11 -> if (modParam > 1) "\u001b[23;$modParam~" else "\u001b[23~"
+                KittyProtocol.KEY_F12 -> if (modParam > 1) "\u001b[24;$modParam~" else "\u001b[24~"
                 else -> null
             }
             if (seq != null) return seq.toByteArray(Charsets.UTF_8)
@@ -234,87 +232,83 @@ object HardwareKeyMapper {
     /**
      * Maps Compose hardware [Key] into a Kitty functional key code, if applicable.
      */
-    fun mapComposeKeyToKittyKey(key: Key): Int? {
-        return when (key) {
-            Key.Enter, Key.NumPadEnter -> KittyProtocol.KEY_ENTER
-            Key.Backspace -> KittyProtocol.KEY_BACKSPACE
-            Key.Delete -> KittyProtocol.KEY_DELETE
-            Key.Tab -> KittyProtocol.KEY_TAB
-            Key.Escape -> KittyProtocol.KEY_ESCAPE
-            Key.DirectionUp -> KittyProtocol.KEY_UP
-            Key.DirectionDown -> KittyProtocol.KEY_DOWN
-            Key.DirectionLeft -> KittyProtocol.KEY_LEFT
-            Key.DirectionRight -> KittyProtocol.KEY_RIGHT
-            Key.MoveHome -> KittyProtocol.KEY_HOME
-            Key.MoveEnd -> KittyProtocol.KEY_END
-            Key.PageUp -> KittyProtocol.KEY_PAGE_UP
-            Key.PageDown -> KittyProtocol.KEY_PAGE_DOWN
-            Key.Insert -> KittyProtocol.KEY_INSERT
-            Key.F1 -> KittyProtocol.KEY_F1
-            Key.F2 -> KittyProtocol.KEY_F2
-            Key.F3 -> KittyProtocol.KEY_F3
-            Key.F4 -> KittyProtocol.KEY_F4
-            Key.F5 -> KittyProtocol.KEY_F5
-            Key.F6 -> KittyProtocol.KEY_F6
-            Key.F7 -> KittyProtocol.KEY_F7
-            Key.F8 -> KittyProtocol.KEY_F8
-            Key.F9 -> KittyProtocol.KEY_F9
-            Key.F10 -> KittyProtocol.KEY_F10
-            Key.F11 -> KittyProtocol.KEY_F11
-            Key.F12 -> KittyProtocol.KEY_F12
-            else -> null
-        }
+    fun mapComposeKeyToKittyKey(key: Key): Int? = when (key) {
+        Key.Enter, Key.NumPadEnter -> KittyProtocol.KEY_ENTER
+        Key.Backspace -> KittyProtocol.KEY_BACKSPACE
+        Key.Delete -> KittyProtocol.KEY_DELETE
+        Key.Tab -> KittyProtocol.KEY_TAB
+        Key.Escape -> KittyProtocol.KEY_ESCAPE
+        Key.DirectionUp -> KittyProtocol.KEY_UP
+        Key.DirectionDown -> KittyProtocol.KEY_DOWN
+        Key.DirectionLeft -> KittyProtocol.KEY_LEFT
+        Key.DirectionRight -> KittyProtocol.KEY_RIGHT
+        Key.MoveHome -> KittyProtocol.KEY_HOME
+        Key.MoveEnd -> KittyProtocol.KEY_END
+        Key.PageUp -> KittyProtocol.KEY_PAGE_UP
+        Key.PageDown -> KittyProtocol.KEY_PAGE_DOWN
+        Key.Insert -> KittyProtocol.KEY_INSERT
+        Key.F1 -> KittyProtocol.KEY_F1
+        Key.F2 -> KittyProtocol.KEY_F2
+        Key.F3 -> KittyProtocol.KEY_F3
+        Key.F4 -> KittyProtocol.KEY_F4
+        Key.F5 -> KittyProtocol.KEY_F5
+        Key.F6 -> KittyProtocol.KEY_F6
+        Key.F7 -> KittyProtocol.KEY_F7
+        Key.F8 -> KittyProtocol.KEY_F8
+        Key.F9 -> KittyProtocol.KEY_F9
+        Key.F10 -> KittyProtocol.KEY_F10
+        Key.F11 -> KittyProtocol.KEY_F11
+        Key.F12 -> KittyProtocol.KEY_F12
+        else -> null
     }
 
     /**
      * Maps Compose hardware [Key] (A..Z or Numpad) to an ASCII character for `Ctrl+letter` / `Alt+letter`
      * or numpad input.
      */
-    fun mapComposeKeyToAsciiChar(key: Key): Char? {
-        return when (key) {
-            Key.A -> 'a'
-            Key.B -> 'b'
-            Key.C -> 'c'
-            Key.D -> 'd'
-            Key.E -> 'e'
-            Key.F -> 'f'
-            Key.G -> 'g'
-            Key.H -> 'h'
-            Key.I -> 'i'
-            Key.J -> 'j'
-            Key.K -> 'k'
-            Key.L -> 'l'
-            Key.M -> 'm'
-            Key.N -> 'n'
-            Key.O -> 'o'
-            Key.P -> 'p'
-            Key.Q -> 'q'
-            Key.R -> 'r'
-            Key.S -> 's'
-            Key.T -> 't'
-            Key.U -> 'u'
-            Key.V -> 'v'
-            Key.W -> 'w'
-            Key.X -> 'x'
-            Key.Y -> 'y'
-            Key.Z -> 'z'
-            Key.NumPad0 -> '0'
-            Key.NumPad1 -> '1'
-            Key.NumPad2 -> '2'
-            Key.NumPad3 -> '3'
-            Key.NumPad4 -> '4'
-            Key.NumPad5 -> '5'
-            Key.NumPad6 -> '6'
-            Key.NumPad7 -> '7'
-            Key.NumPad8 -> '8'
-            Key.NumPad9 -> '9'
-            Key.NumPadAdd -> '+'
-            Key.NumPadSubtract -> '-'
-            Key.NumPadMultiply -> '*'
-            Key.NumPadDivide -> '/'
-            Key.NumPadDot -> '.'
-            else -> null
-        }
+    fun mapComposeKeyToAsciiChar(key: Key): Char? = when (key) {
+        Key.A -> 'a'
+        Key.B -> 'b'
+        Key.C -> 'c'
+        Key.D -> 'd'
+        Key.E -> 'e'
+        Key.F -> 'f'
+        Key.G -> 'g'
+        Key.H -> 'h'
+        Key.I -> 'i'
+        Key.J -> 'j'
+        Key.K -> 'k'
+        Key.L -> 'l'
+        Key.M -> 'm'
+        Key.N -> 'n'
+        Key.O -> 'o'
+        Key.P -> 'p'
+        Key.Q -> 'q'
+        Key.R -> 'r'
+        Key.S -> 's'
+        Key.T -> 't'
+        Key.U -> 'u'
+        Key.V -> 'v'
+        Key.W -> 'w'
+        Key.X -> 'x'
+        Key.Y -> 'y'
+        Key.Z -> 'z'
+        Key.NumPad0 -> '0'
+        Key.NumPad1 -> '1'
+        Key.NumPad2 -> '2'
+        Key.NumPad3 -> '3'
+        Key.NumPad4 -> '4'
+        Key.NumPad5 -> '5'
+        Key.NumPad6 -> '6'
+        Key.NumPad7 -> '7'
+        Key.NumPad8 -> '8'
+        Key.NumPad9 -> '9'
+        Key.NumPadAdd -> '+'
+        Key.NumPadSubtract -> '-'
+        Key.NumPadMultiply -> '*'
+        Key.NumPadDivide -> '/'
+        Key.NumPadDot -> '.'
+        else -> null
     }
 
     /**

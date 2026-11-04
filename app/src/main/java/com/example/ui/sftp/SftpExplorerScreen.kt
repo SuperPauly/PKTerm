@@ -5,14 +5,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -32,26 +26,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
@@ -61,7 +49,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -71,9 +58,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -97,9 +81,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -124,10 +105,6 @@ import com.example.data.ssh.SftpClientManager
 import com.example.data.ssh.SftpItem
 import kotlinx.coroutines.launch
 import java.io.File
-import java.io.InputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class ExplorerPaneMode {
@@ -244,7 +221,14 @@ fun SftpExplorerScreen(
                     return@launch
                 }
                 val localFile = File(localItem.path)
-                val targetRemotePath = if (targetRemoteDir.endsWith("/")) "$targetRemoteDir${localItem.name}" else "$targetRemoteDir/${localItem.name}"
+                val targetRemotePath = if (targetRemoteDir.endsWith(
+                        "/"
+                    )
+                ) {
+                    "$targetRemoteDir${localItem.name}"
+                } else {
+                    "$targetRemoteDir/${localItem.name}"
+                }
 
                 localFile.inputStream().use { stream ->
                     sftpManager.uploadFile(stream, targetRemotePath, localFile.length()) { progress ->
@@ -451,7 +435,11 @@ fun SftpExplorerScreen(
                             onClick = { paneMode = ExplorerPaneMode.SPLIT },
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        Icons.Default.SwapHoriz,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Split Dual-Pane", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
@@ -462,7 +450,11 @@ fun SftpExplorerScreen(
                             onClick = { paneMode = ExplorerPaneMode.LOCAL_ONLY },
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Icon(
+                                        Icons.Default.PhoneAndroid,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Local Storage", fontSize = 12.sp)
                                 }
@@ -473,7 +465,11 @@ fun SftpExplorerScreen(
                             onClick = { paneMode = ExplorerPaneMode.REMOTE_ONLY },
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Public, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Icon(
+                                        Icons.Default.Public,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(activeTab?.title ?: "Remote Host", fontSize = 12.sp)
                                 }
@@ -499,8 +495,11 @@ fun SftpExplorerScreen(
                                         isDropTargetHovered = isOverLocalTarget,
                                         onNavigateDir = { currentLocalDir = it },
                                         onItemClick = { item ->
-                                            if (item.isDirectory) currentLocalDir = File(item.path)
-                                            else selectedLocalItemForActions = item
+                                            if (item.isDirectory) {
+                                                currentLocalDir = File(item.path)
+                                            } else {
+                                                selectedLocalItemForActions = item
+                                            }
                                         },
                                         onMoreClick = { selectedLocalItemForActions = it },
                                         onTransferToRemote = { item -> transferLocalToRemote(item, currentRemotePath) },
@@ -551,8 +550,11 @@ fun SftpExplorerScreen(
                                         isDropTargetHovered = isOverRemoteTarget,
                                         onNavigatePath = { currentRemotePath = it },
                                         onItemClick = { item ->
-                                            if (item.isDirectory) currentRemotePath = item.path
-                                            else selectedRemoteItemForActions = item
+                                            if (item.isDirectory) {
+                                                currentRemotePath = item.path
+                                            } else {
+                                                selectedRemoteItemForActions = item
+                                            }
                                         },
                                         onMoreClick = { selectedRemoteItemForActions = it },
                                         onTransferToLocal = { item -> transferRemoteToLocal(item, currentLocalDir) },
@@ -595,8 +597,11 @@ fun SftpExplorerScreen(
                                         isDropTargetHovered = isOverLocalTarget,
                                         onNavigateDir = { currentLocalDir = it },
                                         onItemClick = { item ->
-                                            if (item.isDirectory) currentLocalDir = File(item.path)
-                                            else selectedLocalItemForActions = item
+                                            if (item.isDirectory) {
+                                                currentLocalDir = File(item.path)
+                                            } else {
+                                                selectedLocalItemForActions = item
+                                            }
                                         },
                                         onMoreClick = { selectedLocalItemForActions = it },
                                         onTransferToRemote = { item -> transferLocalToRemote(item, currentRemotePath) },
@@ -639,7 +644,12 @@ fun SftpExplorerScreen(
                                             horizontalArrangement = Arrangement.Center,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(Icons.Default.ArrowDownward, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+                                            Icon(
+                                                Icons.Default.ArrowDownward,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(13.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 text = "Drag & Drop between Local ↕ Remote",
@@ -648,7 +658,12 @@ fun SftpExplorerScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+                                            Icon(
+                                                Icons.Default.ArrowUpward,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(13.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
                                         }
                                     }
 
@@ -662,8 +677,11 @@ fun SftpExplorerScreen(
                                         isDropTargetHovered = isOverRemoteTarget,
                                         onNavigatePath = { currentRemotePath = it },
                                         onItemClick = { item ->
-                                            if (item.isDirectory) currentRemotePath = item.path
-                                            else selectedRemoteItemForActions = item
+                                            if (item.isDirectory) {
+                                                currentRemotePath = item.path
+                                            } else {
+                                                selectedRemoteItemForActions = item
+                                            }
                                         },
                                         onMoreClick = { selectedRemoteItemForActions = it },
                                         onTransferToLocal = { item -> transferRemoteToLocal(item, currentLocalDir) },
@@ -706,8 +724,11 @@ fun SftpExplorerScreen(
                                 isDropTargetHovered = false,
                                 onNavigateDir = { currentLocalDir = it },
                                 onItemClick = { item ->
-                                    if (item.isDirectory) currentLocalDir = File(item.path)
-                                    else selectedLocalItemForActions = item
+                                    if (item.isDirectory) {
+                                        currentLocalDir = File(item.path)
+                                    } else {
+                                        selectedLocalItemForActions = item
+                                    }
                                 },
                                 onMoreClick = { selectedLocalItemForActions = it },
                                 onTransferToRemote = { item -> transferLocalToRemote(item, currentRemotePath) },
@@ -731,8 +752,11 @@ fun SftpExplorerScreen(
                                 isDropTargetHovered = false,
                                 onNavigatePath = { currentRemotePath = it },
                                 onItemClick = { item ->
-                                    if (item.isDirectory) currentRemotePath = item.path
-                                    else selectedRemoteItemForActions = item
+                                    if (item.isDirectory) {
+                                        currentRemotePath = item.path
+                                    } else {
+                                        selectedRemoteItemForActions = item
+                                    }
                                 },
                                 onMoreClick = { selectedRemoteItemForActions = it },
                                 onTransferToLocal = { item -> transferRemoteToLocal(item, currentLocalDir) },
@@ -899,7 +923,11 @@ fun SftpExplorerScreen(
                             try {
                                 val session = activeTab?.sshClient?.getSession()
                                 if (session == null || !session.isConnected) {
-                                    Toast.makeText(context, "No active SSH session connected", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        "No active SSH session connected",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                     return@launch
                                 }
                                 sftpManager.delete(target.path, target.isDirectory)
@@ -1002,7 +1030,14 @@ fun SftpExplorerScreen(
                     onClick = {
                         if (folderName.isNotBlank()) {
                             scope.launch {
-                                val target = if (currentRemotePath.endsWith("/")) "$currentRemotePath$folderName" else "$currentRemotePath/$folderName"
+                                val target = if (currentRemotePath.endsWith(
+                                        "/"
+                                    )
+                                ) {
+                                    "$currentRemotePath$folderName"
+                                } else {
+                                    "$currentRemotePath/$folderName"
+                                }
                                 try {
                                     sftpManager.createDirectory(target)
                                     refreshRemoteDirectory(currentRemotePath)
@@ -1040,12 +1075,23 @@ fun SftpExplorerScreen(
                 Button(
                     onClick = {
                         if (fileName.isNotBlank()) {
-                            val target = if (currentRemotePath.endsWith("/")) "$currentRemotePath$fileName" else "$currentRemotePath/$fileName"
+                            val target = if (currentRemotePath.endsWith(
+                                    "/"
+                                )
+                            ) {
+                                "$currentRemotePath$fileName"
+                            } else {
+                                "$currentRemotePath/$fileName"
+                            }
                             scope.launch {
                                 try {
                                     val session = activeTab?.sshClient?.getSession()
                                     if (session == null || !session.isConnected) {
-                                        Toast.makeText(context, "No active SSH session connected", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            "No active SSH session connected",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                         return@launch
                                     }
                                     sftpManager.writeFileContent(target, "")
@@ -1230,7 +1276,12 @@ private fun LocalExplorerPane(
         ) {
             Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                    Icon(
+                        Icons.Default.FolderOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = currentDir.name.ifEmpty { "Root" },
@@ -1435,7 +1486,12 @@ private fun RemoteExplorerPane(
         ) {
             Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.secondary)
+                    Icon(
+                        Icons.Default.FolderOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = currentPath,
@@ -1640,7 +1696,13 @@ private fun LocalFileRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = if (item.isDirectory) Icons.Default.Folder else getFileIconByExtension(item.fileExtension),
+                imageVector = if (item.isDirectory) {
+                    Icons.Default.Folder
+                } else {
+                    getFileIconByExtension(
+                        item.fileExtension
+                    )
+                },
                 contentDescription = null,
                 tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
@@ -1713,7 +1775,13 @@ private fun RemoteFileRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = if (item.isDirectory) Icons.Default.Folder else getFileIconByExtension(item.fileExtension),
+                imageVector = if (item.isDirectory) {
+                    Icons.Default.Folder
+                } else {
+                    getFileIconByExtension(
+                        item.fileExtension
+                    )
+                },
                 contentDescription = null,
                 tint = if (item.isDirectory) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
@@ -1798,10 +1866,8 @@ private fun ActionSheetButton(
     }
 }
 
-private fun getFileIconByExtension(ext: String): ImageVector {
-    return when (ext.lowercase()) {
-        "py", "kt", "js", "ts", "html", "css", "c", "cpp", "go", "rs", "sh" -> Icons.Default.Code
-        "txt", "md", "json", "yml", "yaml", "xml", "conf" -> Icons.Default.Description
-        else -> Icons.AutoMirrored.Filled.InsertDriveFile
-    }
+private fun getFileIconByExtension(ext: String): ImageVector = when (ext.lowercase()) {
+    "py", "kt", "js", "ts", "html", "css", "c", "cpp", "go", "rs", "sh" -> Icons.Default.Code
+    "txt", "md", "json", "yml", "yaml", "xml", "conf" -> Icons.Default.Description
+    else -> Icons.AutoMirrored.Filled.InsertDriveFile
 }

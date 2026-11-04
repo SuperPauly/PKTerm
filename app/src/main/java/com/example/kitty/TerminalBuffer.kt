@@ -329,8 +329,10 @@ class TerminalBuffer(
 
         // 60fps frame budget (~16ms per frame)
         const val FRAME_INTERVAL_60FPS_MS = 16L
+
         // Safety timeout for DECSET 2026 synchronized output buffering
         const val SYNC_OUTPUT_TIMEOUT_MS = 200L
+
         // Maximum allowed OSC 8 URI length and parameter ID length
         const val MAX_HYPERLINK_URI_LENGTH = 2048
         const val MAX_HYPERLINK_ID_LENGTH = 256
@@ -498,41 +500,39 @@ class TerminalBuffer(
          * Translates ASCII `0x60..0x7E` in VT100 DEC Special Graphics (`ESC ( 0`) mode
          * into Unicode box-drawing and symbol glyphs.
          */
-        fun translateDecSpecialGraphic(c: Char): Char {
-            return when (c) {
-                '`' -> '\u25C6' // ◆ Diamond
-                'a' -> '\u2592' // ▒ Checkerboard
-                'b' -> '\u2409' // ␉ HT
-                'c' -> '\u240C' // ␌ FF
-                'd' -> '\u240D' // ␍ CR
-                'e' -> '\u240A' // ␊ LF
-                'f' -> '\u00B0' // ° Degree
-                'g' -> '\u00B1' // ± Plus/minus
-                'h' -> '\u2424' // ␤ NL
-                'i' -> '\u240B' // ␋ VT
-                'j' -> '\u2518' // ┘ Lower-right corner
-                'k' -> '\u2510' // ┐ Upper-right corner
-                'l' -> '\u250C' // ┌ Upper-left corner
-                'm' -> '\u2514' // └ Lower-left corner
-                'n' -> '\u253C' // ┼ Crossing lines
-                'o' -> '\u23BA' // ⎺ Scan line 1
-                'p' -> '\u23BB' // ⎻ Scan line 3
-                'q' -> '\u2500' // ─ Horizontal line
-                'r' -> '\u23BC' // ⎼ Scan line 7
-                's' -> '\u23BD' // ⎽ Scan line 9
-                't' -> '\u251C' // ├ Left tee
-                'u' -> '\u2524' // ┤ Right tee
-                'v' -> '\u2534' // ┴ Bottom tee
-                'w' -> '\u252C' // ┬ Top tee
-                'x' -> '\u2502' // │ Vertical line
-                'y' -> '\u2264' // ≤ Less than or equal
-                'z' -> '\u2265' // ≥ Greater than or equal
-                '{' -> '\u03C0' // π Pi
-                '|' -> '\u2260' // ≠ Not equal
-                '}' -> '\u00A3' // £ UK pound
-                '~' -> '\u00B7' // · Centered dot
-                else -> c
-            }
+        fun translateDecSpecialGraphic(c: Char): Char = when (c) {
+            '`' -> '\u25C6' // ◆ Diamond
+            'a' -> '\u2592' // ▒ Checkerboard
+            'b' -> '\u2409' // ␉ HT
+            'c' -> '\u240C' // ␌ FF
+            'd' -> '\u240D' // ␍ CR
+            'e' -> '\u240A' // ␊ LF
+            'f' -> '\u00B0' // ° Degree
+            'g' -> '\u00B1' // ± Plus/minus
+            'h' -> '\u2424' // ␤ NL
+            'i' -> '\u240B' // ␋ VT
+            'j' -> '\u2518' // ┘ Lower-right corner
+            'k' -> '\u2510' // ┐ Upper-right corner
+            'l' -> '\u250C' // ┌ Upper-left corner
+            'm' -> '\u2514' // └ Lower-left corner
+            'n' -> '\u253C' // ┼ Crossing lines
+            'o' -> '\u23BA' // ⎺ Scan line 1
+            'p' -> '\u23BB' // ⎻ Scan line 3
+            'q' -> '\u2500' // ─ Horizontal line
+            'r' -> '\u23BC' // ⎼ Scan line 7
+            's' -> '\u23BD' // ⎽ Scan line 9
+            't' -> '\u251C' // ├ Left tee
+            'u' -> '\u2524' // ┤ Right tee
+            'v' -> '\u2534' // ┴ Bottom tee
+            'w' -> '\u252C' // ┬ Top tee
+            'x' -> '\u2502' // │ Vertical line
+            'y' -> '\u2264' // ≤ Less than or equal
+            'z' -> '\u2265' // ≥ Greater than or equal
+            '{' -> '\u03C0' // π Pi
+            '|' -> '\u2260' // ≠ Not equal
+            '}' -> '\u00A3' // £ UK pound
+            '~' -> '\u00B7' // · Centered dot
+            else -> c
         }
     }
 
@@ -802,6 +802,7 @@ class TerminalBuffer(
 
     // Dirty row tracking & 60fps batched reactive version counter
     var dirtyRows = BooleanArray(rows) { true }
+
     @Volatile
     var bufferVersion: Long = 0L
 
@@ -810,11 +811,14 @@ class TerminalBuffer(
 
     // 60fps UI frame batching & DECSET 2026 synchronized output state
     private val frameBatchScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+
     @Volatile
     private var lastUiFrameDispatchMs: Long = 0L
+
     @Volatile
     private var hasPendingUiFrame: Boolean = false
     private var scheduledFrameJob: Job? = null
+
     @Volatile
     private var syncOutputStartedAtMs: Long = 0L
     private var syncOutputTimeoutJob: Job? = null
@@ -868,7 +872,14 @@ class TerminalBuffer(
         get() = if (originMode) scrollTop.coerceIn(0, (rows - 1).coerceAtLeast(0)) else 0
 
     val effectiveMaxRow: Int
-        get() = if (originMode) scrollBottom.coerceIn(effectiveMinRow, (rows - 1).coerceAtLeast(0)) else (rows - 1).coerceAtLeast(0)
+        get() = if (originMode) {
+            scrollBottom.coerceIn(
+                effectiveMinRow,
+                (rows - 1).coerceAtLeast(0)
+            )
+        } else {
+            (rows - 1).coerceAtLeast(0)
+        }
 
     // Dynamically tracked cell & viewport pixel dimensions for XTWINOPS (CSI 14/16/18 t) and OSC 1337 ReportCellSize
     @Volatile
@@ -1160,13 +1171,9 @@ class TerminalBuffer(
     // Rich OSC protocol state (OSC 7501, 3008, 21337, 1337, 133, 99, 88, 52, 9;4)
     val oscState = TerminalOscState()
 
-    private fun createPrimitiveScreen(cols: Int, rows: Int): Array<PrimitiveTerminalRow> {
-        return Array(rows) { PrimitiveTerminalRow(cols) }
-    }
+    private fun createPrimitiveScreen(cols: Int, rows: Int): Array<PrimitiveTerminalRow> = Array(rows) { PrimitiveTerminalRow(cols) }
 
-    private fun activeScreen(): Array<PrimitiveTerminalRow> {
-        return if (isAlternateBuffer) alternateScreen else primaryScreen
-    }
+    private fun activeScreen(): Array<PrimitiveTerminalRow> = if (isAlternateBuffer) alternateScreen else primaryScreen
 
     fun recordUserInput() {
         lastInputTimestamp = System.currentTimeMillis()
@@ -1679,7 +1686,13 @@ class TerminalBuffer(
                     }
 
                     val isSupplementary = mappedCodePoint > 0xFFFF
-                    val leadChar = if (isSupplementary) Character.highSurrogate(mappedCodePoint) else mappedCodePoint.toChar()
+                    val leadChar = if (isSupplementary) {
+                        Character.highSurrogate(
+                            mappedCodePoint
+                        )
+                    } else {
+                        mappedCodePoint.toChar()
+                    }
                     val graphemeStr = if (isSupplementary) String(Character.toChars(mappedCodePoint)) else null
 
                     val currentLinkId = activeHyperlinkId

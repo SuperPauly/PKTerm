@@ -5,7 +5,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,7 +51,6 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -129,16 +126,22 @@ fun MacroManagerScreen(
     ) { uri ->
         if (uri != null) {
             runCatching {
-                val text = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                val text = context.contentResolver.openInputStream(
+                    uri
+                )?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                 if (!text.isNullOrBlank()) {
                     val res = ShortcutsYamlManager.importYamlString(context, text)
                     res.onSuccess { count ->
-                        Toast.makeText(context, "Imported $count shortcuts into shortcuts.yml", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            "Imported $count shortcuts into shortcuts.yml",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }.onFailure { err ->
                         Toast.makeText(context, "YAML Import Error: ${err.message}", Toast.LENGTH_LONG).show()
-                    }
+                    }.let {}
                 }
-            }
+            }.let {}
         }
     }
 
@@ -152,7 +155,7 @@ fun MacroManagerScreen(
                     it.write(yaml)
                 }
                 Toast.makeText(context, "Exported shortcuts.yml successfully", Toast.LENGTH_SHORT).show()
-            }
+            }.let {}
         }
     }
 
@@ -295,8 +298,19 @@ fun MacroManagerScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search by plain-text name, shortcut (Ctrl+R), or snippet...", fontSize = 12.5.sp) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                placeholder = {
+                    Text(
+                        "Search by plain-text name, shortcut (Ctrl+R), or snippet...",
+                        fontSize = 12.5.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -454,7 +468,7 @@ fun MacroManagerScreen(
                     showYamlImportExportDialog = false
                 }.onFailure { err ->
                     Toast.makeText(context, "Invalid YAML: ${err.message}", Toast.LENGTH_LONG).show()
-                }
+                }.let {}
             },
             onShareYaml = {
                 val yaml = ShortcutsYamlManager.exportYamlString()
@@ -630,10 +644,11 @@ private fun CreateOrEditShortcutDialog(
     var type by remember { mutableStateOf(initialEntry?.type ?: ShortcutPayloadType.SNIPPET) }
     var category by remember {
         mutableStateOf(
-            if ((initialEntry?.type ?: ShortcutPayloadType.SNIPPET) == ShortcutPayloadType.ACTION)
+            if ((initialEntry?.type ?: ShortcutPayloadType.SNIPPET) == ShortcutPayloadType.ACTION) {
                 PaletteCategory.IN_APP
-            else
+            } else {
                 PaletteCategory.IN_SERVER
+            }
         )
     }
     var shortcut by remember { mutableStateOf(initialEntry?.shortcut ?: "") }
@@ -768,7 +783,11 @@ private fun CreateOrEditShortcutDialog(
                                 onValueChange = {},
                                 readOnly = true,
                                 label = { Text("Select In-App Action") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = actionDropdownExpanded) },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(
+                                        expanded = actionDropdownExpanded
+                                    )
+                                },
                                 modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                             )
                             ExposedDropdownMenu(
@@ -780,7 +799,11 @@ private fun CreateOrEditShortcutDialog(
                                         text = {
                                             Column {
                                                 Text(act.title, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                                                Text(act.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    act.description,
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                             }
                                         },
                                         onClick = {
@@ -806,7 +829,11 @@ private fun CreateOrEditShortcutDialog(
                                 onValueChange = {},
                                 readOnly = true,
                                 label = { Text("Choose from ANSI Keycode Reference") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = ansiDropdownExpanded) },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(
+                                        expanded = ansiDropdownExpanded
+                                    )
+                                },
                                 modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                             )
                             ExposedDropdownMenu(
@@ -817,8 +844,17 @@ private fun CreateOrEditShortcutDialog(
                                     DropdownMenuItem(
                                         text = {
                                             Column {
-                                                Text("${ansi.codeId} (${ansi.escapedSequence})", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp)
-                                                Text("${ansi.label} • ${ansi.description}", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    "${ansi.codeId} (${ansi.escapedSequence})",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.5.sp
+                                                )
+                                                Text(
+                                                    "${ansi.label} • ${ansi.description}",
+                                                    fontSize = 10.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                             }
                                         },
                                         onClick = {
@@ -925,12 +961,15 @@ private fun AnsiKeycodeReferenceDialog(
     var filterQuery by remember { mutableStateOf("") }
     val filteredCatalog = remember(filterQuery) {
         val q = filterQuery.trim().lowercase()
-        if (q.isEmpty()) ShortcutsYamlManager.ansiKeycodeCatalog
-        else ShortcutsYamlManager.ansiKeycodeCatalog.filter {
-            it.codeId.lowercase().contains(q) ||
-                it.label.lowercase().contains(q) ||
-                it.description.lowercase().contains(q) ||
-                it.category.lowercase().contains(q)
+        if (q.isEmpty()) {
+            ShortcutsYamlManager.ansiKeycodeCatalog
+        } else {
+            ShortcutsYamlManager.ansiKeycodeCatalog.filter {
+                it.codeId.lowercase().contains(q) ||
+                    it.label.lowercase().contains(q) ||
+                    it.description.lowercase().contains(q) ||
+                    it.category.lowercase().contains(q)
+            }
         }
     }
 

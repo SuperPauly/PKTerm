@@ -114,7 +114,9 @@ class Phase22GoldenAndFeaturesTest {
             append("\u001b]133;C;cmdline=claude --fix\u0007")
             // 4. Parent agent working, sub-agent blocked on permission via OSC 7501 v0.4 (colon-delimited, Base64 title/msg)
             append("\u001b]7501;state=working:id=claude:app=claude-code:title=$titleWorkingB64:progress=60\u0007")
-            append("\u001b]7501;state=blocked:id=claude/sub-bash:kind=permission:title=$titleBlockedB64:msg=$msgBlockedB64\u0007")
+            append(
+                "\u001b]7501;state=blocked:id=claude/sub-bash:kind=permission:title=$titleBlockedB64:msg=$msgBlockedB64\u0007"
+            )
             // 5. ConEmu OSC 9;4 progress bar + OSC 88 session resume spec + OSC 52 clipboard read request
             append("\u001b]9;4;1;60\u0007")
             append("\u001b]88;arm;id=tmux-ade;cmd=tmux attach -t ade;cwd=/workspace/vtneo;label=ADE Tmux\u0007")
@@ -321,7 +323,9 @@ class Phase22GoldenAndFeaturesTest {
         // Row 1: TUI TrueColor near-white fg (\e[38;2;248;250;252m) on dark gray bg (\e[48;2;15;20;25m)
         // Row 2: TUI muted gray comment (\e[38;2;100;116;139m)
         parser.processString("\u001b[32m+ 4 commands\u001b[0m \u001b[91mError: HTTP 502\u001b[0m\r\n")
-        parser.processString("\u001b[38;2;248;250;252;48;2;15;20;25mAdded lib/speech-debug.aar to .gitignore\u001b[0m\r\n")
+        parser.processString(
+            "\u001b[38;2;248;250;252;48;2;15;20;25mAdded lib/speech-debug.aar to .gitignore\u001b[0m\r\n"
+        )
         parser.processString("\u001b[38;2;100;116;139mBuild . oneprovider/gpt-6-sol . 1m 19s\u001b[0m")
 
         // Verify initial row 0 cell 0 has Aztec ANSI 2 (green)
@@ -393,16 +397,20 @@ class Phase22GoldenAndFeaturesTest {
         assertTrue(restoredCustom.terminalOnly)
 
         // Verify mutually exclusive scope: Action -> IN_APP, ANSI/Snippet -> IN_SERVER
-        assertTrue(parsedEntries.all { entry ->
-            if (entry.type == com.example.data.shortcuts.ShortcutPayloadType.ACTION) {
-                entry.resolvedScope == com.example.data.shortcuts.PaletteCategory.IN_APP
-            } else {
-                entry.resolvedScope == com.example.data.shortcuts.PaletteCategory.IN_SERVER
+        assertTrue(
+            parsedEntries.all { entry ->
+                if (entry.type == com.example.data.shortcuts.ShortcutPayloadType.ACTION) {
+                    entry.resolvedScope == com.example.data.shortcuts.PaletteCategory.IN_APP
+                } else {
+                    entry.resolvedScope == com.example.data.shortcuts.PaletteCategory.IN_SERVER
+                }
             }
-        })
+        )
 
         // 4. Verify ANSI keycode resolution (both symbolic catalog ID and raw escaped sequence)
-        val splitRightBytes = com.example.data.shortcuts.ShortcutsYamlManager.resolveAnsiPayloadBytes("TMUX_SPLIT_RIGHT")
+        val splitRightBytes = com.example.data.shortcuts.ShortcutsYamlManager.resolveAnsiPayloadBytes(
+            "TMUX_SPLIT_RIGHT"
+        )
         org.junit.Assert.assertArrayEquals(byteArrayOf(0x02, '%'.code.toByte()), splitRightBytes)
 
         val rawEscBytes = com.example.data.shortcuts.ShortcutsYamlManager.resolveAnsiPayloadBytes("\\x1b[A")
@@ -411,9 +419,15 @@ class Phase22GoldenAndFeaturesTest {
         // 5. Verify context-aware filtering: when terminal is NOT open, In-Server commands are hidden,
         // while global In-App actions (like Open Settings, New Local Terminal) remain visible
         val visibleWhenTerminalClosed = parsedEntries.filter { it.isVisibleInContext(isTerminalOpen = false) }
-        assertTrue(visibleWhenTerminalClosed.any { it.output == com.example.data.shortcuts.InAppActionId.NEW_TERMINAL.actionId })
-        assertTrue(visibleWhenTerminalClosed.any { it.output == com.example.data.shortcuts.InAppActionId.OPEN_SETTINGS.actionId })
-        assertTrue(visibleWhenTerminalClosed.all { it.resolvedScope == com.example.data.shortcuts.PaletteCategory.IN_APP })
+        assertTrue(
+            visibleWhenTerminalClosed.any { it.output == com.example.data.shortcuts.InAppActionId.NEW_TERMINAL.actionId }
+        )
+        assertTrue(
+            visibleWhenTerminalClosed.any { it.output == com.example.data.shortcuts.InAppActionId.OPEN_SETTINGS.actionId }
+        )
+        assertTrue(
+            visibleWhenTerminalClosed.all { it.resolvedScope == com.example.data.shortcuts.PaletteCategory.IN_APP }
+        )
 
         // 6. Verify plain-text search & keyboard chord matching
         val splitMatches = parsedEntries.filter { it.matchesSearch("split") }
@@ -431,6 +445,3 @@ class Phase22GoldenAndFeaturesTest {
         assertEquals("Split Right", matchedByChord?.name)
     }
 }
-
-
-

@@ -502,7 +502,11 @@ fun CopyOutputSheet(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         TextButton(
                                             onClick = {
-                                                copyToClipboard(context, "Link Text", link.displayText.ifBlank { link.uri })
+                                                copyToClipboard(
+                                                    context,
+                                                    "Link Text",
+                                                    link.displayText.ifBlank { link.uri }
+                                                )
                                             }
                                         ) {
                                             Text("Copy Text", fontSize = 10.5.sp)

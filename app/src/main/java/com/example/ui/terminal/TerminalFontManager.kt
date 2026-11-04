@@ -81,9 +81,7 @@ enum class UiScalePreset(
     );
 
     companion object {
-        fun fromId(id: String?): UiScalePreset {
-            return entries.find { it.id.equals(id, ignoreCase = true) } ?: XSMALL
-        }
+        fun fromId(id: String?): UiScalePreset = entries.find { it.id.equals(id, ignoreCase = true) } ?: XSMALL
     }
 }
 
@@ -291,7 +289,9 @@ object TerminalFontManager {
 
             val lowerName = fileName!!.lowercase()
             if (!lowerName.endsWith(".ttf") && !lowerName.endsWith(".otf")) {
-                return Result.failure(IllegalArgumentException("Selected file must be a TrueType (.ttf) or OpenType (.otf) font"))
+                return Result.failure(
+                    IllegalArgumentException("Selected file must be a TrueType (.ttf) or OpenType (.otf) font")
+                )
             }
 
             val fontsDir = File(context.filesDir, "terminal_fonts")

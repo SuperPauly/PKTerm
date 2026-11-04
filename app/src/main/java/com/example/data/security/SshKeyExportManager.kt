@@ -54,12 +54,10 @@ object SshKeyExportManager {
     /**
      * Decrypts the stored hardware-backed private key PEM from an [SshKeyEntity].
      */
-    fun decryptStoredPrivateKey(keyEntity: SshKeyEntity): String {
-        return try {
-            KeystoreManager.decrypt(keyEntity.encryptedPrivateKey).trim()
-        } catch (e: Exception) {
-            throw IllegalStateException("Failed to decrypt stored key '${keyEntity.name}': ${e.message}", e)
-        }
+    fun decryptStoredPrivateKey(keyEntity: SshKeyEntity): String = try {
+        KeystoreManager.decrypt(keyEntity.encryptedPrivateKey).trim()
+    } catch (e: Exception) {
+        throw IllegalStateException("Failed to decrypt stored key '${keyEntity.name}': ${e.message}", e)
     }
 
     /**
@@ -125,7 +123,9 @@ object SshKeyExportManager {
         for (host in hosts) {
             val plainSecret = if (host.encryptedSecret.isNotEmpty()) {
                 runCatching { KeystoreManager.decrypt(host.encryptedSecret) }.getOrDefault("")
-            } else ""
+            } else {
+                ""
+            }
             val hostObj = JSONObject().apply {
                 put("id", host.id)
                 put("label", host.label)
@@ -183,9 +183,7 @@ object SshKeyExportManager {
         return trimmed.startsWith("{") && trimmed.contains(BUNDLE_FORMAT_ID)
     }
 
-    fun isEncryptedPemBlock(rawInput: String): Boolean {
-        return rawInput.trim().startsWith(ENCRYPTED_PEM_HEADER)
-    }
+    fun isEncryptedPemBlock(rawInput: String): Boolean = rawInput.trim().startsWith(ENCRYPTED_PEM_HEADER)
 
     /**
      * Parses any supported import payload including both keys and optional saved server host profiles.
@@ -391,12 +389,10 @@ object SshKeyExportManager {
         )
     }
 
-    private fun inferKeyTypeFromPem(pem: String): String {
-        return when {
-            pem.contains("ED25519", ignoreCase = true) -> "Ed25519 (256-bit)"
-            pem.contains("EC", ignoreCase = true) -> "ECDSA"
-            else -> "RSA"
-        }
+    private fun inferKeyTypeFromPem(pem: String): String = when {
+        pem.contains("ED25519", ignoreCase = true) -> "Ed25519 (256-bit)"
+        pem.contains("EC", ignoreCase = true) -> "ECDSA"
+        else -> "RSA"
     }
 
     private fun encryptStringWithPassphrase(plaintext: String, passphrase: String): JSONObject {
@@ -427,23 +423,21 @@ object SshKeyExportManager {
         ciphertextBase64: String,
         iterations: Int,
         passphrase: String
-    ): String {
-        return try {
-            val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
-            val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
-            val ciphertext = Base64.decode(ciphertextBase64, Base64.NO_WRAP)
+    ): String = try {
+        val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
+        val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
+        val ciphertext = Base64.decode(ciphertextBase64, Base64.NO_WRAP)
 
-            val keySpec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_LENGTH_BITS)
-            val factory = SecretKeyFactory.getInstance(PBKDF2_ALGORITHM)
-            val secretBytes = factory.generateSecret(keySpec).encoded
-            val secretKey = SecretKeySpec(secretBytes, "AES")
+        val keySpec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_LENGTH_BITS)
+        val factory = SecretKeyFactory.getInstance(PBKDF2_ALGORITHM)
+        val secretBytes = factory.generateSecret(keySpec).encoded
+        val secretKey = SecretKeySpec(secretBytes, "AES")
 
-            val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
-            val plainBytes = cipher.doFinal(ciphertext)
-            String(plainBytes, Charsets.UTF_8)
-        } catch (e: Exception) {
-            throw IllegalArgumentException("Invalid passphrase or corrupted encrypted key data", e)
-        }
+        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+        val plainBytes = cipher.doFinal(ciphertext)
+        String(plainBytes, Charsets.UTF_8)
+    } catch (e: Exception) {
+        throw IllegalArgumentException("Invalid passphrase or corrupted encrypted key data", e)
     }
 }

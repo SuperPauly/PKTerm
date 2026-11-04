@@ -10,13 +10,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.unit.Velocity
 import com.example.kitty.ResolvedHyperlink
 import com.example.kitty.TerminalBuffer
-import kotlinx.coroutines.coroutineScope
 
 /**
  * Callbacks for the unified terminal gesture controller.
@@ -207,8 +204,14 @@ fun Modifier.terminalGestureController(
                     pointer.consume()
                 } else if (hasMoved) {
                     if (isMouseActive && TerminalMouseReporter.shouldReportDrag(mouseMode)) {
-                        val touchCol = (pointer.position.x / cellWidth).toInt().coerceIn(0, (buffer.cols - 1).coerceAtLeast(0))
-                        val touchRow = (pointer.position.y / cellHeight).toInt().coerceIn(0, (buffer.rows - 1).coerceAtLeast(0))
+                        val touchCol = (pointer.position.x / cellWidth).toInt().coerceIn(
+                            0,
+                            (buffer.cols - 1).coerceAtLeast(0)
+                        )
+                        val touchRow = (pointer.position.y / cellHeight).toInt().coerceIn(
+                            0,
+                            (buffer.rows - 1).coerceAtLeast(0)
+                        )
                         callbacks.onMouseDrag(TerminalMouseReporter.BUTTON_LEFT, touchCol + 1, touchRow + 1)
                         pointer.consume()
                     } else if (!isMouseActive) {
@@ -219,8 +222,14 @@ fun Modifier.terminalGestureController(
                         val rowsScrolled = (scrollRemainderPx / cellHeight).toInt()
                         if (rowsScrolled != 0) {
                             scrollRemainderPx -= rowsScrolled * cellHeight
-                            val touchCol = ((pointer.position.x / cellWidth).toInt() + 1).coerceIn(1, buffer.cols.coerceAtLeast(1))
-                            val touchRow = ((pointer.position.y / cellHeight).toInt() + 1).coerceIn(1, buffer.rows.coerceAtLeast(1))
+                            val touchCol = ((pointer.position.x / cellWidth).toInt() + 1).coerceIn(
+                                1,
+                                buffer.cols.coerceAtLeast(1)
+                            )
+                            val touchRow = ((pointer.position.y / cellHeight).toInt() + 1).coerceIn(
+                                1,
+                                buffer.rows.coerceAtLeast(1)
+                            )
                             callbacks.onScroll(rowsScrolled, touchCol, touchRow)
                         }
                         pointer.consume()

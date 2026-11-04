@@ -13,9 +13,7 @@ enum class AccelerationMode(val id: String, val displayName: String) {
     NPU_NNAPI("nnapi", "NPU / NNAPI (Tensor TPU / Hexagon)");
 
     companion object {
-        fun fromId(id: String): AccelerationMode {
-            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: AUTO
-        }
+        fun fromId(id: String): AccelerationMode = entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: AUTO
     }
 }
 
@@ -29,9 +27,7 @@ enum class CpuCorePreference(val id: String, val displayName: String, val thread
     QUAD("4", "4 Cores (High Performance / Pixel 8 Pro)", 4);
 
     companion object {
-        fun fromId(id: String): CpuCorePreference {
-            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: AUTO
-        }
+        fun fromId(id: String): CpuCorePreference = entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: AUTO
     }
 }
 
@@ -42,7 +38,8 @@ data class SpeechEngineConfig(
     val accelerationMode: AccelerationMode = AccelerationMode.AUTO,
     val corePreference: CpuCorePreference = CpuCorePreference.AUTO,
     val enablePcecPunctuation: Boolean = true,
-    val streamingCommitFrames: Int = 16 // 16 frames = 1.28s low latency
+    // 16 frames = 1.28s low latency
+    val streamingCommitFrames: Int = 16
 ) {
     /**
      * Resolves the actual thread count to pass to LiteRT Interpreter.Options.setNumThreads().

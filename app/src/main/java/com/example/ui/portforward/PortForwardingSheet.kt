@@ -66,7 +66,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.ssh.PortForwardDirection
-import com.example.data.ssh.PortForwardRule
 import com.example.data.ssh.PortForwardValidator
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.SessionTab
@@ -189,8 +188,8 @@ fun PortForwardingSheet(
                                     errorMessage = err.message
                                 }.onSuccess {
                                     errorMessage = null
-                                }
-                            }
+                                }.let {}
+                            }.let {}
                         },
                         label = { Text(preset.label, fontSize = 11.sp) },
                         modifier = Modifier.testTag("port_preset_${preset.port}")
@@ -239,7 +238,11 @@ fun PortForwardingSheet(
                         OutlinedTextField(
                             value = bindPortInput,
                             onValueChange = { bindPortInput = it.filter { ch -> ch.isDigit() } },
-                            label = { Text(if (selectedDirection == PortForwardDirection.LOCAL) "Local Port" else "Remote Port") },
+                            label = {
+                                Text(
+                                    if (selectedDirection == PortForwardDirection.LOCAL) "Local Port" else "Remote Port"
+                                )
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier
@@ -316,9 +319,10 @@ fun PortForwardingSheet(
                                             }
                                         }
                                         .onFailure { err -> errorMessage = err.message }
+                                        .let {}
                                 }.onFailure { err ->
                                     errorMessage = err.message
-                                }
+                                }.let {}
                             },
                             modifier = Modifier.testTag("port_add_rule_button")
                         ) {
@@ -398,7 +402,11 @@ fun PortForwardingSheet(
                                             onClick = { previewUrl = localUrl },
                                             modifier = Modifier.testTag("port_preview_button_${rule.assignedPort}")
                                         ) {
-                                            Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Icon(
+                                                Icons.Default.Language,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp)
+                                            )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text("Preview", fontSize = 11.sp)
                                         }
@@ -473,7 +481,11 @@ fun PortForwardingSheet(
                                         onClick = { webViewReloadTick++ },
                                         modifier = Modifier.size(28.dp)
                                     ) {
-                                        Icon(Icons.Default.Refresh, contentDescription = "Reload Preview", modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Default.Refresh,
+                                            contentDescription = "Reload Preview",
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                     IconButton(
                                         onClick = {
@@ -484,18 +496,26 @@ fun PortForwardingSheet(
                                                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                         }
                                                     )
-                                                }
+                                                }.let {}
                                             }
                                         },
                                         modifier = Modifier.size(28.dp)
                                     ) {
-                                        Icon(Icons.Default.OpenInBrowser, contentDescription = "Open in Browser", modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Default.OpenInBrowser,
+                                            contentDescription = "Open in Browser",
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                     IconButton(
                                         onClick = { previewUrl = null },
                                         modifier = Modifier.size(28.dp)
                                     ) {
-                                        Icon(Icons.Default.Close, contentDescription = "Close Preview", modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Close Preview",
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                 }
                             }

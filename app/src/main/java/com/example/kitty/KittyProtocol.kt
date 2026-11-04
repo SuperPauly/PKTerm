@@ -280,9 +280,7 @@ object KittyProtocol {
             }
         }
 
-        fun isFlagSet(flag: Int): Boolean {
-            return (currentFlags and flag) != 0
-        }
+        fun isFlagSet(flag: Int): Boolean = (currentFlags and flag) != 0
 
         fun reset() {
             flagStack.clear()

@@ -1,6 +1,5 @@
 package com.example.ui.terminal
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -9,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +15,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,25 +31,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -87,12 +79,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.db.AppDatabase
-import com.example.data.model.SavedSessionEntity
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.SessionTab
 import com.example.data.ssh.SshConnectionStatus
-import com.example.theme.RainglowTheme
-import com.example.theme.RainglowThemes
 import com.example.ui.components.ThemeSelectorSheet
 import kotlinx.coroutines.launch
 
@@ -413,7 +402,13 @@ private fun SessionTabItem(
     }
 
     val animatedBgColor by animateColorAsState(
-        targetValue = if (isActive) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+        targetValue = if (isActive) {
+            MaterialTheme.colorScheme.surface
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                alpha = 0.5f
+            )
+        },
         label = "tab_bg"
     )
 
@@ -422,7 +417,14 @@ private fun SessionTabItem(
         color = animatedBgColor,
         shape = RoundedCornerShape(8.dp),
         shadowElevation = if (isActive) 2.dp else 0.dp,
-        border = if (isActive) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)) else null,
+        border = if (isActive) {
+            androidx.compose.foundation.BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+            )
+        } else {
+            null
+        },
         modifier = Modifier
             .height(34.dp)
             .widthIn(min = 120.dp, max = 200.dp)
@@ -520,7 +522,13 @@ private fun SessionTabItem(
                 ) {
                     DropdownMenuItem(
                         text = { Text("Rename Tab") },
-                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
                         onClick = {
                             menuExpanded = false
                             onRename()
@@ -528,7 +536,13 @@ private fun SessionTabItem(
                     )
                     DropdownMenuItem(
                         text = { Text("Duplicate Tab") },
-                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
                         onClick = {
                             menuExpanded = false
                             onDuplicate()
@@ -536,7 +550,13 @@ private fun SessionTabItem(
                     )
                     DropdownMenuItem(
                         text = { Text("Theme: ${tab.theme.name}") },
-                        leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Palette,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
                         onClick = {
                             menuExpanded = false
                             onOpenTheme()
@@ -545,7 +565,13 @@ private fun SessionTabItem(
                     if (index > 0) {
                         DropdownMenuItem(
                             text = { Text("Move Left") },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
                             onClick = {
                                 menuExpanded = false
                                 onMoveLeft()
@@ -555,7 +581,13 @@ private fun SessionTabItem(
                     if (index < totalTabs - 1) {
                         DropdownMenuItem(
                             text = { Text("Move Right") },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
                             onClick = {
                                 menuExpanded = false
                                 onMoveRight()
@@ -564,7 +596,14 @@ private fun SessionTabItem(
                     }
                     DropdownMenuItem(
                         text = { Text("Close Tab", color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = { Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp)) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
                         onClick = {
                             menuExpanded = false
                             onClose()
@@ -610,11 +649,14 @@ fun TabOverviewSheet(
     var searchQuery by remember { mutableStateOf("") }
 
     val filteredTabs = remember(tabs, searchQuery) {
-        if (searchQuery.isBlank()) tabs
-        else tabs.filter {
-            it.title.contains(searchQuery, ignoreCase = true) ||
-                it.host?.host?.contains(searchQuery, ignoreCase = true) == true ||
-                it.host?.username?.contains(searchQuery, ignoreCase = true) == true
+        if (searchQuery.isBlank()) {
+            tabs
+        } else {
+            tabs.filter {
+                it.title.contains(searchQuery, ignoreCase = true) ||
+                    it.host?.host?.contains(searchQuery, ignoreCase = true) == true ||
+                    it.host?.username?.contains(searchQuery, ignoreCase = true) == true
+            }
         }
     }
 
@@ -732,8 +774,11 @@ private fun SessionOverviewCard(
                 if (snippetLines.size >= 3) break
             }
         }
-        if (snippetLines.isEmpty()) "Terminal ready. (No output buffered)"
-        else snippetLines.joinToString("\n")
+        if (snippetLines.isEmpty()) {
+            "Terminal ready. (No output buffered)"
+        } else {
+            snippetLines.joinToString("\n")
+        }
     }
 
     Card(
@@ -741,7 +786,14 @@ private fun SessionOverviewCard(
         colors = CardDefaults.cardColors(
             containerColor = if (isActive) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceContainer
         ),
-        border = if (isActive) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = if (isActive) {
+            androidx.compose.foundation.BorderStroke(
+                2.dp,
+                MaterialTheme.colorScheme.primary
+            )
+        } else {
+            androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        },
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -786,13 +838,22 @@ private fun SessionOverviewCard(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     IconButton(onClick = onDuplicate, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate tab", modifier = Modifier.size(15.dp))
+                        Icon(
+                            Icons.Default.ContentCopy,
+                            contentDescription = "Duplicate tab",
+                            modifier = Modifier.size(15.dp)
+                        )
                     }
                     IconButton(onClick = onRename, modifier = Modifier.size(28.dp)) {
                         Icon(Icons.Default.Edit, contentDescription = "Rename tab", modifier = Modifier.size(15.dp))
                     }
                     IconButton(onClick = onClose, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Close tab", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Close tab",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(15.dp)
+                        )
                     }
                 }
             }
@@ -885,7 +946,11 @@ fun QuickConnectSheet(
             ) {
                 Column {
                     Text("New Session Tab", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("Select a saved profile to open in a new tab", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "Select a saved profile to open in a new tab",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Close")
@@ -922,8 +987,12 @@ fun QuickConnectSheet(
                             onClick = {
                                 scope.launch {
                                     val privKey = if (associatedKey != null) {
-                                        com.example.data.security.KeystoreManager.decrypt(associatedKey.encryptedPrivateKey)
-                                    } else null
+                                        com.example.data.security.KeystoreManager.decrypt(
+                                            associatedKey.encryptedPrivateKey
+                                        )
+                                    } else {
+                                        null
+                                    }
 
                                     sessionManager.connectToHost(
                                         host = session.toSshHost(),
@@ -945,19 +1014,32 @@ fun QuickConnectSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Lan, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                    Icon(
+                                        Icons.Default.Lan,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column {
                                         Text(session.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                        Text("${session.username}@${session.host}:${session.port}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            "${session.username}@${session.host}:${session.port}",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                                 Button(
                                     onClick = {
                                         scope.launch {
                                             val privKey = if (associatedKey != null) {
-                                                com.example.data.security.KeystoreManager.decrypt(associatedKey.encryptedPrivateKey)
-                                            } else null
+                                                com.example.data.security.KeystoreManager.decrypt(
+                                                    associatedKey.encryptedPrivateKey
+                                                )
+                                            } else {
+                                                null
+                                            }
 
                                             sessionManager.connectToHost(
                                                 host = session.toSshHost(),

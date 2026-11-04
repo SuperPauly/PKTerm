@@ -3,7 +3,6 @@ package com.example.kitty
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -41,6 +40,7 @@ object KittyGraphics {
             controlMap["i"]?.toIntOrNull()?.let {
                 imageStore.remove(it)
                 activePlacements.remove(it)
+                Unit
             }
             return null
         }
@@ -65,7 +65,11 @@ object KittyGraphics {
             val format = fullControl["f"] ?: "100" // default PNG (100)
             val bitmap = when (format) {
                 "100" -> BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-                "32" -> decodeRgba(imageBytes, fullControl["s"]?.toIntOrNull() ?: 100, fullControl["v"]?.toIntOrNull() ?: 100)
+                "32" -> decodeRgba(
+                    imageBytes,
+                    fullControl["s"]?.toIntOrNull() ?: 100,
+                    fullControl["v"]?.toIntOrNull() ?: 100
+                )
                 else -> BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
             }
 

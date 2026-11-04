@@ -165,8 +165,14 @@ fun KittyHardwareCanvas(
                 var activeRange: TerminalSelectionRange? = selectionRange
                 detectDragGestures(
                     onDragStart = { startOffset ->
-                        val startCol = (startOffset.x / cellWidth).toInt().coerceIn(0, (buffer.cols - 1).coerceAtLeast(0))
-                        val startRow = (startOffset.y / cellHeight).toInt().coerceIn(0, (buffer.rows - 1).coerceAtLeast(0))
+                        val startCol = (startOffset.x / cellWidth).toInt().coerceIn(
+                            0,
+                            (buffer.cols - 1).coerceAtLeast(0)
+                        )
+                        val startRow = (startOffset.y / cellHeight).toInt().coerceIn(
+                            0,
+                            (buffer.rows - 1).coerceAtLeast(0)
+                        )
                         val startCoord = TerminalCellCoord(row = startRow, col = startCol)
                         val existing = selectionRange
                         if (existing == null) {
@@ -205,8 +211,14 @@ fun KittyHardwareCanvas(
                     },
                     onDrag = { change, _ ->
                         change.consume()
-                        val col = (change.position.x / cellWidth).toInt().coerceIn(0, (buffer.cols - 1).coerceAtLeast(0))
-                        val row = (change.position.y / cellHeight).toInt().coerceIn(0, (buffer.rows - 1).coerceAtLeast(0))
+                        val col = (change.position.x / cellWidth).toInt().coerceIn(
+                            0,
+                            (buffer.cols - 1).coerceAtLeast(0)
+                        )
+                        val row = (change.position.y / cellHeight).toInt().coerceIn(
+                            0,
+                            (buffer.rows - 1).coerceAtLeast(0)
+                        )
                         val newCoord = TerminalCellCoord(row = row, col = col)
                         val current = activeRange ?: TerminalSelectionRange(start = newCoord, end = newCoord)
                         val updated = if (draggingStartHandle) {
@@ -242,8 +254,14 @@ fun KittyHardwareCanvas(
                         val rowsScrolled = (scrollRemainderPx / cellHeight).toInt()
                         if (rowsScrolled != 0) {
                             scrollRemainderPx -= rowsScrolled * cellHeight
-                            val touchCol = ((centroid.x / cellWidth).toInt() + 1).coerceIn(1, buffer.cols.coerceAtLeast(1))
-                            val touchRow = ((centroid.y / cellHeight).toInt() + 1).coerceIn(1, buffer.rows.coerceAtLeast(1))
+                            val touchCol = ((centroid.x / cellWidth).toInt() + 1).coerceIn(
+                                1,
+                                buffer.cols.coerceAtLeast(1)
+                            )
+                            val touchRow = ((centroid.y / cellHeight).toInt() + 1).coerceIn(
+                                1,
+                                buffer.rows.coerceAtLeast(1)
+                            )
                             val action = TerminalGestureController.routeVerticalPan(
                                 pointerCount = 1,
                                 rowsDelta = rowsScrolled,
@@ -259,7 +277,11 @@ fun KittyHardwareCanvas(
                                     onSendRawBytes?.invoke(action.sequence.toByteArray(Charsets.UTF_8))
                                 }
                                 is GestureAction.AlternateScreenScroll -> {
-                                    onAlternateScreenScroll?.invoke(action.rowsDelta, action.col1Based, action.row1Based)
+                                    onAlternateScreenScroll?.invoke(
+                                        action.rowsDelta,
+                                        action.col1Based,
+                                        action.row1Based
+                                    )
                                 }
                                 is GestureAction.LocalScrollbackPan -> {
                                     val maxOffset = buffer.getScrollbackLinesCount()
@@ -272,12 +294,27 @@ fun KittyHardwareCanvas(
                     }
                 }
             }
-            .pointerInput(cellWidth, cellHeight, onHyperlinkTapped, onTap, onSelectionChanged, onSelectionFinished, onSendRawBytes, selectionRange) {
+            .pointerInput(
+                cellWidth,
+                cellHeight,
+                onHyperlinkTapped,
+                onTap,
+                onSelectionChanged,
+                onSelectionFinished,
+                onSendRawBytes,
+                selectionRange
+            ) {
                 detectTapGestures(
                     onDoubleTap = { tapOffset ->
                         val now = System.currentTimeMillis()
-                        val tappedCol = (tapOffset.x / cellWidth).toInt().coerceIn(0, (buffer.cols - 1).coerceAtLeast(0))
-                        val tappedRow = (tapOffset.y / cellHeight).toInt().coerceIn(0, (buffer.rows - 1).coerceAtLeast(0))
+                        val tappedCol = (tapOffset.x / cellWidth).toInt().coerceIn(
+                            0,
+                            (buffer.cols - 1).coerceAtLeast(0)
+                        )
+                        val tappedRow = (tapOffset.y / cellHeight).toInt().coerceIn(
+                            0,
+                            (buffer.rows - 1).coerceAtLeast(0)
+                        )
                         if (now - lastDoubleTapMs < 450L) {
                             // Triple-tap -> select full logical line & auto-copy
                             val lineRange = TerminalSelectionController.selectLineAt(buffer, tappedRow)
@@ -296,8 +333,14 @@ fun KittyHardwareCanvas(
                             onSelectionChanged?.invoke(null)
                             return@detectTapGestures
                         }
-                        val tappedCol = (tapOffset.x / cellWidth).toInt().coerceIn(0, (buffer.cols - 1).coerceAtLeast(0))
-                        val tappedRow = (tapOffset.y / cellHeight).toInt().coerceIn(0, (buffer.rows - 1).coerceAtLeast(0))
+                        val tappedCol = (tapOffset.x / cellWidth).toInt().coerceIn(
+                            0,
+                            (buffer.cols - 1).coerceAtLeast(0)
+                        )
+                        val tappedRow = (tapOffset.y / cellHeight).toInt().coerceIn(
+                            0,
+                            (buffer.rows - 1).coerceAtLeast(0)
+                        )
                         val minTouchRadiusPx = with(density) { 24.dp.toPx() }
                         val colTolerance = kotlin.math.ceil(minTouchRadiusPx / cellWidth).toInt().coerceIn(0, 2)
                         val rowTolerance = kotlin.math.ceil(minTouchRadiusPx / cellHeight).toInt().coerceIn(0, 1)
@@ -572,9 +615,21 @@ fun KittyHardwareCanvas(
 
                     val isInverse = (flags and TerminalBuffer.STYLE_INVERSE) != 0
                     val baseFg = if (isInverse) {
-                        if ((flags and TerminalBuffer.STYLE_HAS_BG) != 0) themePalette.resolveCellBg(rowBg[c]) else defaultBgArgb
+                        if ((flags and TerminalBuffer.STYLE_HAS_BG) != 0) {
+                            themePalette.resolveCellBg(
+                                rowBg[c]
+                            )
+                        } else {
+                            defaultBgArgb
+                        }
                     } else {
-                        if ((flags and TerminalBuffer.STYLE_HAS_FG) != 0) themePalette.resolveCellFg(rowFg[c]) else defaultFgArgb
+                        if ((flags and TerminalBuffer.STYLE_HAS_FG) != 0) {
+                            themePalette.resolveCellFg(
+                                rowFg[c]
+                            )
+                        } else {
+                            defaultFgArgb
+                        }
                     }
                     val cellFg = if ((flags and TerminalBuffer.STYLE_DIM) != 0) {
                         val rChan = (((baseFg ushr 16) and 0xFF) * 3) / 5
@@ -691,7 +746,13 @@ fun KittyHardwareCanvas(
                     }
                     CursorStyle.UNDERLINE -> {
                         val lineH = 3f
-                        nativeCanvas.drawRect(cursorX, cursorY + cellHeight - lineH, cursorX + cellWidth, cursorY + cellHeight, bgPaint)
+                        nativeCanvas.drawRect(
+                            cursorX,
+                            cursorY + cellHeight - lineH,
+                            cursorX + cellWidth,
+                            cursorY + cellHeight,
+                            bgPaint
+                        )
                     }
                     CursorStyle.BAR -> {
                         val barW = 2.5f
@@ -752,4 +813,3 @@ fun KittyHardwareCanvas(
         }
     }
 }
-

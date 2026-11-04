@@ -42,9 +42,19 @@ credentials = "1.5.0"
 googleid = "1.1.1"
 jsch = "0.2.21"
 litert = "1.0.1"
+detekt = "1.23.8"
+composeRulesDetekt = "0.4.18"
+spotless = "7.0.2"
+ktlint = "1.5.0"
+konsist = "0.17.3"
+openrewrite = "6.28.0"
+rewriteStaticAnalysis = "1.19.0"
 
 
 [libraries]
+compose-rules-detekt = { group = "io.nlopez.compose.rules", name = "detekt", version.ref = "composeRulesDetekt" }
+konsist = { group = "com.lemonappdev", name = "konsist", version.ref = "konsist" }
+rewrite-static-analysis = { group = "org.openrewrite.recipe", name = "rewrite-static-analysis", version.ref = "rewriteStaticAnalysis" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
@@ -104,6 +114,9 @@ litert-support = { group = "com.google.ai.edge.litert", name = "litert-support",
 
 
 [plugins]
+detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+openrewrite = { id = "org.openrewrite.rewrite", version.ref = "openrewrite" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

@@ -6,6 +6,7 @@ import com.example.kitty.AnsiParser
 import com.example.kitty.KittyProtocol
 import com.example.kitty.TerminalBuffer
 import com.example.theme.RainglowThemes
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -14,7 +15,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import kotlinx.coroutines.flow.first
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -246,7 +246,11 @@ class ExampleRobolectricTest {
         assertNotNull(initialItems)
 
         // Create new local file
-        val newFile = com.example.data.ssh.LocalFileManager.createFile(rootDir, "test_transfer.txt", "Transfer payload content")
+        val newFile = com.example.data.ssh.LocalFileManager.createFile(
+            rootDir,
+            "test_transfer.txt",
+            "Transfer payload content"
+        )
         assertTrue(newFile.exists())
         assertEquals("Transfer payload content", newFile.readText(Charsets.UTF_8))
 
@@ -570,5 +574,3 @@ class ExampleRobolectricTest {
         assertEquals(samplePem2, restoredBundle[1].privateKeyPem)
     }
 }
-
-

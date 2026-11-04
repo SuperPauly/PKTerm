@@ -68,9 +68,27 @@ object NerdFontGlyphRenderer {
             0xE0A1, 0xE0A3 -> {
                 // LN / CN Line/Col symbol ( / )
                 vectorPaint.style = Paint.Style.STROKE
-                canvas.drawLine(xLeft + cellWidth * 0.25f, yTop + cellHeight * 0.22f, xLeft + cellWidth * 0.25f, yTop + cellHeight * 0.78f, vectorPaint)
-                canvas.drawLine(xLeft + cellWidth * 0.25f, yTop + cellHeight * 0.78f, xLeft + cellWidth * 0.75f, yTop + cellHeight * 0.78f, vectorPaint)
-                canvas.drawLine(xLeft + cellWidth * 0.52f, yTop + cellHeight * 0.28f, xLeft + cellWidth * 0.78f, yTop + cellHeight * 0.55f, vectorPaint)
+                canvas.drawLine(
+                    xLeft + cellWidth * 0.25f,
+                    yTop + cellHeight * 0.22f,
+                    xLeft + cellWidth * 0.25f,
+                    yTop + cellHeight * 0.78f,
+                    vectorPaint
+                )
+                canvas.drawLine(
+                    xLeft + cellWidth * 0.25f,
+                    yTop + cellHeight * 0.78f,
+                    xLeft + cellWidth * 0.75f,
+                    yTop + cellHeight * 0.78f,
+                    vectorPaint
+                )
+                canvas.drawLine(
+                    xLeft + cellWidth * 0.52f,
+                    yTop + cellHeight * 0.28f,
+                    xLeft + cellWidth * 0.78f,
+                    yTop + cellHeight * 0.55f,
+                    vectorPaint
+                )
             }
             0xE0A2 -> {
                 // Padlock / Read-only ()

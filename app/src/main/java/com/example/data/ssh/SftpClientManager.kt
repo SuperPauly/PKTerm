@@ -95,23 +95,26 @@ class SftpClientManager(private val getSession: () -> Session?) {
         val totalSize = attrs.size.coerceAtLeast(1L)
         var transferred = 0L
 
-        channel.get(remotePath, object : OutputStream() {
-            override fun write(b: Int) {
-                outputStream.write(b)
-                transferred++
-                progress(transferred.toFloat() / totalSize)
-            }
+        channel.get(
+            remotePath,
+            object : OutputStream() {
+                override fun write(b: Int) {
+                    outputStream.write(b)
+                    transferred++
+                    progress(transferred.toFloat() / totalSize)
+                }
 
-            override fun write(b: ByteArray, off: Int, len: Int) {
-                outputStream.write(b, off, len)
-                transferred += len
-                progress(transferred.toFloat() / totalSize)
-            }
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    outputStream.write(b, off, len)
+                    transferred += len
+                    progress(transferred.toFloat() / totalSize)
+                }
 
-            override fun flush() {
-                outputStream.flush()
+                override fun flush() {
+                    outputStream.flush()
+                }
             }
-        })
+        )
     }
 
     suspend fun uploadFile(

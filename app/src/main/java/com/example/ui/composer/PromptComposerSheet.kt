@@ -103,15 +103,13 @@ object PromptComposerFormatter {
      * Strips embedded bracketed-paste closing sequences (`\u001b[201~`, `\u001b[200~`, and C1 `\u009b201~`)
      * and normalizes CRLF to LF so multi-line prompts remain inside the bracketed paste envelope.
      */
-    fun sanitizeBracketedPasteContent(rawPrompt: String): String {
-        return rawPrompt
-            .replace("\r\n", "\n")
-            .replace('\r', '\n')
-            .replace(BRACKETED_PASTE_END, "")
-            .replace(BRACKETED_PASTE_START, "")
-            .replace("\u009b201~", "")
-            .replace("\u009b200~", "")
-    }
+    fun sanitizeBracketedPasteContent(rawPrompt: String): String = rawPrompt
+        .replace("\r\n", "\n")
+        .replace('\r', '\n')
+        .replace(BRACKETED_PASTE_END, "")
+        .replace(BRACKETED_PASTE_START, "")
+        .replace("\u009b201~", "")
+        .replace("\u009b200~", "")
 
     /**
      * Wraps [rawPrompt] in DEC 2004 bracketed paste sequences `\u001b[200~...\u001b[201~`.
@@ -135,7 +133,7 @@ object PromptComposerFormatter {
         return if (existingPrompt.isBlank()) {
             "@$cleanPath "
         } else if (existingPrompt.endsWith(" ") || existingPrompt.endsWith("\n")) {
-            "${existingPrompt}@$cleanPath "
+            "$existingPrompt@$cleanPath "
         } else {
             "$existingPrompt @$cleanPath "
         }
@@ -386,7 +384,11 @@ fun PromptComposerSheet(
                         .heightIn(min = 48.dp)
                         .testTag("prompt_composer_send_button")
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send Prompt", modifier = Modifier.size(16.dp))
+                    Icon(
+                        Icons.AutoMirrored.Filled.Send,
+                        contentDescription = "Send Prompt",
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Send Bracketed Paste")
                 }

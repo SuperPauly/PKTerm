@@ -36,7 +36,7 @@ android {
     val overrideVersionCode = providers.gradleProperty("versionCodeOverride").orNull?.toIntOrNull()
     val resolvedVersionCode = maxOf(overrideVersionCode ?: fileVersionCode, 100)
     versionCode = resolvedVersionCode
-    versionName = "1.${resolvedVersionCode}.0"
+    versionName = "1.$resolvedVersionCode.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -48,14 +48,14 @@ android {
   // and updating Android apps in AI Studio.
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
+      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "$rootDir/my-upload-key.jks"
       storeFile = file(keystorePath)
       storePassword = System.getenv("STORE_PASSWORD")
       keyAlias = "upload"
       keyPassword = System.getenv("KEY_PASSWORD")
     }
     create("debugConfig") {
-      storeFile = file("${rootDir}/debug.keystore")
+      storeFile = file("$rootDir/debug.keystore")
       storePassword = "android"
       keyAlias = "androiddebugkey"
       keyPassword = "android"
@@ -105,12 +105,49 @@ android {
       excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
     }
   }
+  lint {
+    abortOnError = true
+    warningsAsErrors = false
+    checkReleaseBuilds = false
+    textReport = true
+    sarifReport = true
+    htmlReport = false
+    baseline = file("lint-baseline.xml")
+    error += setOf(
+      "LaunchDuringComposition",
+      "WrongConstant",
+      "NewApi",
+      "InlinedApi",
+      "ExportedService",
+      "ExportedReceiver",
+      "ExportedContentProvider",
+      "SetJavaScriptEnabled",
+      "CustomX509TrustManager",
+    )
+  }
+}
+
+kotlin {
+  compilerOptions {
+    allWarningsAsErrors.set(true)
+    freeCompilerArgs.addAll(
+      "-Xjsr305=strict",
+      "-Xreturn-value-checker=full",
+    )
+  }
 }
 
 tasks.register<Exec>("setupEmbeddedLinux") {
   group = "embeddedLinux"
   description = "Downloads or prepares ARM64 libbusybox.so, libproot.so, and alpine-minirootfs.tar.gz for the embedded Alpine Linux environment."
   workingDir = rootProject.projectDir
+  inputs.file(rootProject.file("scripts/setup_embedded_linux.sh"))
+  outputs.files(
+    file("src/main/jniLibs/arm64-v8a/libbusybox.so"),
+    file("src/main/jniLibs/arm64-v8a/libproot.so"),
+    file("src/main/jniLibs/arm64-v8a/libproot_loader.so"),
+    file("src/main/assets/alpine-minirootfs.tar.gz"),
+  )
   commandLine("bash", "scripts/setup_embedded_linux.sh")
 }
 
@@ -176,10 +213,12 @@ dependencies {
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   implementation(libs.jsch)
+  testImplementation(platform(libs.androidx.compose.bom))
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
+  testImplementation(libs.konsist)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
   androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -230,4 +269,3 @@ tasks.matching { it.name.startsWith("ksp") && it.name.endsWith("Kotlin") }.confi
     enabled = false
   }
 }
-

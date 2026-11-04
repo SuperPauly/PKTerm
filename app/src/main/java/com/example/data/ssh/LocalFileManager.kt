@@ -70,11 +70,9 @@ object LocalFileManager {
         return file
     }
 
-    fun delete(file: File): Boolean {
-        return if (file.isDirectory) {
-            file.deleteRecursively()
-        } else {
-            file.delete()
-        }
+    fun delete(file: File): Boolean = if (file.isDirectory) {
+        file.deleteRecursively()
+    } else {
+        file.delete()
     }
 }

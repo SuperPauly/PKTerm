@@ -69,9 +69,7 @@ object TerminalMouseReporter {
     /**
      * Encodes a complete click (press followed immediately by release).
      */
-    fun encodeClick(button: Int, col: Int, row: Int, sgrMode: Boolean): String {
-        return encodePress(button, col, row, sgrMode) + encodeRelease(button, col, row, sgrMode)
-    }
+    fun encodeClick(button: Int, col: Int, row: Int, sgrMode: Boolean): String = encodePress(button, col, row, sgrMode) + encodeRelease(button, col, row, sgrMode)
 
     /**
      * Encodes mouse wheel scroll up/down.

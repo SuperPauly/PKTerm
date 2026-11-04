@@ -4,7 +4,6 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -65,9 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.db.AppDatabase
-import com.example.data.model.SavedSessionEntity
 import com.example.data.model.SshAuthType
-import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
 import com.example.data.security.KeystoreManager
 import com.example.data.security.SshKeyExportManager
@@ -311,16 +308,22 @@ fun SavePrivateKeyToKeystoreDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    if (isChecked) selectedSessionIds.remove(session.id)
-                                    else selectedSessionIds.add(session.id)
+                                    if (isChecked) {
+                                        selectedSessionIds.remove(session.id)
+                                    } else {
+                                        selectedSessionIds.add(session.id)
+                                    }
                                 }
                                 .padding(vertical = 2.dp)
                         ) {
                             Checkbox(
                                 checked = isChecked,
                                 onCheckedChange = { checked ->
-                                    if (checked) selectedSessionIds.add(session.id)
-                                    else selectedSessionIds.remove(session.id)
+                                    if (checked) {
+                                        selectedSessionIds.add(session.id)
+                                    } else {
+                                        selectedSessionIds.remove(session.id)
+                                    }
                                 }
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -355,16 +358,22 @@ fun SavePrivateKeyToKeystoreDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        if (isChecked) selectedHostIds.remove(hostItem.id)
-                                        else selectedHostIds.add(hostItem.id)
+                                        if (isChecked) {
+                                            selectedHostIds.remove(hostItem.id)
+                                        } else {
+                                            selectedHostIds.add(hostItem.id)
+                                        }
                                     }
                                     .padding(vertical = 2.dp)
                             ) {
                                 Checkbox(
                                     checked = isChecked,
                                     onCheckedChange = { checked ->
-                                        if (checked) selectedHostIds.add(hostItem.id)
-                                        else selectedHostIds.remove(hostItem.id)
+                                        if (checked) {
+                                            selectedHostIds.add(hostItem.id)
+                                        } else {
+                                            selectedHostIds.remove(hostItem.id)
+                                        }
                                     }
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -593,7 +602,9 @@ fun AssignKeyToServersDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Keystore Seal: ${KeystoreManager.formatEncryptedEnvelopePreview(key.encryptedPrivateKey)}",
+                            text = "Keystore Seal: ${KeystoreManager.formatEncryptedEnvelopePreview(
+                                key.encryptedPrivateKey
+                            )}",
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             color = Color(0xFF10B981)
@@ -627,8 +638,11 @@ fun AssignKeyToServersDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    if (isChecked) selectedSessionIds.remove(session.id)
-                                    else selectedSessionIds.add(session.id)
+                                    if (isChecked) {
+                                        selectedSessionIds.remove(session.id)
+                                    } else {
+                                        selectedSessionIds.add(session.id)
+                                    }
                                 }
                                 .testTag("assign_key_session_${session.name}")
                         ) {
@@ -639,8 +653,11 @@ fun AssignKeyToServersDialog(
                                 Checkbox(
                                     checked = isChecked,
                                     onCheckedChange = { checked ->
-                                        if (checked) selectedSessionIds.add(session.id)
-                                        else selectedSessionIds.remove(session.id)
+                                        if (checked) {
+                                            selectedSessionIds.add(session.id)
+                                        } else {
+                                            selectedSessionIds.remove(session.id)
+                                        }
                                     }
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -678,8 +695,11 @@ fun AssignKeyToServersDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        if (isChecked) selectedHostIds.remove(hostItem.id)
-                                        else selectedHostIds.add(hostItem.id)
+                                        if (isChecked) {
+                                            selectedHostIds.remove(hostItem.id)
+                                        } else {
+                                            selectedHostIds.add(hostItem.id)
+                                        }
                                     }
                             ) {
                                 Row(
@@ -689,8 +709,11 @@ fun AssignKeyToServersDialog(
                                     Checkbox(
                                         checked = isChecked,
                                         onCheckedChange = { checked ->
-                                            if (checked) selectedHostIds.add(hostItem.id)
-                                            else selectedHostIds.remove(hostItem.id)
+                                            if (checked) {
+                                                selectedHostIds.add(hostItem.id)
+                                            } else {
+                                                selectedHostIds.remove(hostItem.id)
+                                            }
                                         }
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -916,7 +939,11 @@ fun KeystoreKeySelectorDialog(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Save New Private Key to Android Keystore", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Save New Private Key to Android Keystore",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }

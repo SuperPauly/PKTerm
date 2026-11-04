@@ -260,7 +260,9 @@ class SshReconnectionManager(
                     onTriggerReconnect(tab, fastRetryDelayMs)
                 }
                 isTransportHandoff && (tab.status == SshConnectionStatus.DISCONNECTED || tab.status == SshConnectionStatus.ERROR) -> {
-                    val handoffSnap = tab.reconnectController.onUnexpectedDisconnect("Network handoff to ${transport.label}")
+                    val handoffSnap = tab.reconnectController.onUnexpectedDisconnect(
+                        "Network handoff to ${transport.label}"
+                    )
                     if (handoffSnap.phase == ReconnectPhase.SCHEDULED_RETRY) {
                         onTriggerReconnect(tab, fastRetryDelayMs)
                     }

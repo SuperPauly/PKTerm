@@ -53,46 +53,38 @@ object KeystoreManager {
     @Volatile
     private var fallbackKey: SecretKey? = null
 
-    private fun getSecretKey(): SecretKey {
-        return try {
-            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            val entry = keyStore.getEntry(MASTER_KEY_ALIAS, null)
-            if (entry is KeyStore.SecretKeyEntry) {
-                entry.secretKey
-            } else {
-                getOrCreateFallbackKey()
-            }
-        } catch (e: Exception) {
+    private fun getSecretKey(): SecretKey = try {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val entry = keyStore.getEntry(MASTER_KEY_ALIAS, null)
+        if (entry is KeyStore.SecretKeyEntry) {
+            entry.secretKey
+        } else {
             getOrCreateFallbackKey()
         }
+    } catch (e: Exception) {
+        getOrCreateFallbackKey()
     }
 
-    private fun getOrCreateFallbackKey(): SecretKey {
-        return fallbackKey ?: synchronized(this) {
-            fallbackKey ?: run {
-                val keyGen = KeyGenerator.getInstance("AES")
-                keyGen.init(256)
-                val k = keyGen.generateKey()
-                fallbackKey = k
-                k
-            }
+    private fun getOrCreateFallbackKey(): SecretKey = fallbackKey ?: synchronized(this) {
+        fallbackKey ?: run {
+            val keyGen = KeyGenerator.getInstance("AES")
+            keyGen.init(256)
+            val k = keyGen.generateKey()
+            fallbackKey = k
+            k
         }
     }
 
-    private fun encodeB64(bytes: ByteArray): String {
-        return try {
-            Base64.encodeToString(bytes, Base64.NO_WRAP) ?: java.util.Base64.getEncoder().encodeToString(bytes)
-        } catch (_: Throwable) {
-            java.util.Base64.getEncoder().encodeToString(bytes)
-        }
+    private fun encodeB64(bytes: ByteArray): String = try {
+        Base64.encodeToString(bytes, Base64.NO_WRAP) ?: java.util.Base64.getEncoder().encodeToString(bytes)
+    } catch (_: Throwable) {
+        java.util.Base64.getEncoder().encodeToString(bytes)
     }
 
-    private fun decodeB64(encoded: String): ByteArray {
-        return try {
-            Base64.decode(encoded, Base64.NO_WRAP) ?: java.util.Base64.getDecoder().decode(encoded)
-        } catch (_: Throwable) {
-            java.util.Base64.getDecoder().decode(encoded)
-        }
+    private fun decodeB64(encoded: String): ByteArray = try {
+        Base64.decode(encoded, Base64.NO_WRAP) ?: java.util.Base64.getDecoder().decode(encoded)
+    } catch (_: Throwable) {
+        java.util.Base64.getDecoder().decode(encoded)
     }
 
     /**

@@ -724,7 +724,10 @@ class OscProtocolsTest {
             ExtractionScope.LastCommandOutput,
             ExtractionOptions(joinSoftWrappedRows = true)
         )
-        assertTrue("Soft-wrapped rows should be rejoined into single string", rejoined.contains("A".repeat(40) + "B".repeat(20)))
+        assertTrue(
+            "Soft-wrapped rows should be rejoined into single string",
+            rejoined.contains("A".repeat(40) + "B".repeat(20))
+        )
 
         // Nested prompt without D marks prior block superseded
         parser.processString("\u001b]133;A\u0007")
@@ -865,4 +868,3 @@ class OscProtocolsTest {
         assertTrue("Omitted exitCode must serialize as -1", responseOutput!!.contains("\"exitCode\":-1"))
     }
 }
-

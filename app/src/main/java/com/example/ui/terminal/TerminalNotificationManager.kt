@@ -465,7 +465,9 @@ object TerminalNotificationManager {
             .setContentText(spec.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(spec.body))
             .setPriority(priority)
-            .setCategory(if (spec.channelId == CHANNEL_ADE_NEEDS_YOU) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_STATUS)
+            .setCategory(
+                if (spec.channelId == CHANNEL_ADE_NEEDS_YOU) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_STATUS
+            )
             .setGroup(spec.hostGroupKey)
             .setAutoCancel(true)
             .setContentIntent(tapPendingIntent)
@@ -610,17 +612,41 @@ object TerminalNotificationManager {
         val osc52Read = prefs.getBoolean("osc52_read_prompt_enabled", true)
         val defaultPolicy = Osc9PolicyConfig()
         val loadedOsc9Policy = Osc9PolicyConfig(
-            desktopNotification = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_desktop", null), defaultPolicy.desktopNotification),
+            desktopNotification = OscCommandPolicy.fromWire(
+                prefs.getString("osc9_policy_desktop", null),
+                defaultPolicy.desktopNotification
+            ),
             sleep9_1 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_1", null), defaultPolicy.sleep9_1),
-            messageBox9_2 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_2", null), defaultPolicy.messageBox9_2),
-            tabTitle9_3 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_3", null), defaultPolicy.tabTitle9_3),
-            progress9_4 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_4", null), defaultPolicy.progress9_4),
+            messageBox9_2 = OscCommandPolicy.fromWire(
+                prefs.getString("osc9_policy_9_2", null),
+                defaultPolicy.messageBox9_2
+            ),
+            tabTitle9_3 = OscCommandPolicy.fromWire(
+                prefs.getString("osc9_policy_9_3", null),
+                defaultPolicy.tabTitle9_3
+            ),
+            progress9_4 = OscCommandPolicy.fromWire(
+                prefs.getString("osc9_policy_9_4", null),
+                defaultPolicy.progress9_4
+            ),
             waitKey9_5 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_5", null), defaultPolicy.waitKey9_5),
-            runMacro9_6 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_6", null), defaultPolicy.runMacro9_6),
+            runMacro9_6 = OscCommandPolicy.fromWire(
+                prefs.getString("osc9_policy_9_6", null),
+                defaultPolicy.runMacro9_6
+            ),
             cwd9_9 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_9", null), defaultPolicy.cwd9_9),
-            xtermEmulation9_10 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_10", null), defaultPolicy.xtermEmulation9_10),
-            comment9_11 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_11", null), defaultPolicy.comment9_11),
-            promptStart9_12 = OscCommandPolicy.fromWire(prefs.getString("osc9_policy_9_12", null), defaultPolicy.promptStart9_12)
+            xtermEmulation9_10 = OscCommandPolicy.fromWire(
+                prefs.getString("osc9_policy_9_10", null),
+                defaultPolicy.xtermEmulation9_10
+            ),
+            comment9_11 = OscCommandPolicy.fromWire(
+                prefs.getString("osc9_policy_9_11", null),
+                defaultPolicy.comment9_11
+            ),
+            promptStart9_12 = OscCommandPolicy.fromWire(
+                prefs.getString("osc9_policy_9_12", null),
+                defaultPolicy.promptStart9_12
+            )
         )
         val dec2034Policy = OscCommandPolicy.fromWire(prefs.getString("dec2034_policy", null), OscCommandPolicy.ALLOW)
         val dec2034MaxLines = prefs.getInt("dec2034_max_lines", 500).coerceIn(50, 5000)
@@ -656,7 +682,7 @@ object TerminalNotificationManager {
     }
 
     fun saveConfig(context: Context, config: TerminalNotificationConfig) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().apply {
+        with(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()) {
             putBoolean("popup_enabled", config.popupEnabled)
             putBoolean("vibrate_enabled", config.vibrateEnabled)
             putBoolean("sound_enabled", config.soundEnabled)
@@ -695,17 +721,15 @@ object TerminalNotificationManager {
         }
     }
 
-    fun isOscEnabled(config: TerminalNotificationConfig, oscCode: Int): Boolean {
-        return when (oscCode) {
-            9 -> config.osc9Enabled
-            99 -> config.osc99Enabled
-            777 -> config.osc777Enabled
-            7501 -> config.osc7501Enabled && config.osc7501Notifications
-            133 -> config.osc133CommandAlertsEnabled && config.osc133Notifications
-            8 -> config.osc8HyperlinksEnabled
-            52 -> config.osc52ClipboardWriteEnabled
-            else -> true
-        }
+    fun isOscEnabled(config: TerminalNotificationConfig, oscCode: Int): Boolean = when (oscCode) {
+        9 -> config.osc9Enabled
+        99 -> config.osc99Enabled
+        777 -> config.osc777Enabled
+        7501 -> config.osc7501Enabled && config.osc7501Notifications
+        133 -> config.osc133CommandAlertsEnabled && config.osc133Notifications
+        8 -> config.osc8HyperlinksEnabled
+        52 -> config.osc52ClipboardWriteEnabled
+        else -> true
     }
 
     fun copyToSystemClipboard(context: Context, label: String, text: String) {
@@ -753,7 +777,12 @@ object TerminalNotificationManager {
         // Phase 20 deduplication: suppress legacy OSC 9/777/99 when OSC 7501 is actively reporting on the same tab
         if (notification.oscCode == 7501) {
             markOsc7501ActiveForTab(notification.tabId, notification.timestamp)
-        } else if (shouldSuppressLegacyOscNotification(notification.oscCode, notification.tabId, notification.timestamp)) {
+        } else if (shouldSuppressLegacyOscNotification(
+                notification.oscCode,
+                notification.tabId,
+                notification.timestamp
+            )
+        ) {
             return
         }
 

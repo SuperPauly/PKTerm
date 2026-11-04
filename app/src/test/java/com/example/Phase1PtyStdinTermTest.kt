@@ -10,7 +10,6 @@ import com.example.data.ssh.SshHandshakeInfo
 import com.example.data.ssh.SshService
 import com.example.data.ssh.TerminalStdinFlow
 import com.example.theme.RainglowThemes
-import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.JSch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +20,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.Collections
 
@@ -51,7 +49,10 @@ class Phase1PtyStdinTermTest {
 
         // Wait briefly for Dispatchers.Default collector to drain all 1,500 chunks
         var attempts = 0
-        while (synchronized(receivedFromStdinFlow) { receivedFromStdinFlow.sumOf { it.size } } < expectedBuilder.size() && attempts < 100) {
+        while (synchronized(receivedFromStdinFlow) {
+                receivedFromStdinFlow.sumOf { it.size }
+            } < expectedBuilder.size() && attempts < 100
+        ) {
             delay(10)
             attempts++
         }

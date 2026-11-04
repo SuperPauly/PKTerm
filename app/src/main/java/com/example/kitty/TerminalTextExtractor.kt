@@ -123,7 +123,9 @@ object TerminalTextExtractor {
                 val pEnd = block.commandStartRow ?: block.outputStartRow
                 if (pEnd != null && pEnd > pStart) pStart until pEnd else null
             }
-        } else emptyList()
+        } else {
+            emptyList()
+        }
 
         for (abs in s..e) {
             if (options.stripPrompts && promptRanges.any { abs in it }) {

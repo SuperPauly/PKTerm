@@ -8,7 +8,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -37,33 +36,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.FormatAlignLeft
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.VerticalAlignBottom
-import androidx.compose.material.icons.filled.WrapText
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -179,13 +166,18 @@ fun SessionTranscriptSheet(
     // Matching items indices for search jump navigation
     val matchingIndices by remember(displayedItems, searchQuery) {
         derivedStateOf {
-            if (searchQuery.isBlank()) emptyList<Int>()
-            else {
+            if (searchQuery.isBlank()) {
+                emptyList<Int>()
+            } else {
                 displayedItems.mapIndexedNotNull { idx, item ->
                     if (item.cleanedText.contains(searchQuery, ignoreCase = true) ||
                         item.httpStatus?.contains(searchQuery, ignoreCase = true) == true ||
                         item.modelTag?.contains(searchQuery, ignoreCase = true) == true
-                    ) idx else null
+                    ) {
+                        idx
+                    } else {
+                        null
+                    }
                 }
             }
         }
@@ -489,7 +481,13 @@ fun SessionTranscriptSheet(
                             // Match Count Badge
                             val matchCount = matchingIndices.size
                             Surface(
-                                color = if (matchCount > 0) Color(0xFFEAB308).copy(alpha = 0.2f) else MaterialTheme.colorScheme.errorContainer,
+                                color = if (matchCount > 0) {
+                                    Color(
+                                        0xFFEAB308
+                                    ).copy(alpha = 0.2f)
+                                } else {
+                                    MaterialTheme.colorScheme.errorContainer
+                                },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.padding(end = 4.dp)
                             ) {
@@ -591,7 +589,9 @@ fun SessionTranscriptSheet(
                                             .background(category.badgeColor, CircleShape)
                                     )
                                 }
-                            } else null,
+                            } else {
+                                null
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = category.badgeColor.copy(alpha = 0.25f),
                                 selectedLabelColor = category.badgeColor
@@ -723,7 +723,9 @@ fun SessionTranscriptSheet(
                                     searchQuery = searchQuery,
                                     isWrapText = isWrapTextEnabled,
                                     onCopyLine = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val clipboard = context.getSystemService(
+                                            Context.CLIPBOARD_SERVICE
+                                        ) as ClipboardManager
                                         clipboard.setPrimaryClip(ClipData.newPlainText("Log Entry", item.cleanedText))
                                         Toast.makeText(context, "Copied log line", Toast.LENGTH_SHORT).show()
                                     }

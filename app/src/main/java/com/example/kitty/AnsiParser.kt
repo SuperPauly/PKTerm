@@ -12,7 +12,9 @@ class AnsiParser(
     private val onTitleChanged: ((String) -> Unit)? = null,
     private val onCwdChanged: ((String) -> Unit)? = null,
     private val onBell: (() -> Unit)? = null,
-    private val onOscNotification: ((oscCode: Int, title: String, message: String, uri: String?, clipboardText: String?) -> Unit)? = null,
+    private val onOscNotification: (
+        (oscCode: Int, title: String, message: String, uri: String?, clipboardText: String?) -> Unit
+    )? = null,
     private val onResponseNeeded: ((ByteArray) -> Unit)? = null,
     var onRemoteMacroLookup: ((macroName: String) -> String?)? = null
 ) {
@@ -815,7 +817,9 @@ class AnsiParser(
                                 val token = buffer.oscState.enableSbquery()
                                 if (token != null) {
                                     onResponseNeeded?.invoke(
-                                        "\u001bP>2034;1b${token[0]};${token[1]};${token[2]};${token[3]}\u001b\\".toByteArray(Charsets.UTF_8)
+                                        "\u001bP>2034;1b${token[0]};${token[1]};${token[2]};${token[3]}\u001b\\".toByteArray(
+                                            Charsets.UTF_8
+                                        )
                                     )
                                 }
                             }
@@ -921,7 +925,9 @@ class AnsiParser(
                             }
                             18 -> {
                                 // XTWINOPS 18: Report size of text area in characters -> CSI 8 ; rows ; cols t
-                                onResponseNeeded?.invoke("\u001b[8;${buffer.rows};${buffer.cols}t".toByteArray(Charsets.UTF_8))
+                                onResponseNeeded?.invoke(
+                                    "\u001b[8;${buffer.rows};${buffer.cols}t".toByteArray(Charsets.UTF_8)
+                                )
                             }
                         }
                     }
@@ -934,22 +940,20 @@ class AnsiParser(
      * Returns the DECRPM status value (`Pm`) for a DEC private mode (`CSI ? Ps $ p`):
      * `0` = not recognized, `1` = set (`h`), `2` = reset (`l`).
      */
-    private fun queryDecPrivateMode(mode: Int): Int {
-        return when (mode) {
-            1 -> if (buffer.applicationCursorKeysMode) 1 else 2
-            6 -> if (buffer.originMode) 1 else 2
-            7 -> if (buffer.autoWrapMode) 1 else 2
-            25 -> if (buffer.isCursorVisible) 1 else 2
-            47, 1047, 1049 -> if (buffer.isAlternateBuffer) 1 else 2
-            1000, 1002, 1003 -> if (buffer.mouseTrackingMode == mode) 1 else 2
-            1004 -> if (buffer.focusReportingMode) 1 else 2
-            1006 -> if (buffer.sgrMouseMode) 1 else 2
-            1007 -> if (buffer.alternateScrollMode) 1 else 2
-            2004 -> if (buffer.bracketedPasteMode) 1 else 2
-            2026 -> if (buffer.synchronizedOutputMode) 1 else 2
-            2034 -> if (buffer.oscState.isSbqueryEnabled) 1 else 2
-            else -> 0
-        }
+    private fun queryDecPrivateMode(mode: Int): Int = when (mode) {
+        1 -> if (buffer.applicationCursorKeysMode) 1 else 2
+        6 -> if (buffer.originMode) 1 else 2
+        7 -> if (buffer.autoWrapMode) 1 else 2
+        25 -> if (buffer.isCursorVisible) 1 else 2
+        47, 1047, 1049 -> if (buffer.isAlternateBuffer) 1 else 2
+        1000, 1002, 1003 -> if (buffer.mouseTrackingMode == mode) 1 else 2
+        1004 -> if (buffer.focusReportingMode) 1 else 2
+        1006 -> if (buffer.sgrMouseMode) 1 else 2
+        1007 -> if (buffer.alternateScrollMode) 1 else 2
+        2004 -> if (buffer.bracketedPasteMode) 1 else 2
+        2026 -> if (buffer.synchronizedOutputMode) 1 else 2
+        2034 -> if (buffer.oscState.isSbqueryEnabled) 1 else 2
+        else -> 0
     }
 
     private fun handleDecMode2034Query(startIdx: Int, effectiveEnd: Int) {
@@ -989,12 +993,10 @@ class AnsiParser(
      * Returns the DECRPM status value (`Pm`) for an ANSI standard mode (`CSI Ps $ p`):
      * `0` = not recognized, `1` = set (`h`), `2` = reset (`l`).
      */
-    private fun queryAnsiStandardMode(mode: Int): Int {
-        return when (mode) {
-            4 -> if (buffer.insertMode) 1 else 2
-            20 -> if (buffer.lineFeedNewLineMode) 1 else 2
-            else -> 0
-        }
+    private fun queryAnsiStandardMode(mode: Int): Int = when (mode) {
+        4 -> if (buffer.insertMode) 1 else 2
+        20 -> if (buffer.lineFeedNewLineMode) 1 else 2
+        else -> 0
     }
 
     private fun clearAllUnderlines() {
@@ -1075,7 +1077,7 @@ class AnsiParser(
         // leaking colorspace or style subparameters into subsequent SGR codes.
         var segStart = startIndex
         var pendingSemicolonColorTarget = 0 // 0 = none, 38 = fg, 48 = bg, 58 = underline
-        var pendingSemicolonColorMode = 0   // 0 = awaiting 2/5, 5 = awaiting 256-idx, 2 = awaiting r,g,b
+        var pendingSemicolonColorMode = 0 // 0 = awaiting 2/5, 5 = awaiting 256-idx, 2 = awaiting r,g,b
         var pendingRgbCount = 0
         var pendingR = 0
         var pendingG = 0
@@ -1442,7 +1444,9 @@ class AnsiParser(
                     val afterScheme = payload.substring(7)
                     val slashIdx = afterScheme.indexOf('/')
                     if (slashIdx != -1) afterScheme.substring(slashIdx) else "/"
-                } else payload
+                } else {
+                    payload
+                }
                 buffer.oscState.setCurrentDir1337(cleanPath)
                 onCwdChanged?.invoke(cleanPath)
             }
@@ -1923,7 +1927,9 @@ class AnsiParser(
             "E" -> {
                 val cmd = if (parts.size >= 2) {
                     if (parts.size >= 3) parts[1] + ";" + parts[2] else parts[1]
-                } else ""
+                } else {
+                    ""
+                }
                 buffer.oscState.setLastBlockCommandLine(cmd.trim())
             }
             "P" -> {

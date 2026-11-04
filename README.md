@@ -101,3 +101,18 @@ Walking out of your house from Wi-Fi onto 5G? Stepping into an elevator?
 Want to know how VT-Neo achieves 60fps zero-allocation rendering, inline graphics, keyboard disambiguation, shell integration, and agent telemetry under the hood?
 
 👉 **[Read the Technical Terminal & Protocol Specification (`docs/terminal.md`)](docs/terminal.md)**
+
+---
+
+## 🛡️ Code Quality, Architecture Guardrails & Git Workflow
+
+VT-Neo includes an automated Kotlin + Jetpack Compose quality gate, Konsist architectural boundary suite, 7-stage `pre-commit` / Gitleaks security pipeline, and `git ship` workflow:
+
+* **Activate / Repair Local Hooks & Tools:** `python3 scripts/install-quality-tools.py`
+* **Fast Pre-Commit Check (~16s):** `./gradlew qualityFast --console=plain`
+* **Safe Auto-Formatting (~3s):** `./gradlew qualityFix --console=plain`
+* **Full Pre-Push & CI Gate (~45s):** `./gradlew qualityCheck --console=plain`
+* **Ship a Feature / `wip-*` Branch & Create PR:** `git ship`
+
+👉 **[Read the Code Quality & Git Workflow Guide (`docs/QUALITY_AND_GIT_WORKFLOW_GUIDE.md`)](docs/QUALITY_AND_GIT_WORKFLOW_GUIDE.md)**  
+👉 **[Read the Verification & Benchmark Report (`docs/QUALITY_VERIFICATION.md`)](docs/QUALITY_VERIFICATION.md)**

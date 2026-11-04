@@ -22,9 +22,7 @@ class SavedSessionRepository(
     val allGroups: Flow<List<String>> = sessionDao.getAllGroups()
     val allKeys: Flow<List<SshKeyEntity>> = keyDao.getAllKeys()
 
-    suspend fun getSessionById(id: String): SavedSessionEntity? {
-        return sessionDao.getSessionById(id)
-    }
+    suspend fun getSessionById(id: String): SavedSessionEntity? = sessionDao.getSessionById(id)
 
     suspend fun saveSession(session: SavedSessionEntity) {
         sessionDao.insertSession(session)
@@ -63,9 +61,7 @@ class SavedSessionRepository(
         return cloned
     }
 
-    fun searchSessions(query: String): Flow<List<SavedSessionEntity>> {
-        return sessionDao.searchSessions(query)
-    }
+    fun searchSessions(query: String): Flow<List<SavedSessionEntity>> = sessionDao.searchSessions(query)
 
     suspend fun purgeLegacyMockConnections() {
         val mockHosts = listOf("10.24.0.15", "192.168.1.150", "db.internal.cloud")
@@ -79,5 +75,3 @@ class SavedSessionRepository(
         hostDao?.purgeMockHosts(mockHosts, mockNames)
     }
 }
-
-

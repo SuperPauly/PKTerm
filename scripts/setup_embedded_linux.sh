@@ -21,7 +21,7 @@ if [ ! -f "${ROOT_DIR}/debug.keystore" ]; then
     fi
 fi
 
-# 0b. Increment VERSION_CODE in version.properties so every new APK iteration can update in-place cleanly
+# 0b. Ensure VERSION_CODE in version.properties exists; only increment when INCREMENT_VERSION_CODE=1
 CURRENT_VER=130
 if [ -f "${VERSION_FILE}" ]; then
     PARSED_VER="$(grep -E '^VERSION_CODE=' "${VERSION_FILE}" | head -n 1 | cut -d'=' -f2 | tr -dc '0-9' || true)"
@@ -29,9 +29,13 @@ if [ -f "${VERSION_FILE}" ]; then
         CURRENT_VER="${PARSED_VER}"
     fi
 fi
-NEXT_VER=$((CURRENT_VER + 1))
-printf "VERSION_CODE=%d\n" "${NEXT_VER}" > "${VERSION_FILE}"
-echo "[setupEmbeddedLinux] Incremented APK VERSION_CODE to ${NEXT_VER}"
+if [ ! -f "${VERSION_FILE}" ] || [ "${INCREMENT_VERSION_CODE:-0}" = "1" ]; then
+    NEXT_VER=$((CURRENT_VER + 1))
+    printf "VERSION_CODE=%d\n" "${NEXT_VER}" > "${VERSION_FILE}"
+    echo "[setupEmbeddedLinux] Incremented APK VERSION_CODE to ${NEXT_VER}"
+else
+    echo "[setupEmbeddedLinux] Using existing APK VERSION_CODE=${CURRENT_VER}"
+fi
 
 BUSYBOX_OUT="${JNILIBS_DIR}/libbusybox.so"
 PROOT_OUT="${JNILIBS_DIR}/libproot.so"

@@ -25,7 +25,10 @@ class Phase2CsiTest {
         val row0 = buffer.getVisiblePrimitiveRow(0)
         assertEquals('A', row0.chars[0])
         val flags = row0.styleFlags[0]
-        assertTrue("Bold should remain enabled (SGR 2 in >4;2m must not clear bold)", (flags and TerminalBuffer.STYLE_BOLD) != 0)
+        assertTrue(
+            "Bold should remain enabled (SGR 2 in >4;2m must not clear bold)",
+            (flags and TerminalBuffer.STYLE_BOLD) != 0
+        )
         assertFalse("CSI > 4;2 m must not enable SGR 4 underline", (flags and TerminalBuffer.STYLE_UNDERLINE) != 0)
         assertEquals(2, buffer.modifyOtherKeysMode)
 
@@ -85,8 +88,15 @@ class Phase2CsiTest {
         assertFalse(buffer.insertMode)
         assertEquals(0, buffer.cursorRow)
         assertEquals(0, buffer.cursorCol)
-        assertEquals("Screen text must survive DECSTR soft reset", "Hello", String(buffer.getVisiblePrimitiveRow(0).chars, 0, 5))
-        assertTrue("OSC 7501 tasks must survive DECSTR soft reset", buffer.oscState.snapshot.value.tasks7501.containsKey("agent1"))
+        assertEquals(
+            "Screen text must survive DECSTR soft reset",
+            "Hello",
+            String(buffer.getVisiblePrimitiveRow(0).chars, 0, 5)
+        )
+        assertTrue(
+            "OSC 7501 tasks must survive DECSTR soft reset",
+            buffer.oscState.snapshot.value.tasks7501.containsKey("agent1")
+        )
         buffer.close()
     }
 

@@ -114,12 +114,12 @@ fun GlobalCommandPaletteOverlay(
     }
 
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+        runCatching { focusRequester.requestFocus() }.let {}
     }
 
     LaunchedEffect(selectedIndex) {
         if (selectedIndex in filteredEntries.indices) {
-            runCatching { listState.animateScrollToItem(selectedIndex) }
+            runCatching { listState.animateScrollToItem(selectedIndex) }.let {}
         }
     }
 

@@ -1,8 +1,11 @@
 package com.example.ui.sessions
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +38,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Terminal
@@ -63,17 +65,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.platform.LocalContext
 import com.example.data.db.AppDatabase
 import com.example.data.model.SavedSessionEntity
 import com.example.data.model.SshAuthType
@@ -206,7 +204,10 @@ fun SavedSessionsScreen(
                 Button(
                     onClick = { viewModel.openCreateSession() },
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        horizontal = 14.dp,
+                        vertical = 0.dp
+                    ),
                     modifier = Modifier
                         .height(38.dp)
                         .testTag("new_session_header_button")
@@ -230,7 +231,10 @@ fun SavedSessionsScreen(
                         onSessionConnected()
                     },
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        horizontal = 10.dp,
+                        vertical = 0.dp
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(36.dp)
@@ -254,7 +258,10 @@ fun SavedSessionsScreen(
                 OutlinedButton(
                     onClick = onOpenKeys,
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        horizontal = 10.dp,
+                        vertical = 0.dp
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(36.dp)
@@ -325,7 +332,10 @@ fun SavedSessionsScreen(
                         Button(
                             onClick = onSessionConnected,
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                horizontal = 12.dp,
+                                vertical = 0.dp
+                            ),
                             modifier = Modifier.height(32.dp)
                         ) {
                             Text("Resume", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
@@ -339,7 +349,14 @@ fun SavedSessionsScreen(
             OutlinedTextField(
                 value = uiState.searchQuery,
                 onValueChange = { viewModel.setSearchQuery(it) },
-                placeholder = { Text("Search by session name, IP, user, group...", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = {
+                    Text(
+                        "Search by session name, IP, user, group...",
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (uiState.searchQuery.isNotEmpty()) {
@@ -383,7 +400,13 @@ fun SavedSessionsScreen(
                                 Icon(
                                     Icons.Default.Star,
                                     contentDescription = null,
-                                    tint = if (uiState.favoritesOnly) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outline,
+                                    tint = if (uiState.favoritesOnly) {
+                                        Color(
+                                            0xFFF59E0B
+                                        )
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    },
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -421,7 +444,10 @@ fun SavedSessionsScreen(
                 ) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                        ),
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -474,13 +500,20 @@ fun SavedSessionsScreen(
                                     OutlinedButton(
                                         onClick = onOpenKeys,
                                         shape = RoundedCornerShape(10.dp),
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                            horizontal = 10.dp,
+                                            vertical = 0.dp
+                                        ),
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(42.dp)
                                             .testTag("empty_state_create_key_button")
                                     ) {
-                                        Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Default.Key,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = "Create Client Key",
@@ -493,13 +526,20 @@ fun SavedSessionsScreen(
                                     Button(
                                         onClick = { viewModel.openCreateSession() },
                                         shape = RoundedCornerShape(10.dp),
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                            horizontal = 10.dp,
+                                            vertical = 0.dp
+                                        ),
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(42.dp)
                                             .testTag("create_first_session_button")
                                     ) {
-                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Default.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = "New Connection",
@@ -541,16 +581,20 @@ fun SavedSessionsScreen(
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                     TerminalNotificationManager.shouldRequestNotificationPermissionOnSessionInit(context)
                                 ) {
-                                    TerminalNotificationManager.markNotificationPermissionRequestedOnSessionInit(context)
+                                    TerminalNotificationManager.markNotificationPermissionRequestedOnSessionInit(
+                                        context
+                                    )
                                     runCatching {
                                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
+                                    }.let {}
                                 }
                                 viewModel.updateLastConnected(session.id)
                                 scope.launch {
                                     val privKey = if (associatedKey != null) {
                                         KeystoreManager.decrypt(associatedKey.encryptedPrivateKey)
-                                    } else null
+                                    } else {
+                                        null
+                                    }
 
                                     sessionManager.connectToHost(
                                         host = session.toSshHost(),
@@ -602,7 +646,9 @@ fun SavedSessionsScreen(
             },
             title = { Text("Delete Saved Session?") },
             text = {
-                Text("Are you sure you want to delete profile \"${session.name}\" (${session.username}@${session.host})? This action cannot be undone.")
+                Text(
+                    "Are you sure you want to delete profile \"${session.name}\" (${session.username}@${session.host})? This action cannot be undone."
+                )
             },
             confirmButton = {
                 Button(
@@ -647,7 +693,10 @@ private fun SessionCard(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+        ),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -784,7 +833,13 @@ private fun SessionCard(
                         Icon(
                             imageVector = if (session.authType == SshAuthType.PRIVATE_KEY) Icons.Default.Key else Icons.Default.Lock,
                             contentDescription = null,
-                            tint = if (session.authType == SshAuthType.PRIVATE_KEY) Color(0xFF10B981) else Color(0xFF3B82F6),
+                            tint = if (session.authType == SshAuthType.PRIVATE_KEY) {
+                                Color(
+                                    0xFF10B981
+                                )
+                            } else {
+                                Color(0xFF3B82F6)
+                            },
                             modifier = Modifier.size(12.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -792,13 +847,23 @@ private fun SessionCard(
                             text = if (session.authType == SshAuthType.PRIVATE_KEY) {
                                 if (associatedKeyName != null) {
                                     "Key: $associatedKeyName" + (associatedKeyType?.let { " ($it)" } ?: "")
-                                } else "Private Key (Hardware Encrypted)"
-                            } else "Password Auth",
+                                } else {
+                                    "Private Key (Hardware Encrypted)"
+                                }
+                            } else {
+                                "Password Auth"
+                            },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            color = if (session.authType == SshAuthType.PRIVATE_KEY) Color(0xFF10B981) else Color(0xFF3B82F6)
+                            color = if (session.authType == SshAuthType.PRIVATE_KEY) {
+                                Color(
+                                    0xFF10B981
+                                )
+                            } else {
+                                Color(0xFF3B82F6)
+                            }
                         )
                     }
                 }
@@ -846,7 +911,9 @@ private fun SessionCard(
                 Text(
                     text = if (session.lastConnectedAt > 0L) {
                         "Last: ${dateFormat.format(Date(session.lastConnectedAt))}"
-                    } else "Never connected",
+                    } else {
+                        "Never connected"
+                    },
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -858,7 +925,10 @@ private fun SessionCard(
                     OutlinedButton(
                         onClick = onOpenSftp,
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            horizontal = 12.dp,
+                            vertical = 0.dp
+                        ),
                         modifier = Modifier
                             .height(34.dp)
                             .testTag("sftp_session_button_${session.id}")
@@ -871,7 +941,10 @@ private fun SessionCard(
                     Button(
                         onClick = onConnect,
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            horizontal = 14.dp,
+                            vertical = 0.dp
+                        ),
                         modifier = Modifier
                             .height(34.dp)
                             .testTag("connect_session_button_${session.id}")

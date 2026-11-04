@@ -199,9 +199,7 @@ data class TerminalCellCoord(
     val row: Int,
     val col: Int
 ) : Comparable<TerminalCellCoord> {
-    override fun compareTo(other: TerminalCellCoord): Int {
-        return if (row != other.row) row.compareTo(other.row) else col.compareTo(other.col)
-    }
+    override fun compareTo(other: TerminalCellCoord): Int = if (row != other.row) row.compareTo(other.row) else col.compareTo(other.col)
 }
 
 /**

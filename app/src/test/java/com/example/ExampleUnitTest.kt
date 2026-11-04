@@ -167,6 +167,3 @@ class ExampleUnitTest {
         assertFalse(NerdFontGlyphRenderer.isNerdFontGlyph('A'))
     }
 }
-
-
-

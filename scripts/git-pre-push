@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# PKTerm pre-push dispatcher: preserves multi-ref stdin stream for protected-branch checks, pre-commit, and Git LFS.
+set -euo pipefail
+
+export PATH="${PATH}:/root/.local/bin:/root/.nvm/versions/node/v24.13.0/bin"
+
+root=$(git rev-parse --show-toplevel)
+hook_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+
+bash "$root/scripts/git-workflow" guard
+
+default_branch=$(bash -c '
+  if ref=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null); then
+    printf "%s\n" "${ref#origin/}"
+  else
+    printf "main\n"
+  fi
+')
+
+refs=$(mktemp)
+trap 'rm -f "$refs"' EXIT
+cat >"$refs"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ -n "${remote_ref:-}" ]] || continue
+  if [[ "${ALLOW_MAIN_PUSH:-0}" != "1" && ( "$remote_ref" == "refs/heads/main" || "$remote_ref" == "refs/heads/master" || "$remote_ref" == "refs/heads/${default_branch}" ) ]]; then
+    echo "ERROR: Pushing to protected remote ref '$remote_ref' is blocked." >&2
+    exit 1
+  fi
+  if [[ "$local_ref" == "(delete)" || "$local_sha" == "0000000000000000000000000000000000000000" ]]; then
+    continue
+  fi
+done <"$refs"
+
+if [[ -x "$hook_dir/pre-push.chained-existing" ]]; then
+  "$hook_dir/pre-push.chained-existing" "$@" <"$refs"
+fi
+
+"$hook_dir/pre-push.pre-commit" "$@" <"$refs"
+
+if command -v git-lfs >/dev/null 2>&1; then
+  git lfs pre-push "$@" <"$refs"
+elif [[ -f "$root/.gitattributes" ]] && grep -q 'filter=lfs' "$root/.gitattributes"; then
+  echo "ERROR: This repository uses Git LFS, but 'git-lfs' was not found on PATH." >&2
+  exit 1
+fi

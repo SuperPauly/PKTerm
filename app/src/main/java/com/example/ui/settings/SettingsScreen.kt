@@ -6,9 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,11 +39,26 @@ import com.example.ui.terminal.UiScalePreset
 
 enum class SettingsSubWindow(val title: String, val subtitle: String) {
     ROOT("Settings", "General options, UI scale, theme, and modular category windows"),
-    OSC_SETTINGS("OSC & Protocol Settings", "OSC 9/99/777 notifications, ConEmu 9;1–9;12 policies, OSC 52/88 & SBQUERY accordions"),
-    PALETTE_AND_SHORTCUTS("Command Palette & Shortcuts", "VS Code top-centered palette triggers, custom shortcut keys & keybar bindings"),
-    SECURITY_AND_PRIVACY("Security & Privacy", "FLAG_SECURE screen capture protection & biometric SSH key decryption gate"),
-    AUDIO_AND_SPEECH("Audio, Bell & Speech (STT/TTS)", "Synthesized terminal audio, audible bell, voice dictation & speech output"),
-    KITTY_PROTOCOL("Kitty Protocol & Rendering", "Hardware canvas rendering, CSI u progressive enhancement & APC graphics")
+    OSC_SETTINGS(
+        "OSC & Protocol Settings",
+        "OSC 9/99/777 notifications, ConEmu 9;1–9;12 policies, OSC 52/88 & SBQUERY accordions"
+    ),
+    PALETTE_AND_SHORTCUTS(
+        "Command Palette & Shortcuts",
+        "VS Code top-centered palette triggers, custom shortcut keys & keybar bindings"
+    ),
+    SECURITY_AND_PRIVACY(
+        "Security & Privacy",
+        "FLAG_SECURE screen capture protection & biometric SSH key decryption gate"
+    ),
+    AUDIO_AND_SPEECH(
+        "Audio, Bell & Speech (STT/TTS)",
+        "Synthesized terminal audio, audible bell, voice dictation & speech output"
+    ),
+    KITTY_PROTOCOL(
+        "Kitty Protocol & Rendering",
+        "Hardware canvas rendering, CSI u progressive enhancement & APC graphics"
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -175,7 +187,9 @@ fun SettingsScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -209,7 +223,10 @@ fun SettingsScreen(
                                             color = currentTheme.ansiCyan.copy(alpha = 0.16f)
                                         ) {
                                             Text(
-                                                text = "${typographyConfig.uiScalePreset.label} (${String.format("%.2fx", typographyConfig.uiScalePreset.densityScale)})",
+                                                text = "${typographyConfig.uiScalePreset.label} (${String.format(
+                                                    "%.2fx",
+                                                    typographyConfig.uiScalePreset.densityScale
+                                                )})",
                                                 color = currentTheme.ansiCyan,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -221,7 +238,12 @@ fun SettingsScreen(
                                         }
                                         if (typographyConfig.uiScalePreset != UiScalePreset.XSMALL) {
                                             TextButton(
-                                                onClick = { TerminalFontManager.updateConfig(context, uiScalePreset = UiScalePreset.XSMALL) },
+                                                onClick = {
+                                                    TerminalFontManager.updateConfig(
+                                                        context,
+                                                        uiScalePreset = UiScalePreset.XSMALL
+                                                    )
+                                                },
                                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                                 modifier = Modifier
                                                     .height(28.dp)
@@ -243,10 +265,18 @@ fun SettingsScreen(
                                         val isSelected = typographyConfig.uiScalePreset == preset
                                         FilterChip(
                                             selected = isSelected,
-                                            onClick = { TerminalFontManager.updateConfig(context, uiScalePreset = preset) },
+                                            onClick = {
+                                                TerminalFontManager.updateConfig(
+                                                    context,
+                                                    uiScalePreset = preset
+                                                )
+                                            },
                                             label = {
                                                 Text(
-                                                    text = "${preset.label} (${String.format("%.2fx", preset.densityScale)})",
+                                                    text = "${preset.label} (${String.format(
+                                                        "%.2fx",
+                                                        preset.densityScale
+                                                    )})",
                                                     fontSize = 11.sp,
                                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                                 )
@@ -370,7 +400,9 @@ fun SettingsScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -381,7 +413,11 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("Active Font Family", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                        Text(
+                                            "Active Font Family",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 11.sp
+                                        )
                                         Text(
                                             text = selectedFontObj?.name ?: "JetBrains Mono Nerd Font",
                                             color = MaterialTheme.colorScheme.onSurface,
@@ -398,7 +434,11 @@ fun SettingsScreen(
                                         onClick = { showFontPickerSheet = true },
                                         modifier = Modifier.testTag("open_font_picker_button")
                                     ) {
-                                        Icon(Icons.Default.FontDownload, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Icon(
+                                            Icons.Default.FontDownload,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text("Browse (${availableFonts.size})", fontSize = 11.sp)
                                     }
@@ -425,7 +465,12 @@ fun SettingsScreen(
                                         }
                                         FilterChip(
                                             selected = isSelected,
-                                            onClick = { TerminalFontManager.updateConfig(context, cursorStyle = style) },
+                                            onClick = {
+                                                TerminalFontManager.updateConfig(
+                                                    context,
+                                                    cursorStyle = style
+                                                )
+                                            },
                                             label = { Text(label, fontSize = 11.sp) },
                                             modifier = Modifier.testTag("cursor_style_chip_${style.name.lowercase()}")
                                         )
@@ -452,7 +497,12 @@ fun SettingsScreen(
                                 )
                                 Slider(
                                     value = typographyConfig.lineSpacingMultiplier,
-                                    onValueChange = { TerminalFontManager.updateConfig(context, lineSpacingMultiplier = it) },
+                                    onValueChange = {
+                                        TerminalFontManager.updateConfig(
+                                            context,
+                                            lineSpacingMultiplier = it
+                                        )
+                                    },
                                     valueRange = 0.9f..1.8f,
                                     modifier = Modifier.testTag("settings_line_spacing_slider")
                                 )
@@ -481,7 +531,12 @@ fun SettingsScreen(
                                     }
                                     Switch(
                                         checked = typographyConfig.invertScrollDirection,
-                                        onCheckedChange = { TerminalFontManager.updateConfig(context, invertScrollDirection = it) },
+                                        onCheckedChange = {
+                                            TerminalFontManager.updateConfig(
+                                                context,
+                                                invertScrollDirection = it
+                                            )
+                                        },
                                         modifier = Modifier.testTag("invert_scroll_direction_switch")
                                     )
                                 }

@@ -1,6 +1,9 @@
 package com.example.data.ssh
 
 import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.example.data.db.AppDatabase
 import com.example.data.model.SshHost
 import com.example.data.security.HostKeyPromptDetails
@@ -19,9 +22,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 
@@ -49,6 +49,7 @@ class SessionTab(
 
     val reconnectController: SshReconnectController = SshReconnectController()
     var reconnectJob: kotlinx.coroutines.Job? = null
+
     @Volatile
     var userInitiatedClose: Boolean = false
 
@@ -144,6 +145,7 @@ class SessionTab(
                         transcriptEntries.removeAt(0)
                     }
                     transcriptEntries.add(TranscriptEntry(now, lineStr))
+                    Unit
                 }
             }
             lineStart = lineEnd + 1
@@ -174,7 +176,7 @@ class SessionTab(
         reconnectJob?.cancel()
         reconnectJob = null
         localStdinSink = null
-        runCatching { localProcess?.destroy() }
+        runCatching { localProcess?.destroy() }.let {}
         localProcess = null
         stdinFlow.close()
         buffer.close()
@@ -378,10 +380,8 @@ class SessionManager(
         return tab
     }
 
-    private fun isLocalEmbeddedLinuxHost(host: SshHost): Boolean {
-        return (host.host == "127.0.0.1" || host.host.equals("localhost", ignoreCase = true)) &&
-            host.port == com.example.data.linux.EmbeddedLinuxManager.DEFAULT_SSH_PORT
-    }
+    private fun isLocalEmbeddedLinuxHost(host: SshHost): Boolean = (host.host == "127.0.0.1" || host.host.equals("localhost", ignoreCase = true)) &&
+        host.port == com.example.data.linux.EmbeddedLinuxManager.DEFAULT_SSH_PORT
 
     fun connectToHost(
         host: SshHost,
@@ -617,7 +617,7 @@ class SessionManager(
                         }
                         outStream.write(normalized)
                         outStream.flush()
-                    }
+                    }.let {}
                 }
             }
 
@@ -658,7 +658,7 @@ class SessionManager(
             tab.parser.processBytes(bytes, bytes.size)
             tab.status = SshConnectionStatus.ERROR
             refreshTabs()
-        }
+        }.let {}
     }
 
     private fun launchSshConnectionForTab(
@@ -760,10 +760,14 @@ class SessionManager(
                         tab.sshClient?.lastHandshakeInfo?.let { info ->
                             val bannerLine = "\u001b[1;32m[SSH Handshake] Connected via ${info.authMethod} (${info.serverVersion}, ${info.handshakeLatencyMs}ms)\u001b[0m\r\n"
                             tab.parser.processString(bannerLine)
-                            tab.appendTranscript("[SSH Handshake] Connected via ${info.authMethod} (${info.serverVersion})")
+                            tab.appendTranscript(
+                                "[SSH Handshake] Connected via ${info.authMethod} (${info.serverVersion})"
+                            )
                         }
                         if (wasReconnecting) {
-                            tab.parser.processString("\u001b[1;36m[Reconnection Manager] SSH session automatically restored.\u001b[0m\r\n")
+                            tab.parser.processString(
+                                "\u001b[1;36m[Reconnection Manager] SSH session automatically restored.\u001b[0m\r\n"
+                            )
                             val autoResumeCmd = reconnectionManager.resolvePostReconnectCommand(tab)
                             if (autoResumeCmd != null) {
                                 tab.sshClient?.sendText(autoResumeCmd)
@@ -800,7 +804,9 @@ class SessionManager(
                 client.resizePty(dims.cols, dims.rows, dims.widthPx, dims.heightPx)
             }
 
-            tab.parser.processString("\u001b[1;36m[SSH] ${if (isReconnect) "Reconnecting" else "Initiating connection"} to ${host.username}@${host.host}:${host.port}...\u001b[0m\r\n")
+            tab.parser.processString(
+                "\u001b[1;36m[SSH] ${if (isReconnect) "Reconnecting" else "Initiating connection"} to ${host.username}@${host.host}:${host.port}...\u001b[0m\r\n"
+            )
 
             val initDims = tab.requestedPtyDimensions
             client.connect(
@@ -868,20 +874,18 @@ class SessionManager(
         publicKeyOpenSsh: String? = null,
         passwordOverride: String? = null,
         onOutputLine: ((String) -> Unit)? = null
-    ): SshCommandResult {
-        return SshService.executeRemoteCommand(
-            hostConfig = host,
-            command = command,
-            privateKeyPem = privateKeyPem,
-            publicKeyOpenSsh = publicKeyOpenSsh,
-            passwordOverride = passwordOverride,
-            database = database,
-            onHostKeyVerificationPrompt = { promptDetails ->
-                requestHostKeyVerification(promptDetails)
-            },
-            onOutputLine = onOutputLine
-        )
-    }
+    ): SshCommandResult = SshService.executeRemoteCommand(
+        hostConfig = host,
+        command = command,
+        privateKeyPem = privateKeyPem,
+        publicKeyOpenSsh = publicKeyOpenSsh,
+        passwordOverride = passwordOverride,
+        database = database,
+        onHostKeyVerificationPrompt = { promptDetails ->
+            requestHostKeyVerification(promptDetails)
+        },
+        onOutputLine = onOutputLine
+    )
 
     /**
      * Deploys an OpenSSH public key to a remote VPS's `.ssh/authorized_keys` / `.ssh/authorized_hosts`
@@ -895,20 +899,18 @@ class SessionManager(
         existingPrivateKeyPem: String? = null,
         targetMode: com.example.data.security.SshKeyGenerator.AuthorizedFileTarget =
             com.example.data.security.SshKeyGenerator.AuthorizedFileTarget.BOTH
-    ): KeyDeploymentResult {
-        return SshService.deployPublicKeyToVps(
-            hostConfig = host,
-            publicKeyOpenSsh = publicKeyOpenSsh,
-            privateKeyPemForVerification = privateKeyPemForVerification,
-            bootstrapPassword = bootstrapPassword,
-            existingPrivateKeyPem = existingPrivateKeyPem,
-            targetMode = targetMode,
-            database = database,
-            onHostKeyVerificationPrompt = { promptDetails ->
-                requestHostKeyVerification(promptDetails)
-            }
-        )
-    }
+    ): KeyDeploymentResult = SshService.deployPublicKeyToVps(
+        hostConfig = host,
+        publicKeyOpenSsh = publicKeyOpenSsh,
+        privateKeyPemForVerification = privateKeyPemForVerification,
+        bootstrapPassword = bootstrapPassword,
+        existingPrivateKeyPem = existingPrivateKeyPem,
+        targetMode = targetMode,
+        database = database,
+        onHostKeyVerificationPrompt = { promptDetails ->
+            requestHostKeyVerification(promptDetails)
+        }
+    )
 
     /**
      * Emits text into the active tab's Flow-based SSH stdin stream, debouncing rapid keystrokes
@@ -1041,7 +1043,7 @@ class SessionManager(
                     if (existing != null && existing.defaultThemeId != theme.id) {
                         database.savedSessionDao().updateSession(existing.copy(defaultThemeId = theme.id))
                     }
-                }
+                }.let {}
             }
         }
 
@@ -1139,12 +1141,16 @@ class SessionManager(
             val assigned = if (validated.bindPort == 0) 30000 else validated.bindPort
             val finalRule = validated.copy(
                 id = rule.id,
-                label = rule.label.ifBlank { "${validated.direction.flag} :$assigned → ${validated.targetHost}:${validated.targetPort}" },
+                label = rule.label.ifBlank {
+                    "${validated.direction.flag} :$assigned → ${validated.targetHost}:${validated.targetPort}"
+                },
                 active = true,
                 assignedPort = assigned
             )
             val updated = tab.portForwards.value
-                .filterNot { it.id == finalRule.id || (it.direction == finalRule.direction && it.bindHost == finalRule.bindHost && it.assignedPort == finalRule.assignedPort) } + finalRule
+                .filterNot {
+                    it.id == finalRule.id || (it.direction == finalRule.direction && it.bindHost == finalRule.bindHost && it.assignedPort == finalRule.assignedPort)
+                } + finalRule
             tab.updatePortForwards(updated)
             val msg = "\u001b[1;36m[SSH Port Forward] Active ${finalRule.toCliSpec()}\u001b[0m\r\n"
             tab.parser.processString(msg)

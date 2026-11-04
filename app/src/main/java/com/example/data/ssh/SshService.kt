@@ -160,17 +160,15 @@ object SshService {
         // Low-latency SocketFactory: disables Nagle's algorithm (TCP_NODELAY) and sets IPTOS_LOWDELAY (0x10)
         // so single-byte interactive keystrokes and PTY echoes are transmitted immediately without 40-200ms buffering.
         session.setSocketFactory(object : SocketFactory {
-            override fun createSocket(host: String, port: Int): Socket {
-                return Socket().apply {
-                    tcpNoDelay = true
-                    keepAlive = true
-                    runCatching {
-                        trafficClass = 0x10 // IPTOS_LOWDELAY
-                        receiveBufferSize = 65536
-                        sendBufferSize = 65536
-                    }
-                    connect(InetSocketAddress(host, port), connectTimeoutMs)
-                }
+            override fun createSocket(host: String, port: Int): Socket = Socket().apply {
+                tcpNoDelay = true
+                keepAlive = true
+                runCatching {
+                    trafficClass = 0x10 // IPTOS_LOWDELAY
+                    receiveBufferSize = 65536
+                    sendBufferSize = 65536
+                }.let {}
+                connect(InetSocketAddress(host, port), connectTimeoutMs)
             }
 
             override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
@@ -213,7 +211,9 @@ object SshService {
         }
         val md5Fp = if (rawKeyBytes.isNotEmpty()) {
             HostKeyVerifier.computeMd5Fingerprint(rawKeyBytes)
-        } else ""
+        } else {
+            ""
+        }
 
         val handshakeInfo = SshHandshakeInfo(
             host = hostConfig.host,
@@ -274,8 +274,7 @@ object SshService {
      * on the remote server so `tmux`, `journalctl`, `batcat`, `less`, `htop`, and `nvim` work seamlessly
      * with `TERM=xterm-kitty` even if the `kitty-terminfo` package is not installed system-wide.
      */
-    fun buildXtermKittyTerminfoBootstrapCommand(): String {
-        return """
+    fun buildXtermKittyTerminfoBootstrapCommand(): String = """
             if ! infocmp xterm-kitty >/dev/null 2>&1; then
               mkdir -p "${'$'}HOME/.terminfo" 2>/dev/null
               if command -v tic >/dev/null 2>&1; then
@@ -340,8 +339,7 @@ object SshService {
                 done
               fi
             fi
-        """.trimIndent()
-    }
+    """.trimIndent()
 
     /**
      * Silently provisions the `xterm-kitty` terminfo entry into `~/.terminfo` on the remote host
@@ -396,7 +394,7 @@ object SshService {
         runCatching {
             channel.setEnv("COLORTERM", "truecolor")
             channel.setEnv("TERM", term)
-        }
+        }.let {}
         channel.connect(connectTimeoutMs)
         channel
     }
@@ -476,7 +474,7 @@ object SshService {
                 errorMessage = e.message ?: "Failed to execute remote command"
             )
         } finally {
-            runCatching { channel?.disconnect() }
+            runCatching { channel?.disconnect() }.let {}
         }
     }
 
@@ -527,7 +525,7 @@ object SshService {
                 errorMessage = e.message ?: "SSH handshake or authentication failed"
             )
         } finally {
-            runCatching { session?.disconnect() }
+            runCatching { session?.disconnect() }.let {}
         }
     }
 
@@ -612,8 +610,16 @@ object SshService {
     ): UserInfo {
         return object : UserInfo, UIKeyboardInteractive {
             override fun getPassphrase(): String? = secret.takeIf { it.isNotEmpty() }
-            override fun getPassword(): String? = if (hostConfig.authType == SshAuthType.PASSWORD) secret else secret.takeIf { it.isNotEmpty() }
-            override fun promptPassword(message: String?): Boolean = hostConfig.authType == SshAuthType.PASSWORD || secret.isNotEmpty()
+            override fun getPassword(): String? = if (hostConfig.authType == SshAuthType.PASSWORD) {
+                secret
+            } else {
+                secret.takeIf {
+                    it.isNotEmpty()
+                }
+            }
+            override fun promptPassword(
+                message: String?
+            ): Boolean = hostConfig.authType == SshAuthType.PASSWORD || secret.isNotEmpty()
             override fun promptPassphrase(message: String?): Boolean = secret.isNotEmpty()
             override fun showMessage(message: String?) {}
 

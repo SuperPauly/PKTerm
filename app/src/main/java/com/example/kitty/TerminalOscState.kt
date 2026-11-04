@@ -21,9 +21,7 @@ enum class Osc7501State(val wireName: String) {
     ERROR("error");
 
     companion object {
-        fun fromWire(value: String): Osc7501State? {
-            return entries.firstOrNull { it.wireName.equals(value.trim(), ignoreCase = true) }
-        }
+        fun fromWire(value: String): Osc7501State? = entries.firstOrNull { it.wireName.equals(value.trim(), ignoreCase = true) }
     }
 }
 
@@ -223,10 +221,10 @@ data class Osc88ResumeSpec(
  */
 enum class Osc133Phase {
     NONE,
-    PROMPT_START,     // A
-    COMMAND_START,    // B
-    COMMAND_EXECUTING,// C
-    COMMAND_FINISHED  // D
+    PROMPT_START, // A
+    COMMAND_START, // B
+    COMMAND_EXECUTING, // C
+    COMMAND_FINISHED // D
 }
 
 data class Osc133PromptState(
@@ -652,8 +650,11 @@ class TerminalOscState {
 
     fun clearWaitKey9() {
         _snapshot.update { current ->
-            if (!current.waitKey9.active) current
-            else current.copy(waitKey9 = Osc9WaitKeyState(active = false))
+            if (!current.waitKey9.active) {
+                current
+            } else {
+                current.copy(waitKey9 = Osc9WaitKeyState(active = false))
+            }
         }
     }
 
@@ -728,7 +729,7 @@ class TerminalOscState {
         while (osc9RecentNotificationTimestamps.isNotEmpty() &&
             (nowMs - osc9RecentNotificationTimestamps.first()) >= OSC9_RATE_LIMIT_WINDOW_MS
         ) {
-            osc9RecentNotificationTimestamps.removeFirst()
+            osc9RecentNotificationTimestamps.removeFirst().let {}
         }
         if (osc9RecentNotificationTimestamps.size >= OSC9_RATE_LIMIT_MAX_BURST) {
             return false
@@ -1024,10 +1025,8 @@ class TerminalOscState {
         }
     }
 
-    fun getCommandBlockById(id: Long): CommandBlock? {
-        return synchronized(commandBlocksLock) {
-            _commandBlocks.firstOrNull { it.id == id }
-        }
+    fun getCommandBlockById(id: Long): CommandBlock? = synchronized(commandBlocksLock) {
+        _commandBlocks.firstOrNull { it.id == id }
     }
 
     fun setUserVar1337(name: String, value: String) {
@@ -1315,9 +1314,7 @@ class TerminalOscState {
          * Shared sanitization and length-capping rule for `OSC 0`, `OSC 2`, and `OSC 9;3` tab titles.
          * An empty result restores the tab's default title.
          */
-        fun sanitizeTabTitle(raw: String, maxLength: Int = MAX_TAB_TITLE_LENGTH): String {
-            return sanitizeOscText(raw, maxLength).trim()
-        }
+        fun sanitizeTabTitle(raw: String, maxLength: Int = MAX_TAB_TITLE_LENGTH): String = sanitizeOscText(raw, maxLength).trim()
 
         /**
          * Validates that a `9;9;"path"` working directory looks like a POSIX (`/`, `~`, `.`) or
@@ -1451,9 +1448,7 @@ class TerminalOscState {
             }
         }
 
-        fun encodeBase64(input: String): String {
-            return Base64.getEncoder().encodeToString(input.toByteArray(StandardCharsets.UTF_8))
-        }
+        fun encodeBase64(input: String): String = Base64.getEncoder().encodeToString(input.toByteArray(StandardCharsets.UTF_8))
 
         fun normalizeColorHex(raw: String): String? {
             val s = raw.trim()

@@ -12,8 +12,8 @@ class PhononTokenizer(context: Context, assetPath: String = "phonon_assets/token
 
     companion object {
         const val AUDIO_PROMPT_TOKEN_ID = 5 // <|audio_prompt|>
-        const val AUDIO_BOS_TOKEN_ID = 4    // <|audio_bos|>
-        const val PAD_TOKEN_ID = 3          // <pad>
+        const val AUDIO_BOS_TOKEN_ID = 4 // <|audio_bos|>
+        const val PAD_TOKEN_ID = 3 // <pad>
         const val MAX_PIECE_LEN = 32
         const val METASPACE = "\u2581"
     }

@@ -32,7 +32,11 @@ object HardwareAcceleration {
                     val gpuDelegate = GpuDelegate()
                     options.addDelegate(gpuDelegate)
                 } catch (t: Throwable) {
-                    Log.w(TAG, "GPU delegate unavailable or incompatible with multi-sig model; falling back to XNNPACK CPU ($numThreads threads)", t)
+                    Log.w(
+                        TAG,
+                        "GPU delegate unavailable or incompatible with multi-sig model; falling back to XNNPACK CPU ($numThreads threads)",
+                        t
+                    )
                     options.setNumThreads(numThreads)
                     options.setUseXNNPACK(true)
                 }

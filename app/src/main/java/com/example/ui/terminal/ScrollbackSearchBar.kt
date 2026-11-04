@@ -3,12 +3,10 @@ package com.example.ui.terminal
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -202,7 +200,14 @@ fun ScrollbackSearchBar(
             FilterChip(
                 selected = isRegex,
                 onClick = onToggleRegex,
-                label = { Text(".*", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
+                label = {
+                    Text(
+                        ".*",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 modifier = Modifier
                     .height(28.dp)
                     .testTag("scrollback_search_regex_toggle")
@@ -227,7 +232,13 @@ fun ScrollbackSearchBar(
                 },
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (query.isNotEmpty() && matchCount == 0) Color(0xFFF87171) else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (query.isNotEmpty() && matchCount == 0) {
+                    Color(
+                        0xFFF87171
+                    )
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 modifier = Modifier.testTag("scrollback_search_count_label")
             )
 
@@ -238,7 +249,11 @@ fun ScrollbackSearchBar(
                     .size(28.dp)
                     .testTag("scrollback_search_prev_button")
             ) {
-                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Previous Match", modifier = Modifier.size(18.dp))
+                Icon(
+                    Icons.Default.KeyboardArrowUp,
+                    contentDescription = "Previous Match",
+                    modifier = Modifier.size(18.dp)
+                )
             }
 
             IconButton(
@@ -248,7 +263,11 @@ fun ScrollbackSearchBar(
                     .size(28.dp)
                     .testTag("scrollback_search_next_button")
             ) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Next Match", modifier = Modifier.size(18.dp))
+                Icon(
+                    Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Next Match",
+                    modifier = Modifier.size(18.dp)
+                )
             }
 
             IconButton(

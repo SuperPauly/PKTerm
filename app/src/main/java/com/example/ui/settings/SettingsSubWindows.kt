@@ -259,7 +259,12 @@ fun OscSettingsSubWindow(
             }
 
             Spacer(modifier = Modifier.height(6.dp))
-            Text("Notification Routing Mode", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Notification Routing Mode",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(modifier = Modifier.height(4.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 NotificationDisplayMode.entries.forEach { mode ->
@@ -400,14 +405,62 @@ fun OscSettingsSubWindow(
                     Text("Reset Defaults", color = theme.ansiCyan, fontSize = 11.sp)
                 }
             }
-            OscPolicyControlRow("OSC 9;1 (Sleep / Delay)", "Pause output stream processing", policyConfig.sleep9_1, theme, "osc9_1") { p -> updateOsc9Policies { it.copy(sleep9_1 = p) } }
-            OscPolicyControlRow("OSC 9;2 (MessageBox Modal)", "Show interactive modal dialog", policyConfig.messageBox9_2, theme, "osc9_2") { p -> updateOsc9Policies { it.copy(messageBox9_2 = p) } }
-            OscPolicyControlRow("OSC 9;3 (Tab Title Change)", "Set session tab title", policyConfig.tabTitle9_3, theme, "osc9_3") { p -> updateOsc9Policies { it.copy(tabTitle9_3 = p) } }
-            OscPolicyControlRow("OSC 9;4 (Progress Bar State)", "Normal, Error, Indeterminate, Paused", policyConfig.progress9_4, theme, "osc9_4") { p -> updateOsc9Policies { it.copy(progress9_4 = p) } }
-            OscPolicyControlRow("OSC 9;5 (Wait Input / Key Trigger)", "Wait input event notification", policyConfig.waitKey9_5, theme, "osc9_5") { p -> updateOsc9Policies { it.copy(waitKey9_5 = p) } }
-            OscPolicyControlRow("OSC 9;6 (GuiMacro Execution)", "Execute ConEmu macro commands (High Risk)", policyConfig.runMacro9_6, theme, "osc9_6") { p -> updateOsc9Policies { it.copy(runMacro9_6 = p) } }
-            OscPolicyControlRow("OSC 9;9 / 9;12 (CWD & Prompt Sync)", "Update terminal working directory & prompt start", policyConfig.cwd9_9, theme, "osc9_9") { p -> updateOsc9Policies { it.copy(cwd9_9 = p, promptStart9_12 = p) } }
-            OscPolicyControlRow("OSC 9;10 (Request X11/Term Focus)", "Bring terminal session tab to foreground", policyConfig.xtermEmulation9_10, theme, "osc9_10") { p -> updateOsc9Policies { it.copy(xtermEmulation9_10 = p) } }
+            OscPolicyControlRow(
+                "OSC 9;1 (Sleep / Delay)",
+                "Pause output stream processing",
+                policyConfig.sleep9_1,
+                theme,
+                "osc9_1"
+            ) { p -> updateOsc9Policies { it.copy(sleep9_1 = p) } }
+            OscPolicyControlRow(
+                "OSC 9;2 (MessageBox Modal)",
+                "Show interactive modal dialog",
+                policyConfig.messageBox9_2,
+                theme,
+                "osc9_2"
+            ) { p -> updateOsc9Policies { it.copy(messageBox9_2 = p) } }
+            OscPolicyControlRow(
+                "OSC 9;3 (Tab Title Change)",
+                "Set session tab title",
+                policyConfig.tabTitle9_3,
+                theme,
+                "osc9_3"
+            ) { p -> updateOsc9Policies { it.copy(tabTitle9_3 = p) } }
+            OscPolicyControlRow(
+                "OSC 9;4 (Progress Bar State)",
+                "Normal, Error, Indeterminate, Paused",
+                policyConfig.progress9_4,
+                theme,
+                "osc9_4"
+            ) { p -> updateOsc9Policies { it.copy(progress9_4 = p) } }
+            OscPolicyControlRow(
+                "OSC 9;5 (Wait Input / Key Trigger)",
+                "Wait input event notification",
+                policyConfig.waitKey9_5,
+                theme,
+                "osc9_5"
+            ) { p -> updateOsc9Policies { it.copy(waitKey9_5 = p) } }
+            OscPolicyControlRow(
+                "OSC 9;6 (GuiMacro Execution)",
+                "Execute ConEmu macro commands (High Risk)",
+                policyConfig.runMacro9_6,
+                theme,
+                "osc9_6"
+            ) { p -> updateOsc9Policies { it.copy(runMacro9_6 = p) } }
+            OscPolicyControlRow(
+                "OSC 9;9 / 9;12 (CWD & Prompt Sync)",
+                "Update terminal working directory & prompt start",
+                policyConfig.cwd9_9,
+                theme,
+                "osc9_9"
+            ) { p -> updateOsc9Policies { it.copy(cwd9_9 = p, promptStart9_12 = p) } }
+            OscPolicyControlRow(
+                "OSC 9;10 (Request X11/Term Focus)",
+                "Bring terminal session tab to foreground",
+                policyConfig.xtermEmulation9_10,
+                theme,
+                "osc9_10"
+            ) { p -> updateOsc9Policies { it.copy(xtermEmulation9_10 = p) } }
         }
 
         OscAccordionCard(
@@ -561,7 +614,9 @@ fun PaletteAndShortcutsSubWindow(
     ) {
         Spacer(modifier = Modifier.height(6.dp))
         Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            ),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().testTag("command_palette_settings_card")
         ) {
@@ -597,17 +652,32 @@ fun PaletteAndShortcutsSubWindow(
                 ) {
                     FilterChip(
                         selected = triggerConfig.requiresCtrl,
-                        onClick = { ShortcutsYamlManager.updateTriggerConfig(context, requiresCtrl = !triggerConfig.requiresCtrl) },
+                        onClick = {
+                            ShortcutsYamlManager.updateTriggerConfig(
+                                context,
+                                requiresCtrl = !triggerConfig.requiresCtrl
+                            )
+                        },
                         label = { Text("Ctrl", fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = triggerConfig.requiresAlt,
-                        onClick = { ShortcutsYamlManager.updateTriggerConfig(context, requiresAlt = !triggerConfig.requiresAlt) },
+                        onClick = {
+                            ShortcutsYamlManager.updateTriggerConfig(
+                                context,
+                                requiresAlt = !triggerConfig.requiresAlt
+                            )
+                        },
                         label = { Text("Alt", fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = triggerConfig.requiresShift,
-                        onClick = { ShortcutsYamlManager.updateTriggerConfig(context, requiresShift = !triggerConfig.requiresShift) },
+                        onClick = {
+                            ShortcutsYamlManager.updateTriggerConfig(
+                                context,
+                                requiresShift = !triggerConfig.requiresShift
+                            )
+                        },
                         label = { Text("Shift", fontSize = 11.sp) }
                     )
                 }
@@ -619,8 +689,17 @@ fun PaletteAndShortcutsSubWindow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Custom Shortcut Key Letter", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Text("Single letter combined with modifiers", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text(
+                            "Custom Shortcut Key Letter",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Single letter combined with modifiers",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp
+                        )
                     }
                     OutlinedTextField(
                         value = triggerConfig.shortcutKey,
@@ -635,8 +714,18 @@ fun PaletteAndShortcutsSubWindow(
                     )
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 8.dp))
-                OscToggleRow("Touch Gesture Trigger", triggerConfig.touchGestureType.description, triggerConfig.touchGestureEnabled, true, theme, "palette_touch_gesture_switch") {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+                OscToggleRow(
+                    "Touch Gesture Trigger",
+                    triggerConfig.touchGestureType.description,
+                    triggerConfig.touchGestureEnabled,
+                    true,
+                    theme,
+                    "palette_touch_gesture_switch"
+                ) {
                     ShortcutsYamlManager.updateTriggerConfig(context, touchGestureEnabled = it)
                 }
                 Row(
@@ -651,13 +740,34 @@ fun PaletteAndShortcutsSubWindow(
                         )
                     }
                 }
-                OscToggleRow("Draggable Floating Action Button", "Show floating Command Palette trigger button", triggerConfig.floatingButtonEnabled, true, theme, "palette_floating_button_switch") {
+                OscToggleRow(
+                    "Draggable Floating Action Button",
+                    "Show floating Command Palette trigger button",
+                    triggerConfig.floatingButtonEnabled,
+                    true,
+                    theme,
+                    "palette_floating_button_switch"
+                ) {
                     ShortcutsYamlManager.updateTriggerConfig(context, floatingButtonEnabled = it)
                 }
-                OscToggleRow("Top App Bar Command Icon", "Show Command Palette icon in screen headers", triggerConfig.topBarButtonEnabled, true, theme, "palette_topbar_button_switch") {
+                OscToggleRow(
+                    "Top App Bar Command Icon",
+                    "Show Command Palette icon in screen headers",
+                    triggerConfig.topBarButtonEnabled,
+                    true,
+                    theme,
+                    "palette_topbar_button_switch"
+                ) {
                     ShortcutsYamlManager.updateTriggerConfig(context, topBarButtonEnabled = it)
                 }
-                OscToggleRow("Terminal Keybar CMD Button", "Show CMD button on the Quick Keys bar", triggerConfig.keybarButtonEnabled, true, theme, "palette_keybar_button_switch") {
+                OscToggleRow(
+                    "Terminal Keybar CMD Button",
+                    "Show CMD button on the Quick Keys bar",
+                    triggerConfig.keybarButtonEnabled,
+                    true,
+                    theme,
+                    "palette_keybar_button_switch"
+                ) {
                     ShortcutsYamlManager.updateTriggerConfig(context, keybarButtonEnabled = it)
                 }
 
@@ -669,7 +779,11 @@ fun PaletteAndShortcutsSubWindow(
                 ) {
                     Icon(Icons.Default.KeyboardCommandKey, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Customize Keybindings & Shortcuts (shortcuts.yml)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(
+                        "Customize Keybindings & Shortcuts (shortcuts.yml)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
                 }
             }
         }
@@ -691,7 +805,9 @@ fun SecurityAndPrivacySubWindow(
     ) {
         Spacer(modifier = Modifier.height(6.dp))
         Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            ),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -707,7 +823,10 @@ fun SecurityAndPrivacySubWindow(
                     TerminalNotificationManager.updateConfig(context, flagSecureEnabled = enabled)
                     BiometricKeyGate.applyWindowFlagSecure((context as? Activity)?.window, enabled)
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
                 OscToggleRow(
                     title = "Biometric Gate for SSH Private Keys",
                     subtitle = "Require fingerprint/device credential before decrypting private keys",
@@ -745,24 +864,56 @@ fun AudioAndSpeechSubWindow(
     ) {
         Spacer(modifier = Modifier.height(6.dp))
         Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            ),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text("Terminal Audio & Bell Feedback", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    "Terminal Audio & Bell Feedback",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
                 Spacer(modifier = Modifier.height(8.dp))
-                OscToggleRow("Synthesized Terminal Sound Effects", "Play chime on terminal alerts & notifications", notifConfig.soundEnabled, true, theme, "terminal_audio_enabled_switch") {
+                OscToggleRow(
+                    "Synthesized Terminal Sound Effects",
+                    "Play chime on terminal alerts & notifications",
+                    notifConfig.soundEnabled,
+                    true,
+                    theme,
+                    "terminal_audio_enabled_switch"
+                ) {
                     TerminalNotificationManager.updateConfig(context, soundEnabled = it)
                 }
-                OscToggleRow("Audible Terminal Bell (BEL / \\a)", "Play synthesized chime on ASCII 0x07 bell", notifConfig.speakerBellEnabled, true, theme, "terminal_bell_sound_switch") {
+                OscToggleRow(
+                    "Audible Terminal Bell (BEL / \\a)",
+                    "Play synthesized chime on ASCII 0x07 bell",
+                    notifConfig.speakerBellEnabled,
+                    true,
+                    theme,
+                    "terminal_bell_sound_switch"
+                ) {
                     TerminalNotificationManager.updateConfig(context, speakerBellEnabled = it)
                 }
-                OscToggleRow("Haptic Vibration on Bell", "Vibrate for 45ms when terminal bell rings", notifConfig.vibrateOnBell, true, theme, "terminal_bell_vibrate_switch") {
+                OscToggleRow(
+                    "Haptic Vibration on Bell",
+                    "Vibrate for 45ms when terminal bell rings",
+                    notifConfig.vibrateOnBell,
+                    true,
+                    theme,
+                    "terminal_bell_vibrate_switch"
+                ) {
                     TerminalNotificationManager.updateConfig(context, vibrateOnBell = it)
                 }
                 Spacer(modifier = Modifier.height(6.dp))
-                Text("Bell Pitch: ${notifConfig.bellFrequencyHz} Hz", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                Text(
+                    "Bell Pitch: ${notifConfig.bellFrequencyHz} Hz",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 12.sp
+                )
                 Slider(
                     value = notifConfig.bellFrequencyHz.toFloat(),
                     onValueChange = { TerminalNotificationManager.updateConfig(context, bellFrequencyHz = it.toInt()) },
@@ -780,30 +931,55 @@ fun AudioAndSpeechSubWindow(
         }
 
         Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            ),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().testTag("speech_ai_settings_card")
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text("On-Device Speech AI (LiteRT STT & TTS)", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    "On-Device Speech AI (LiteRT STT & TTS)",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
                 Spacer(modifier = Modifier.height(8.dp))
-                Text("Hardware Acceleration Delegate", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "Hardware Acceleration Delegate",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     AccelerationMode.entries.forEach { mode ->
                         FilterChip(
                             selected = speechConfig.accelerationMode == mode,
-                            onClick = { TerminalSpeechManager.updateConfig(speechConfig.copy(accelerationMode = mode)) },
+                            onClick = {
+                                TerminalSpeechManager.updateConfig(
+                                    speechConfig.copy(accelerationMode = mode)
+                                )
+                            },
                             label = { Text(mode.name, fontSize = 10.sp) }
                         )
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text("CPU Thread Allocation", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     CpuCorePreference.entries.forEach { corePref ->
                         FilterChip(
                             selected = speechConfig.corePreference == corePref,
-                            onClick = { TerminalSpeechManager.updateConfig(speechConfig.copy(corePreference = corePref)) },
+                            onClick = {
+                                TerminalSpeechManager.updateConfig(
+                                    speechConfig.copy(corePreference = corePref)
+                                )
+                            },
                             label = { Text(corePref.name, fontSize = 10.sp) }
                         )
                     }
@@ -886,18 +1062,25 @@ fun KittyProtocolSubWindow(theme: RainglowTheme) {
     ) {
         Spacer(modifier = Modifier.height(6.dp))
         Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            ),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().testTag("kitty_protocol_overview_card")
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text("Kitty Graphics & Keyboard Protocol (v0.49.2)", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    "Kitty Graphics & Keyboard Protocol (v0.49.2)",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     "• Progressive Enhancement CSI > flags u (Disambiguate=1, Event Types=2, Alternate Keys=4, All Keys as Escape Codes=8, Associated Text=16)\n" +
-                    "• Kitty Graphics APC _G Engine (24-bit RGB, 32-bit RGBA, PNG, Zlib o=z, Sub-cell Placement & Z-index layers)\n" +
-                    "• Synchronized Output Mode ?2026 & Bracketed Paste ?2004\n" +
-                    "• SGR-Pixel Mouse Reporting ?1016 & Focus Events ?1004",
+                        "• Kitty Graphics APC _G Engine (24-bit RGB, 32-bit RGBA, PNG, Zlib o=z, Sub-cell Placement & Z-index layers)\n" +
+                        "• Synchronized Output Mode ?2026 & Bracketed Paste ?2004\n" +
+                        "• SGR-Pixel Mouse Reporting ?1016 & Focus Events ?1004",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     lineHeight = 18.sp
@@ -906,7 +1089,9 @@ fun KittyProtocolSubWindow(theme: RainglowTheme) {
         }
 
         Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            ),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().testTag("kitty_xtgettcap_diagnostics_card")
         ) {

@@ -112,9 +112,7 @@ class AgentRepository {
                 .thenBy { it.tabId }
                 .thenBy { it.id }
 
-        fun sortAgentRecords(records: List<AgentRecord>): List<AgentRecord> {
-            return records.sortedWith(PRIORITY_COMPARATOR)
-        }
+        fun sortAgentRecords(records: List<AgentRecord>): List<AgentRecord> = records.sortedWith(PRIORITY_COMPARATOR)
 
         /**
          * Extracts the immediate parent ID for a slash-delimited hierarchical task ID.
@@ -372,9 +370,7 @@ class AgentRepository {
             tabId: String,
             agentId: String,
             approvalPayload: String = "y\r"
-        ): Boolean {
-            return dispatchToSession(sessionManager, tabId, agentId, approvalPayload)
-        }
+        ): Boolean = dispatchToSession(sessionManager, tabId, agentId, approvalPayload)
 
         /**
          * Sends an explicit denial (`n\r` by default) to the specific session owning `(tabId, agentId)`
@@ -385,9 +381,7 @@ class AgentRepository {
             tabId: String,
             agentId: String,
             denialPayload: String = "n\r"
-        ): Boolean {
-            return dispatchToSession(sessionManager, tabId, agentId, denialPayload)
-        }
+        ): Boolean = dispatchToSession(sessionManager, tabId, agentId, denialPayload)
 
         /**
          * Sends a single-line or multi-line reply to the specific session owning `(tabId, agentId)`.
@@ -416,9 +410,7 @@ class AgentRepository {
             sessionManager: SessionManager,
             tabId: String,
             agentId: String
-        ): Boolean {
-            return dispatchToSession(sessionManager, tabId, agentId, "\u0003")
-        }
+        ): Boolean = dispatchToSession(sessionManager, tabId, agentId, "\u0003")
 
         private fun dispatchToSession(
             sessionManager: SessionManager,

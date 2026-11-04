@@ -277,7 +277,9 @@ fun QuickKeysBar(
                                                     onTextSend(swipeAlt)
                                                 }
                                             }
-                                        } else null,
+                                        } else {
+                                            null
+                                        },
                                         onLongClick = onOpenCustomize
                                     )
                                 }
@@ -292,7 +294,9 @@ fun QuickKeysBar(
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             onTextSend(swipeAlt)
                                         }
-                                    } else null,
+                                    } else {
+                                        null
+                                    },
                                     onLongClick = onOpenCustomize
                                 )
                             }
@@ -305,7 +309,9 @@ fun QuickKeysBar(
                                         } catch (_: Exception) {
                                             null
                                         }
-                                    } else null
+                                    } else {
+                                        null
+                                    }
                                 }
                                 val macroColor = parsedColor ?: defaultMacroColor
                                 KeyButton(

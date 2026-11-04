@@ -63,7 +63,10 @@ class PhononSynthesizer(
     private val mimiOutputPcm = Array(1) { FloatArray(SAMPLES_PER_FRAME) }
 
     init {
-        Log.i(TAG, "Initializing PhononSynthesizer with ${config.accelerationMode} (${config.effectiveNumThreads} threads)...")
+        Log.i(
+            TAG,
+            "Initializing PhononSynthesizer with ${config.accelerationMode} (${config.effectiveNumThreads} threads)..."
+        )
         val modelBuffer = HardwareAcceleration.loadMappedAsset(context, MODEL_ASSET)
         val options = HardwareAcceleration.createInterpreterOptions(config)
         interpreter = Interpreter(modelBuffer, options)

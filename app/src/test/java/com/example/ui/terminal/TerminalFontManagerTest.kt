@@ -1,7 +1,6 @@
 package com.example.ui.terminal
 
 import android.content.Context
-import android.graphics.Typeface
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

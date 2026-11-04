@@ -137,31 +137,29 @@ fun ExportSshKeyDialog(
         }
     }
 
-    fun buildCurrentExportPayload(): String {
-        return if (exportMode == 0 && targetKey != null) {
-            SshKeyExportManager.exportSingleKeyPem(
-                keyEntity = targetKey,
-                exportPassphrase = exportPassphrase.trim()
-            )
-        } else {
-            SshKeyExportManager.exportKeyBundleJson(
-                keys = bundleKeys,
-                hosts = allHosts,
-                exportPassphrase = exportPassphrase.trim()
-            )
-        }
+    fun buildCurrentExportPayload(): String = if (exportMode == 0 && targetKey != null) {
+        SshKeyExportManager.exportSingleKeyPem(
+            keyEntity = targetKey,
+            exportPassphrase = exportPassphrase.trim()
+        )
+    } else {
+        SshKeyExportManager.exportKeyBundleJson(
+            keys = bundleKeys,
+            hosts = allHosts,
+            exportPassphrase = exportPassphrase.trim()
+        )
     }
 
     fun suggestedFileName(): String {
         val cleanPassSuffix = if (exportPassphrase.isNotBlank()) "_encrypted" else ""
         return if (exportMode == 0 && targetKey != null) {
             val safeName = targetKey.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            "${safeName}${cleanPassSuffix}.pem"
+            "${safeName}$cleanPassSuffix.pem"
         } else if (!exportAllInBundle && targetKey != null) {
             val safeName = targetKey.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            "${safeName}${cleanPassSuffix}.vtneokeys.json"
+            "${safeName}$cleanPassSuffix.vtneokeys.json"
         } else {
-            "vtneo_keys_backup${cleanPassSuffix}.vtneokeys.json"
+            "vtneo_keys_backup$cleanPassSuffix.vtneokeys.json"
         }
     }
 
@@ -425,7 +423,9 @@ fun ExportSshKeyDialog(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Includes ${bundleKeys.size} SSH keypair(s): ${bundleKeys.joinToString(", ") { it.name }}. Ready to restore in 'Import Key' after updating or reinstalling.",
+                                text = "Includes ${bundleKeys.size} SSH keypair(s): ${bundleKeys.joinToString(
+                                    ", "
+                                ) { it.name }}. Ready to restore in 'Import Key' after updating or reinstalling.",
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -619,7 +619,11 @@ fun ImportSshKeyDialog(
                         errorMessage = null
                     },
                     label = { Text("Private Key PEM or JSON Backup Bundle") },
-                    placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY----- or {\"format\":\"vtneo-key-bundle\"...") },
+                    placeholder = {
+                        Text(
+                            "-----BEGIN OPENSSH PRIVATE KEY----- or {\"format\":\"vtneo-key-bundle\"..."
+                        )
+                    },
                     maxLines = 6,
                     modifier = Modifier
                         .fillMaxWidth()

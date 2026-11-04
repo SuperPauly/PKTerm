@@ -37,18 +37,16 @@ object HostKeyVerifier {
         return "MD5:" + digest.joinToString(":") { "%02x".format(it) }
     }
 
-    fun formatKeyType(type: String): String {
-        return when (type.lowercase()) {
-            "ssh-ed25519" -> "ED25519 (256-bit)"
-            "ecdsa-sha2-nistp256" -> "ECDSA (NIST P-256)"
-            "ecdsa-sha2-nistp384" -> "ECDSA (NIST P-384)"
-            "ecdsa-sha2-nistp521" -> "ECDSA (NIST P-521)"
-            "rsa-sha2-512" -> "RSA-SHA2 (512-bit)"
-            "rsa-sha2-256" -> "RSA-SHA2 (256-bit)"
-            "ssh-rsa" -> "RSA"
-            "ssh-dss" -> "DSA (Legacy)"
-            else -> type.uppercase()
-        }
+    fun formatKeyType(type: String): String = when (type.lowercase()) {
+        "ssh-ed25519" -> "ED25519 (256-bit)"
+        "ecdsa-sha2-nistp256" -> "ECDSA (NIST P-256)"
+        "ecdsa-sha2-nistp384" -> "ECDSA (NIST P-384)"
+        "ecdsa-sha2-nistp521" -> "ECDSA (NIST P-521)"
+        "rsa-sha2-512" -> "RSA-SHA2 (512-bit)"
+        "rsa-sha2-256" -> "RSA-SHA2 (256-bit)"
+        "ssh-rsa" -> "RSA"
+        "ssh-dss" -> "DSA (Legacy)"
+        else -> type.uppercase()
     }
 
     /**

@@ -13,8 +13,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.net.InetSocketAddress
-import java.net.Socket
 
 data class SavedSessionsUiState(
     val sessions: List<SavedSessionEntity> = emptyList(),
@@ -219,8 +217,6 @@ class SavedSessionsViewModel(
 
     class Factory(private val repository: SavedSessionRepository) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SavedSessionsViewModel(repository) as T
-        }
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = SavedSessionsViewModel(repository) as T
     }
 }

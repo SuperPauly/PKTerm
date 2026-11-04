@@ -1,22 +1,12 @@
 package com.example.ui.terminal
 
 import android.Manifest
-import android.app.Activity
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -33,35 +23,35 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,8 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import com.example.data.db.AppDatabase
-import com.example.data.model.MacroEntity
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
 import com.example.kitty.OscSessionSnapshot
@@ -284,7 +274,13 @@ fun TerminalCommandMenuOverlay(
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text("Snippets (${DEFAULT_COMMAND_PALETTE_SNIPPETS.size + savedMacros.size})", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                        text = {
+                            Text(
+                                "Snippets (${DEFAULT_COMMAND_PALETTE_SNIPPETS.size + savedMacros.size})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
                         modifier = Modifier.testTag("cmd_menu_tab_snippets")
                     )
                     Tab(
@@ -317,7 +313,11 @@ fun TerminalCommandMenuOverlay(
                             value = multiLineDraft,
                             onValueChange = { multiLineDraft = it },
                             label = { Text("Multi-Line Prompt / Command Buffer") },
-                            placeholder = { Text("Type, paste, or tap Voice Dictation below...\nNewlines stay in this composer until you tap Send.") },
+                            placeholder = {
+                                Text(
+                                    "Type, paste, or tap Voice Dictation below...\nNewlines stay in this composer until you tap Send."
+                                )
+                            },
                             minLines = 4,
                             maxLines = 8,
                             textStyle = androidx.compose.ui.text.TextStyle(
@@ -365,7 +365,14 @@ fun TerminalCommandMenuOverlay(
                                     }
                                 },
                                 modifier = Modifier.weight(1f).testTag("voice_dictation_button"),
-                                border = if (isListening) androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFEF4444)) else null
+                                border = if (isListening) {
+                                    androidx.compose.foundation.BorderStroke(
+                                        1.5.dp,
+                                        Color(0xFFEF4444)
+                                    )
+                                } else {
+                                    null
+                                }
                             ) {
                                 Icon(
                                     imageVector = if (isListening) Icons.Default.Stop else Icons.Default.Mic,
@@ -401,7 +408,14 @@ fun TerminalCommandMenuOverlay(
                                     }
                                 },
                                 modifier = Modifier.weight(1f).testTag("tts_stream_button"),
-                                border = if (isSpeaking) androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF38BDF8)) else null
+                                border = if (isSpeaking) {
+                                    androidx.compose.foundation.BorderStroke(
+                                        1.5.dp,
+                                        Color(0xFF38BDF8)
+                                    )
+                                } else {
+                                    null
+                                }
                             ) {
                                 Icon(
                                     imageVector = if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
@@ -426,7 +440,11 @@ fun TerminalCommandMenuOverlay(
                                 },
                                 modifier = Modifier.weight(1f).testTag("paste_from_clipboard_button")
                             ) {
-                                Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(
+                                    Icons.Default.ContentPaste,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Clipboard", fontSize = 11.sp)
                             }
@@ -489,7 +507,11 @@ fun TerminalCommandMenuOverlay(
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
                             modifier = Modifier.fillMaxWidth().testTag("send_paste_composer_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.AutoMirrored.Filled.Send,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Send to Terminal", fontWeight = FontWeight.Bold)
                         }
@@ -518,7 +540,9 @@ fun TerminalCommandMenuOverlay(
                         }
 
                         val filteredMacros = savedMacros.filter { macro ->
-                            val macroCmd = macro.parseSteps().joinToString(" && ") { it.payload }.ifBlank { macro.shortcutLabel }
+                            val macroCmd = macro.parseSteps().joinToString(
+                                " && "
+                            ) { it.payload }.ifBlank { macro.shortcutLabel }
                             searchQuery.isBlank() ||
                                 macro.name.contains(searchQuery, ignoreCase = true) ||
                                 macroCmd.contains(searchQuery, ignoreCase = true)
@@ -538,7 +562,9 @@ fun TerminalCommandMenuOverlay(
                                     )
                                 }
                                 items(filteredMacros, key = { "macro_${it.id}" }) { macro ->
-                                    val macroCmd = macro.parseSteps().joinToString(" && ") { it.payload }.ifBlank { macro.shortcutLabel }
+                                    val macroCmd = macro.parseSteps().joinToString(
+                                        " && "
+                                    ) { it.payload }.ifBlank { macro.shortcutLabel }
                                     SnippetRowCard(
                                         title = macro.name,
                                         category = "Saved Macro",
@@ -600,7 +626,10 @@ fun TerminalCommandMenuOverlay(
                                 onDismiss()
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                horizontal = 12.dp,
+                                vertical = 10.dp
+                            ),
                             modifier = Modifier.fillMaxWidth().testTag("tmux_attach_main_button")
                         ) {
                             Icon(Icons.Default.GridView, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -626,7 +655,11 @@ fun TerminalCommandMenuOverlay(
                             Triple("Scroll / Copy ([)", "\u0002[", "Enter copy/scroll mode"),
                             Triple("Detach (d)", "\u0002d", "Keep running in background"),
                             Triple("List Sessions (s)", "\u0002s", "Interactive session tree"),
-                            Triple("Reload Terminfo", com.example.data.ssh.SshService.buildXtermKittyTerminfoBootstrapCommand() + "\r", "Install xterm-kitty terminfo")
+                            Triple(
+                                "Reload Terminfo",
+                                com.example.data.ssh.SshService.buildXtermKittyTerminfoBootstrapCommand() + "\r",
+                                "Install xterm-kitty terminfo"
+                            )
                         )
 
                         LazyColumn(
@@ -865,7 +898,9 @@ private fun OscStatusInspectorSection(
                         oscSnapshot.contextStack3008.forEachIndexed { idx, ctx ->
                             val who = listOfNotNull(ctx.user, ctx.hostname).joinToString("@")
                             Text(
-                                text = "${"  ".repeat(idx)}↳ [${ctx.type}] ${who.ifEmpty { ctx.id }} ${ctx.cwd ?: ""} ${ctx.comm?.let { "($it)" } ?: ""}".trim(),
+                                text = "${"  ".repeat(
+                                    idx
+                                )}↳ [${ctx.type}] ${who.ifEmpty { ctx.id }} ${ctx.cwd ?: ""} ${ctx.comm?.let { "($it)" } ?: ""}".trim(),
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
                                 color = Color.White
@@ -1061,7 +1096,9 @@ private fun OscStatusInspectorSection(
                             selected = false,
                             onClick = {
                                 val msgB64 = TerminalOscState.encodeBase64("Allow file edit in src/main.rs?")
-                                onSimulateOscSequence("\u001b]7501;state=blocked:id=agent:kind=permission:app=Claude:msg=$msgB64\u0007")
+                                onSimulateOscSequence(
+                                    "\u001b]7501;state=blocked:id=agent:kind=permission:app=Claude:msg=$msgB64\u0007"
+                                )
                             },
                             label = { Text("OSC 7501 Blocked", fontSize = 10.sp) },
                             modifier = Modifier.testTag("sim_osc7501_blocked_chip")
@@ -1069,7 +1106,9 @@ private fun OscStatusInspectorSection(
                         FilterChip(
                             selected = false,
                             onClick = {
-                                onSimulateOscSequence("\u001b]21337;status=Building release APK;indicator=#22C55E;detail=step 4/5\u0007")
+                                onSimulateOscSequence(
+                                    "\u001b]21337;status=Building release APK;indicator=#22C55E;detail=step 4/5\u0007"
+                                )
                             },
                             label = { Text("OSC 21337 Status", fontSize = 10.sp) },
                             modifier = Modifier.testTag("sim_osc21337_chip")
@@ -1077,7 +1116,9 @@ private fun OscStatusInspectorSection(
                         FilterChip(
                             selected = false,
                             onClick = {
-                                onSimulateOscSequence("\u001b]3008;start=ctx1;type=container;user=root;hostname=prod-db;cwd=/var/lib/pgsql\u0007")
+                                onSimulateOscSequence(
+                                    "\u001b]3008;start=ctx1;type=container;user=root;hostname=prod-db;cwd=/var/lib/pgsql\u0007"
+                                )
                             },
                             label = { Text("OSC 3008 Context", fontSize = 10.sp) },
                             modifier = Modifier.testTag("sim_osc3008_chip")
@@ -1163,10 +1204,20 @@ private fun SnippetRowCard(
             }
             Row {
                 IconButton(onClick = onEditInComposer) {
-                    Icon(Icons.Default.Code, contentDescription = "Edit in Composer", tint = Color(0xFF94A3B8), modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Default.Code,
+                        contentDescription = "Edit in Composer",
+                        tint = Color(0xFF94A3B8),
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 IconButton(onClick = onRun) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = "Run Snippet", tint = Color(0xFF10B981), modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = "Run Snippet",
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
