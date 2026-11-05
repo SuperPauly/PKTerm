@@ -5,6 +5,8 @@ import androidx.compose.ui.input.key.Key
 import com.example.data.ssh.ReconnectPhase
 import com.example.data.ssh.SshExitBannerFormatter
 import com.example.data.ssh.SshReconnectController
+import com.example.data.ssh.StdinEvent
+import com.example.data.ssh.TerminalStdinFlow
 import com.example.theme.RainglowThemes
 import com.example.ui.components.GestureAction
 import com.example.ui.components.HardwareKeyMapper
@@ -259,6 +261,44 @@ class Phase14To17Test {
         val ctrlC = HardwareKeyMapper.mapHardwareKeyToBytes(Key.C, ctrl = true, alt = false, shift = false)
         assertNotNull(ctrlC)
         assertArrayEquals(byteArrayOf(0x03), ctrlC)
+    }
+
+    @Test
+    fun phase16_arrowKeys_keepTerminalAndKittyEncodingsAcrossInputPaths() {
+        val arrows = mapOf(KittyProtocol.KEY_UP to 'A', KittyProtocol.KEY_DOWN to 'B', KittyProtocol.KEY_RIGHT to 'C', KittyProtocol.KEY_LEFT to 'D')
+        for ((key, suffix) in arrows) {
+            for (flags in 0..31) {
+                val state = KittyProtocol.KeyboardState().apply { pushFlags(flags) }
+                assertArrayEquals("\u001b[$suffix".toByteArray(), KittyProtocol.encodeKeyEvent(key, keyboardState = state))
+                assertArrayEquals("\u001b[1;5$suffix".toByteArray(), KittyProtocol.encodeKeyEvent(key, ctrl = true, keyboardState = state))
+                assertArrayEquals("\u001b[$suffix".toByteArray(), TerminalStdinFlow.encodeEventToBytes(StdinEvent.Key(key), state))
+                state.applicationCursorKeys = true
+                assertArrayEquals("\u001bO$suffix".toByteArray(), KittyProtocol.encodeKeyEvent(key, keyboardState = state))
+                assertArrayEquals("\u001b[1;2$suffix".toByteArray(), KittyProtocol.encodeKeyEvent(key, shift = true, keyboardState = state))
+            }
+        }
+        assertArrayEquals("\u001b[A".toByteArray(), TerminalStdinFlow.encodeEventToBytes(StdinEvent.Key(KittyProtocol.KEY_UP)))
+        assertEquals(KittyProtocol.KEY_UP, HardwareKeyMapper.mapComposeKeyToKittyKey(Key.DirectionUp))
+        assertArrayEquals(
+            "\u001b[1;5B".toByteArray(),
+            HardwareKeyMapper.encodeHardwareKey(kittyKeyCode = KittyProtocol.KEY_DOWN, ctrl = true)!!
+        )
+    }
+
+    @Test
+    fun phase16_arrowEventsRespectNegotiatedReporting() {
+        for (flags in 0..31) {
+            val state = KittyProtocol.KeyboardState().apply { pushFlags(flags) }
+            val reportsEvents = state.isFlagSet(KittyProtocol.FLAG_REPORT_EVENT_TYPES)
+            for (event in listOf(KittyProtocol.EVENT_KEY_REPEAT, KittyProtocol.EVENT_KEY_RELEASE)) {
+                val expected = when {
+                    reportsEvents -> "\u001b[1;1:${event}C"
+                    event == KittyProtocol.EVENT_KEY_RELEASE -> ""
+                    else -> "\u001b[C"
+                }
+                assertArrayEquals(expected.toByteArray(), KittyProtocol.encodeKeyEvent(KittyProtocol.KEY_RIGHT, eventType = event, keyboardState = state))
+            }
+        }
     }
 
     @Test

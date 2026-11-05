@@ -16,3 +16,64 @@ paths = [
   '''^\.trail/''',
   '''^\.tokensave/''',
 ]
+
+[[rules]]
+id = "private-key"
+
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^app/src/main/java/com/example/data/security/SshKeyExportManager\.kt$''',
+]
+regexes = ['''VT-NEO ENCRYPTED PRIVATE KEY|Standard OpenSSH / RSA / ECDSA / PKCS#8 Private Key PEM''']
+
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^app/src/main/java/com/example/ui/keys/KeyExportImportDialogs\.kt$''',
+]
+regexes = ['''Tap 'Reveal PEM' to view''']
+
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^app/src/test/java/com/example/ExampleRobolectricTest\.kt$''',
+]
+regexes = ['''val samplePem[12]? = "-----BEGIN OPENSSH PRIVATE KEY''']
+
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^app/src/test/java/com/example/kitty/Phase14To17Test\.kt$''',
+]
+regexes = ['''-----BEGIN OPENSSH PRIVATE KEY-----''']
+
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^app/src/test/java/com/example/ui/terminal/TerminalGestureAndCopyTest\.kt$''',
+]
+regexes = ['''-----BEGIN RSA PRIVATE KEY-----''']
+
+[[rules]]
+id = "curl-auth-header"
+
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^app/src/test/java/com/example/kitty/Phase14To17Test\.kt$''']
+regexes = ['''https://api\.example\.com''']
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^app/src/test/java/com/example/kitty/Phase14To17Test\.kt$''']
+regexes = ['''(GITHUB_TOKEN=ghp_|OPENAI_KEY=sk-proj-|AWS_KEY=AKIAIOS.*EXAMPLE)''']
