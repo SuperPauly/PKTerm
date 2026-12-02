@@ -40,6 +40,25 @@ After big code changes, refresh the graph with `trail build` (deterministic,
 no API key, $0).
 <!-- trail:end -->
 
+## Vertical-Slice Playbook (5 Steps)
+
+New features live in self-contained slices under `app/src/main/java/com/example/feature/<slice>/` (never in legacy `ui/`):
+
+```text
+feature/<slice>/
+  <Slice>Contract.kt   # State, Event, Effect ADTs (immutable, <=450 LOC)
+  <Slice>Reducer.kt    # Pure (State, Event) -> Transition<State, Effect>; stdlib/coroutines only
+  <Slice>Shell.kt      # Effect handler bridging ports, repositories, and Android/IO
+  <Slice>Screen.kt     # Pure Compose UI (*Screen/*Sheet/*Dialog); state + callbacks only, no infra imports
+  <Slice>Plugin.kt     # FeatureContribution entry point auto-registered in AppRegistry
+```
+
+1. **Define the contract**: put shared IDs, events, `Outcome`, `SettingSpec`, or ports in `core/contracts/`; keep slice-private `State`/`Event`/`Effect` in `<Slice>Contract.kt`.
+2. **Write the pure reducer + test first**: implement `<Slice>Reducer.kt` with zero Android/Compose/Room/JSch/IO imports and a colocated `app/src/test/java/com/example/feature/<slice>/<Slice>ReducerTest.kt`.
+3. **Isolate side effects in the shell**: execute DB, SSH, Keystore, network, and file I/O in `<Slice>Shell.kt` using injected instances (never mutable `object` singletons).
+4. **Render stateless UI**: build `<Slice>Screen.kt` (or `*Sheet`/`*Dialog`) taking immutable state and event callbacks only; keep every `feature/*` and `core/contracts/*` file `<= 450` LOC.
+5. **Register declaratively**: expose destinations, palette commands, settings, or protocol adapters via `<Slice>Plugin.kt` (`FeatureContribution`) into `AppRegistry` — never import another `feature/<other>` slice directly.
+
 ## Quality Gate, Git Hooks & Agent Repair Loop
 
 ### Aggregate Gradle Quality Entry Points
