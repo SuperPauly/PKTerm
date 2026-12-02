@@ -5,15 +5,13 @@ import com.example.data.model.DEFAULT_TERMINAL_TYPE
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.SecureRandom
 import java.util.UUID
-import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * Handles exporting and importing SSH private/public keys and linked server profiles in both:
@@ -23,18 +21,13 @@ import javax.crypto.spec.SecretKeySpec
  */
 object SshKeyExportManager {
 
-    private const val BUNDLE_FORMAT_ID = "vtneo-key-bundle"
-    private const val BUNDLE_VERSION = 2
-    private const val PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA256"
-    private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
-    private const val PBKDF2_ITERATIONS = 65536
-    private const val KEY_LENGTH_BITS = 256
-    private const val GCM_TAG_BITS = 128
-    private const val SALT_BYTES = 16
-    private const val IV_BYTES = 12
+    internal const val BUNDLE_FORMAT_ID = "vtneo-key-bundle"
+    internal const val BUNDLE_VERSION = SshKeyExportCrypto.BUNDLE_VERSION
+    internal const val LEGACY_PBKDF2_ITERATIONS = SshKeyExportCrypto.LEGACY_PBKDF2_ITERATIONS
+    internal const val PBKDF2_ITERATIONS = SshKeyExportCrypto.PBKDF2_ITERATIONS
 
-    private const val ENCRYPTED_PEM_HEADER = "-----BEGIN VT-NEO ENCRYPTED PRIVATE KEY-----"
-    private const val ENCRYPTED_PEM_FOOTER = "-----END VT-NEO ENCRYPTED PRIVATE KEY-----"
+    internal const val ENCRYPTED_PEM_HEADER = "-----BEGIN VT-NEO ENCRYPTED PRIVATE KEY-----"
+    internal const val ENCRYPTED_PEM_FOOTER = "-----END VT-NEO ENCRYPTED PRIVATE KEY-----"
 
     data class ExportedKeyItem(
         val id: String = UUID.randomUUID().toString(),
@@ -56,6 +49,8 @@ object SshKeyExportManager {
      */
     fun decryptStoredPrivateKey(keyEntity: SshKeyEntity): String = try {
         KeystoreManager.decrypt(keyEntity.encryptedPrivateKey).trim()
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         throw IllegalStateException("Failed to decrypt stored key '${keyEntity.name}': ${e.message}", e)
     }
@@ -85,7 +80,7 @@ object SshKeyExportManager {
             put("hasPassphrase", keyEntity.hasPassphrase)
         }.toString()
 
-        val encryptedJson = encryptStringWithPassphrase(metadataJson, exportPassphrase)
+        val encryptedJson = SshKeyExportCrypto.encrypt(metadataJson, exportPassphrase)
         val armoredBase64 = Base64.encodeToString(
             encryptedJson.toString().toByteArray(Charsets.UTF_8),
             Base64.DEFAULT
@@ -163,16 +158,57 @@ object SshKeyExportManager {
                 put("keys", keysArray)
                 put("hosts", hostsArray)
             }.toString()
-            val encryptedPayload = encryptStringWithPassphrase(combinedPayload, exportPassphrase)
+            val encryptedPayload = SshKeyExportCrypto.encrypt(combinedPayload, exportPassphrase)
             root.put("encrypted", true)
-            root.put("kdf", PBKDF2_ALGORITHM)
-            root.put("iterations", PBKDF2_ITERATIONS)
+            root.put("kdf", SshKeyExportCrypto.PBKDF2_ALGORITHM)
+            root.put("iterations", SshKeyExportCrypto.PBKDF2_ITERATIONS)
             root.put("salt", encryptedPayload.getString("salt"))
             root.put("iv", encryptedPayload.getString("iv"))
             root.put("ciphertext", encryptedPayload.getString("ciphertext"))
         }
 
         return root.toString(2)
+    }
+
+    /**
+     * Off-main-thread variant of [exportSingleKeyPem] for CPU-bound PBKDF2 key derivation.
+     */
+    suspend fun exportSingleKeyPemAsync(
+        keyEntity: SshKeyEntity,
+        exportPassphrase: String = "",
+        dispatcher: CoroutineDispatcher = Dispatchers.Default
+    ): String = withContext(dispatcher) {
+        exportSingleKeyPem(keyEntity = keyEntity, exportPassphrase = exportPassphrase)
+    }
+
+    /**
+     * Off-main-thread variant of [exportKeyBundleJson] for CPU-bound PBKDF2 key derivation.
+     */
+    suspend fun exportKeyBundleJsonAsync(
+        keys: List<SshKeyEntity>,
+        hosts: List<SshHost> = emptyList(),
+        exportPassphrase: String = "",
+        dispatcher: CoroutineDispatcher = Dispatchers.Default
+    ): String = withContext(dispatcher) {
+        exportKeyBundleJson(keys = keys, hosts = hosts, exportPassphrase = exportPassphrase)
+    }
+
+    /**
+     * Off-main-thread variant of [parseImportPayloadWithHosts] for CPU-bound PBKDF2 key derivation.
+     */
+    suspend fun parseImportPayloadWithHostsAsync(
+        rawPayload: String,
+        fallbackName: String = "imported_vps_key",
+        fallbackPublicKey: String = "",
+        passphrase: String = "",
+        dispatcher: CoroutineDispatcher = Dispatchers.Default
+    ): ImportedBundleResult = withContext(dispatcher) {
+        parseImportPayloadWithHosts(
+            rawPayload = rawPayload,
+            fallbackName = fallbackName,
+            fallbackPublicKey = fallbackPublicKey,
+            passphrase = passphrase
+        )
     }
 
     /**
@@ -199,6 +235,7 @@ object SshKeyExportManager {
 
         if (isJsonKeyBundle(trimmed)) {
             val root = JSONObject(trimmed)
+            val version = SshKeyExportCrypto.resolveBundleVersion(root)
             val isEncrypted = root.optBoolean("encrypted", false)
             var keysArray: JSONArray
             var hostsArray = JSONArray()
@@ -207,11 +244,12 @@ object SshKeyExportManager {
                 require(passphrase.isNotEmpty()) {
                     "This key bundle is passphrase-protected. Please enter the bundle passphrase."
                 }
-                val decryptedStr = decryptStringWithPassphrase(
+                val iterations = SshKeyExportCrypto.resolveAndValidateIterations(root, version)
+                val decryptedStr = SshKeyExportCrypto.decrypt(
                     saltBase64 = root.getString("salt"),
                     ivBase64 = root.getString("iv"),
                     ciphertextBase64 = root.getString("ciphertext"),
-                    iterations = root.optInt("iterations", PBKDF2_ITERATIONS),
+                    iterations = iterations,
                     passphrase = passphrase
                 ).trim()
                 if (decryptedStr.startsWith("{")) {
@@ -338,11 +376,17 @@ object SshKeyExportManager {
                 .trim()
             val envelopeJsonStr = String(Base64.decode(base64Body, Base64.DEFAULT), Charsets.UTF_8)
             val envelope = JSONObject(envelopeJsonStr)
-            val decryptedMetaStr = decryptStringWithPassphrase(
+            val envelopeVersion = if (envelope.has("version")) {
+                SshKeyExportCrypto.resolveBundleVersion(envelope)
+            } else {
+                SshKeyExportCrypto.BUNDLE_VERSION_V2
+            }
+            val iterations = SshKeyExportCrypto.resolveAndValidateIterations(envelope, envelopeVersion)
+            val decryptedMetaStr = SshKeyExportCrypto.decrypt(
                 saltBase64 = envelope.getString("salt"),
                 ivBase64 = envelope.getString("iv"),
                 ciphertextBase64 = envelope.getString("ciphertext"),
-                iterations = envelope.optInt("iterations", PBKDF2_ITERATIONS),
+                iterations = iterations,
                 passphrase = passphrase
             )
             val meta = JSONObject(decryptedMetaStr)
@@ -388,56 +432,10 @@ object SshKeyExportManager {
             )
         )
     }
+}
 
-    private fun inferKeyTypeFromPem(pem: String): String = when {
-        pem.contains("ED25519", ignoreCase = true) -> "Ed25519 (256-bit)"
-        pem.contains("EC", ignoreCase = true) -> "ECDSA"
-        else -> "RSA"
-    }
-
-    private fun encryptStringWithPassphrase(plaintext: String, passphrase: String): JSONObject {
-        val random = SecureRandom()
-        val salt = ByteArray(SALT_BYTES).also { random.nextBytes(it) }
-        val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
-
-        val keySpec = PBEKeySpec(passphrase.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_LENGTH_BITS)
-        val factory = SecretKeyFactory.getInstance(PBKDF2_ALGORITHM)
-        val secretBytes = factory.generateSecret(keySpec).encoded
-        val secretKey = SecretKeySpec(secretBytes, "AES")
-
-        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
-        val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-
-        return JSONObject().apply {
-            put("iterations", PBKDF2_ITERATIONS)
-            put("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
-            put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
-            put("ciphertext", Base64.encodeToString(ciphertext, Base64.NO_WRAP))
-        }
-    }
-
-    private fun decryptStringWithPassphrase(
-        saltBase64: String,
-        ivBase64: String,
-        ciphertextBase64: String,
-        iterations: Int,
-        passphrase: String
-    ): String = try {
-        val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
-        val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
-        val ciphertext = Base64.decode(ciphertextBase64, Base64.NO_WRAP)
-
-        val keySpec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_LENGTH_BITS)
-        val factory = SecretKeyFactory.getInstance(PBKDF2_ALGORITHM)
-        val secretBytes = factory.generateSecret(keySpec).encoded
-        val secretKey = SecretKeySpec(secretBytes, "AES")
-
-        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
-        val plainBytes = cipher.doFinal(ciphertext)
-        String(plainBytes, Charsets.UTF_8)
-    } catch (e: Exception) {
-        throw IllegalArgumentException("Invalid passphrase or corrupted encrypted key data", e)
-    }
+private fun inferKeyTypeFromPem(pem: String): String = when {
+    pem.contains("ED25519", ignoreCase = true) -> "Ed25519 (256-bit)"
+    pem.contains("EC", ignoreCase = true) -> "ECDSA"
+    else -> "RSA"
 }

@@ -64,6 +64,7 @@ import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
 import com.example.data.security.KeystoreManager
 import com.example.data.security.SshKeyExportManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,6 +99,7 @@ fun ExportSshKeyDialog(
     var showPassphrase by remember { mutableStateOf(false) }
     var revealPrivateKeyPem by remember { mutableStateOf(false) }
     var pendingSaveContent by remember { mutableStateOf("") }
+    var isExporting by remember { mutableStateOf(false) }
 
     val decryptedPrivatePem = remember(targetKey) {
         if (targetKey != null) {
@@ -128,6 +130,8 @@ fun ExportSshKeyDialog(
                     withContext(Dispatchers.Main) {
                         Toast.makeText(context, "Saved exported key file to device", Toast.LENGTH_SHORT).show()
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
                         Toast.makeText(context, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
@@ -137,17 +141,34 @@ fun ExportSshKeyDialog(
         }
     }
 
-    fun buildCurrentExportPayload(): String = if (exportMode == 0 && targetKey != null) {
-        SshKeyExportManager.exportSingleKeyPem(
+    suspend fun buildCurrentExportPayload(): String = if (exportMode == 0 && targetKey != null) {
+        SshKeyExportManager.exportSingleKeyPemAsync(
             keyEntity = targetKey,
             exportPassphrase = exportPassphrase.trim()
         )
     } else {
-        SshKeyExportManager.exportKeyBundleJson(
+        SshKeyExportManager.exportKeyBundleJsonAsync(
             keys = bundleKeys,
             hosts = allHosts,
             exportPassphrase = exportPassphrase.trim()
         )
+    }
+
+    fun launchExportAction(onPayloadReady: (String) -> Unit) {
+        if (isExporting) return
+        scope.launch {
+            isExporting = true
+            try {
+                val payload = buildCurrentExportPayload()
+                onPayloadReady(payload)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                isExporting = false
+            }
+        }
     }
 
     fun suggestedFileName(): String {
@@ -383,9 +404,10 @@ fun ExportSshKeyDialog(
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
-                                            .clickable {
-                                                val payload = buildCurrentExportPayload()
-                                                onCopyText("Private Key PEM", payload)
+                                            .clickable(enabled = !isExporting) {
+                                                launchExportAction { payload ->
+                                                    onCopyText("Private Key PEM", payload)
+                                                }
                                             }
                                             .testTag("export_copy_private_pem_button")
                                     )
@@ -442,10 +464,12 @@ fun ExportSshKeyDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
+                        enabled = !isExporting,
                         onClick = {
-                            val payload = buildCurrentExportPayload()
-                            val label = if (exportMode == 0) "Private Key PEM" else "SSH Key Bundle JSON"
-                            onCopyText(label, payload)
+                            launchExportAction { payload ->
+                                val label = if (exportMode == 0) "Private Key PEM" else "SSH Key Bundle JSON"
+                                onCopyText(label, payload)
+                            }
                         },
                         shape = RoundedCornerShape(9.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
@@ -460,9 +484,11 @@ fun ExportSshKeyDialog(
                     }
 
                     OutlinedButton(
+                        enabled = !isExporting,
                         onClick = {
-                            val payload = buildCurrentExportPayload()
-                            shareExportPayload(payload, suggestedFileName())
+                            launchExportAction { payload ->
+                                shareExportPayload(payload, suggestedFileName())
+                            }
                         },
                         shape = RoundedCornerShape(9.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
@@ -477,9 +503,12 @@ fun ExportSshKeyDialog(
                     }
 
                     Button(
+                        enabled = !isExporting,
                         onClick = {
-                            pendingSaveContent = buildCurrentExportPayload()
-                            saveDocumentLauncher.launch(suggestedFileName())
+                            launchExportAction { payload ->
+                                pendingSaveContent = payload
+                                saveDocumentLauncher.launch(suggestedFileName())
+                            }
                         },
                         shape = RoundedCornerShape(9.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
@@ -526,6 +555,7 @@ fun ImportSshKeyDialog(
     var passphraseInput by remember { mutableStateOf("") }
     var showPassphrase by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isImporting by remember { mutableStateOf(false) }
 
     val isBundleDetected = remember(keyPayloadInput) {
         SshKeyExportManager.isJsonKeyBundle(keyPayloadInput)
@@ -550,6 +580,8 @@ fun ImportSshKeyDialog(
                             Toast.makeText(context, "Loaded key file", Toast.LENGTH_SHORT).show()
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
                         errorMessage = "Could not read file: ${e.message}"
@@ -689,19 +721,19 @@ fun ImportSshKeyDialog(
         },
         confirmButton = {
             Button(
-                enabled = keyPayloadInput.isNotBlank() && (isBundleDetected || importName.isNotBlank()),
+                enabled = !isImporting && keyPayloadInput.isNotBlank() && (isBundleDetected || importName.isNotBlank()),
                 modifier = Modifier.testTag("confirm_import_key_button"),
                 onClick = {
+                    if (isImporting) return@Button
                     scope.launch {
+                        isImporting = true
                         try {
-                            val importedBundle = withContext(Dispatchers.Default) {
-                                SshKeyExportManager.parseImportPayloadWithHosts(
-                                    rawPayload = keyPayloadInput,
-                                    fallbackName = importName.trim(),
-                                    fallbackPublicKey = publicKeyInput.trim(),
-                                    passphrase = passphraseInput
-                                )
-                            }
+                            val importedBundle = SshKeyExportManager.parseImportPayloadWithHostsAsync(
+                                rawPayload = keyPayloadInput,
+                                fallbackName = importName.trim(),
+                                fallbackPublicKey = publicKeyInput.trim(),
+                                passphrase = passphraseInput
+                            )
                             val parsedKeys = importedBundle.keys
                             for (item in parsedKeys) {
                                 val encryptedPriv = KeystoreManager.encrypt(item.privateKeyPem)
@@ -731,8 +763,12 @@ fun ImportSshKeyDialog(
                                 Toast.LENGTH_SHORT
                             ).show()
                             onDismiss()
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             errorMessage = e.message ?: "Failed to import key"
+                        } finally {
+                            isImporting = false
                         }
                     }
                 }
