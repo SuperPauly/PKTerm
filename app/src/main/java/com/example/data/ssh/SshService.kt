@@ -203,14 +203,7 @@ object SshService {
         session.setServerAliveInterval(keepAliveSec * 1000)
         session.setServerAliveCountMax(20)
 
-        try {
-            session.connect(connectTimeoutMs)
-        } catch (failure: Exception) {
-            throw IllegalStateException(
-                JschSecurityConfigurator.formatFailure(securityProfile, session.serverVersion, failure),
-                failure
-            )
-        }
+        session.connect(connectTimeoutMs)
 
         val elapsed = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
         val hostKey = session.hostKey
