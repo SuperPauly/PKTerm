@@ -166,7 +166,6 @@ object SshService {
             session,
             SessionSetup.HandshakeContext(securityProfile, startTime, usePrivateKey)
         )
-
         Pair(session, handshakeInfo)
     }
 
