@@ -69,6 +69,7 @@ import com.example.data.model.SshKeyEntity
 import com.example.data.security.KeystoreManager
 import com.example.data.security.SshKeyExportManager
 import com.example.data.security.SshKeyGenerator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -501,6 +502,8 @@ fun SavePrivateKeyToKeystoreDialog(
                             ).show()
                             onKeySaved?.invoke(createdEntity)
                             onDismiss()
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             errorMessage = e.message ?: "Failed to encrypt key in Android Keystore"
                         } finally {
