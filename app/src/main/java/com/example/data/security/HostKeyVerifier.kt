@@ -39,10 +39,13 @@ object HostKeyVerifier {
 
     fun formatKeyType(type: String): String = when (type.lowercase()) {
         "ssh-ed25519" -> "ED25519 (256-bit)"
+        "ssh-ed25519-cert-v01@openssh.com" -> "ED25519 certificate"
         "ecdsa-sha2-nistp256" -> "ECDSA (NIST P-256)"
         "ecdsa-sha2-nistp384" -> "ECDSA (NIST P-384)"
+        "ecdsa-sha2-nistp384-cert-v01@openssh.com" -> "ECDSA (NIST P-384) certificate"
         "ecdsa-sha2-nistp521" -> "ECDSA (NIST P-521)"
         "rsa-sha2-512" -> "RSA-SHA2 (512-bit)"
+        "rsa-sha2-512-cert-v01@openssh.com" -> "RSA-SHA2 (512-bit) certificate"
         "rsa-sha2-256" -> "RSA-SHA2 (256-bit)"
         "ssh-rsa" -> "RSA"
         "ssh-dss" -> "DSA (Legacy)"
