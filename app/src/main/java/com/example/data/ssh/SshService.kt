@@ -169,7 +169,6 @@ object SshService {
         Pair(session, handshakeInfo)
     }
 
-
     /**
      * Tests TCP reachability and reads the SSH-2.0 protocol identification banner from [host]:[port].
      */
@@ -657,7 +656,6 @@ object SshService {
         }
     }
 }
-
 
 /**
  * File-private helpers that assemble a configured JSch [Session] without bloating [SshService].
