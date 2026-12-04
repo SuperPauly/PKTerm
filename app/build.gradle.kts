@@ -117,6 +117,7 @@ android {
       excludes += "META-INF/*.SF"
       excludes += "META-INF/*.DSA"
       excludes += "META-INF/*.RSA"
+      excludes += "META-INF/BCKEY.*"
       excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
     }
   }
