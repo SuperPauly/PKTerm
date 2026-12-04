@@ -228,6 +228,7 @@ dependencies {
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   implementation(libs.jsch)
+  implementation(libs.bcprov.jdk18on)
   testImplementation(platform(libs.androidx.compose.bom))
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
@@ -283,4 +284,9 @@ tasks.matching { it.name.startsWith("ksp") && it.name.endsWith("Kotlin") }.confi
   if (name.contains("UnitTest") || name.contains("AndroidTest")) {
     enabled = false
   }
+}
+
+configurations.configureEach {
+  exclude(group = "org.bouncycastle", module = "bcprov-jdk15on")
+  exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
 }

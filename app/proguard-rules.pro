@@ -19,3 +19,13 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+-keep class com.jcraft.jsch.** { *; }
+-keep class org.bouncycastle.pqc.crypto.mlkem.** { *; }
+-keep class org.bouncycastle.pqc.crypto.ntruprime.** { *; }
+-keep class org.bouncycastle.crypto.params.** { *; }
+-keep class org.bouncycastle.crypto.agreement.** { *; }
+-keep class org.bouncycastle.crypto.generators.** { *; }
+-keep class org.bouncycastle.crypto.signers.** { *; }
+-dontwarn org.newsclub.net.unix.**
+-dontwarn com.sun.jna.**

@@ -1,6 +1,8 @@
 package com.example.data.ssh
 
 import android.util.Base64
+import com.example.core.contracts.SshSecurityPolicy
+import com.example.core.contracts.SshSecurityProfile
 import com.example.data.db.AppDatabase
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
@@ -40,7 +42,15 @@ data class SshHandshakeInfo(
     val hostKeyFingerprintSha256: String,
     val hostKeyFingerprintMd5: String,
     val authMethod: String,
-    val handshakeLatencyMs: Long
+    val handshakeLatencyMs: Long,
+    val kexAlgorithm: String = "",
+    val cipherC2S: String = "",
+    val cipherS2C: String = "",
+    val macC2S: String = "",
+    val macS2C: String = "",
+    val isStrictKex: Boolean = false,
+    val isPostQuantumKex: Boolean = false,
+    val securityProfile: SshSecurityProfile = SshSecurityProfile.STRICT_PQ_MODERN
 )
 
 /**
@@ -102,7 +112,8 @@ object SshService {
         database: AppDatabase? = null,
         scope: CoroutineScope = CoroutineScope(Dispatchers.IO),
         connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
-        onHostKeyVerificationPrompt: (suspend (HostKeyPromptDetails) -> Boolean)? = null
+        onHostKeyVerificationPrompt: (suspend (HostKeyPromptDetails) -> Boolean)? = null,
+        securityProfile: SshSecurityProfile = SshSecurityProfile.STRICT_PQ_MODERN
     ): Pair<Session, SshHandshakeInfo> = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
         val jsch = JSch()
@@ -136,9 +147,9 @@ object SshService {
 
         // Configure Password if using PASSWORD auth (including empty "" password for local Dropbear -B)
         if (hostConfig.authType == SshAuthType.PASSWORD) {
-            session.setPassword(resolvedSecret)
+            session.setPassword(resolvedSecret.toByteArray(Charsets.UTF_8))
         } else if (passwordOverride != null) {
-            session.setPassword(passwordOverride)
+            session.setPassword(passwordOverride.toByteArray(Charsets.UTF_8))
         }
 
         val config = Properties().apply {
@@ -152,8 +163,7 @@ object SshService {
                 }
             )
             put("MaxAuthTries", "3")
-            put("compression.s2c", "none")
-            put("compression.c2s", "none")
+            putAll(JschSecurityConfigurator.properties(securityProfile))
         }
         session.setConfig(config)
 
@@ -193,7 +203,14 @@ object SshService {
         session.setServerAliveInterval(keepAliveSec * 1000)
         session.setServerAliveCountMax(20)
 
-        session.connect(connectTimeoutMs)
+        try {
+            session.connect(connectTimeoutMs)
+        } catch (failure: Exception) {
+            throw IllegalStateException(
+                JschSecurityConfigurator.formatFailure(securityProfile, session.serverVersion, failure),
+                failure
+            )
+        }
 
         val elapsed = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
         val hostKey = session.hostKey
@@ -225,7 +242,15 @@ object SshService {
             hostKeyFingerprintSha256 = sha256Fp,
             hostKeyFingerprintMd5 = md5Fp,
             authMethod = if (usePrivateKey) "publickey (${hostConfig.label})" else "password",
-            handshakeLatencyMs = elapsed
+            handshakeLatencyMs = elapsed,
+            kexAlgorithm = session.kexAlgorithm,
+            cipherC2S = session.cipherAlgorithmC2S,
+            cipherS2C = session.cipherAlgorithmS2C,
+            macC2S = session.macAlgorithmC2S,
+            macS2C = session.macAlgorithmS2C,
+            isStrictKex = session.isStrictKex,
+            isPostQuantumKex = SshSecurityPolicy.isPostQuantumKex(session.kexAlgorithm),
+            securityProfile = securityProfile
         )
 
         Pair(session, handshakeInfo)
