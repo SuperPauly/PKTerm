@@ -662,6 +662,9 @@ object SshService {
  */
 private object SessionSetup {
 
+    private const val IPTOS_LOWDELAY = 0x10
+    private const val SOCKET_BUFFER_BYTES = 65536
+
     data class HandshakeContext(
         val securityProfile: SshSecurityProfile,
         val startTimeMs: Long,
@@ -721,9 +724,9 @@ private object SessionSetup {
             tcpNoDelay = true
             keepAlive = true
             runCatching {
-                trafficClass = 0x10 // IPTOS_LOWDELAY
-                receiveBufferSize = 65536
-                sendBufferSize = 65536
+                trafficClass = IPTOS_LOWDELAY
+                receiveBufferSize = SOCKET_BUFFER_BYTES
+                sendBufferSize = SOCKET_BUFFER_BYTES
             }.let {}
             connect(InetSocketAddress(host, port), connectTimeoutMs)
         }
