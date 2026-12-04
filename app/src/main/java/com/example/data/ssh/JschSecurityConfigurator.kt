@@ -23,6 +23,16 @@ object JschSecurityConfigurator {
         setProperty("CheckCiphers", spec.ciphers.joinToString(","))
         setProperty("CheckMacs", spec.macs.joinToString(","))
         setProperty("CheckSignatures", spec.hostKeyAlgorithms.joinToString(","))
+        // Pin Bouncy Castle lightweight implementations so Android API 24-32 devices
+        // (whose JCE lacks X25519/Ed25519/ML-KEM) never hit NoSuchAlgorithmException.
+        // JSch only selects its jce.* variants when JavaVersion >= 15/24, which never
+        // holds on Android, but binding explicitly keeps us independent of that probe.
+        setProperty("mlkem768", "com.jcraft.jsch.bc.MLKEM768")
+        setProperty("mlkem1024", "com.jcraft.jsch.bc.MLKEM1024")
+        setProperty("sntrup761", "com.jcraft.jsch.bc.SNTRUP761")
+        setProperty("xdh", "com.jcraft.jsch.bc.XDH")
+        setProperty("keypairgen.eddsa", "com.jcraft.jsch.bc.KeyPairGenEdDSA")
+        setProperty("ssh-ed25519", "com.jcraft.jsch.bc.SignatureEd25519")
     }
 
     fun formatFailure(profile: SshSecurityProfile, banner: String?, failure: Throwable): String {

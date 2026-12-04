@@ -1,6 +1,7 @@
 package com.example.data.ssh
 
 import android.util.Base64
+import android.util.Log
 import com.example.core.contracts.SshSecurityPolicy
 import com.example.core.contracts.SshSecurityProfile
 import com.example.data.db.AppDatabase
@@ -19,6 +20,7 @@ import com.jcraft.jsch.UIKeyboardInteractive
 import com.jcraft.jsch.UserInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -98,6 +100,7 @@ object SshService {
 
     private const val DEFAULT_CONNECT_TIMEOUT_MS = 15_000
     private const val DEFAULT_CHANNEL_TIMEOUT_MS = 10_000
+    private const val LOG_TAG = "SshService"
 
     /**
      * Establishes an authenticated JSch [Session] and returns both the active [Session]
@@ -158,7 +161,21 @@ object SshService {
         session.setServerAliveInterval(keepAliveSec * 1000)
         session.setServerAliveCountMax(20)
 
-        session.connect(connectTimeoutMs)
+        try {
+            session.connect(connectTimeoutMs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(
+                LOG_TAG,
+                JschSecurityConfigurator.formatFailure(
+                    securityProfile,
+                    runCatching { session.serverVersion }.getOrNull(),
+                    e
+                )
+            )
+            throw e
+        }
 
         val handshakeInfo = SessionSetup.buildHandshakeInfo(
             hostConfig,
