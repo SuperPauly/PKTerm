@@ -20,7 +20,6 @@ import com.jcraft.jsch.UIKeyboardInteractive
 import com.jcraft.jsch.UserInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -163,7 +162,7 @@ object SshService {
 
         try {
             session.connect(connectTimeoutMs)
-        } catch (e: CancellationException) {
+        } catch (e: java.util.concurrent.CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(
