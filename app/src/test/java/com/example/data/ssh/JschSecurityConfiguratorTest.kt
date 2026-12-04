@@ -1,11 +1,8 @@
 package com.example.data.ssh
 
 import com.example.core.contracts.SshSecurityProfile
-import java.security.Security
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.Security
 
 class JschSecurityConfiguratorTest {
     @Test
