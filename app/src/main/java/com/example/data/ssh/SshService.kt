@@ -117,26 +117,11 @@ object SshService {
     ): Pair<Session, SshHandshakeInfo> = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
         val jsch = JSch()
-
-        val resolvedSecret = when {
-            !passwordOverride.isNullOrEmpty() -> passwordOverride
-            !passphraseOverride.isNullOrEmpty() -> passphraseOverride
-            hostConfig.encryptedSecret.isNotEmpty() -> KeystoreManager.decrypt(hostConfig.encryptedSecret)
-            else -> ""
-        }
-
-        // Configure Private Key identity if PRIVATE_KEY auth or if privateKeyPem is provided
+        val resolvedSecret = resolveSecret(hostConfig, passwordOverride, passphraseOverride)
         val usePrivateKey = !privateKeyPem.isNullOrBlank()
 
         if (!privateKeyPem.isNullOrBlank()) {
-            val passphraseBytes = resolvedSecret.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
-            val pubKeyBytes = publicKeyOpenSsh?.trim()?.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
-            jsch.addIdentity(
-                hostConfig.label.ifBlank { "vtneo-key" },
-                privateKeyPem.trim().toByteArray(Charsets.UTF_8),
-                pubKeyBytes,
-                passphraseBytes
-            )
+            addIdentity(jsch, hostConfig, privateKeyPem, publicKeyOpenSsh, resolvedSecret)
         }
 
         val session = jsch.getSession(
@@ -152,38 +137,8 @@ object SshService {
             session.setPassword(passwordOverride.toByteArray(Charsets.UTF_8))
         }
 
-        val config = Properties().apply {
-            put("StrictHostKeyChecking", if (onHostKeyVerificationPrompt != null) "ask" else "no")
-            put(
-                "PreferredAuthentications",
-                if (usePrivateKey) {
-                    "publickey,keyboard-interactive,password"
-                } else {
-                    "password,keyboard-interactive,publickey"
-                }
-            )
-            put("MaxAuthTries", "3")
-            putAll(JschSecurityConfigurator.properties(securityProfile))
-        }
-        session.setConfig(config)
-
-        // Low-latency SocketFactory: disables Nagle's algorithm (TCP_NODELAY) and sets IPTOS_LOWDELAY (0x10)
-        // so single-byte interactive keystrokes and PTY echoes are transmitted immediately without 40-200ms buffering.
-        session.setSocketFactory(object : SocketFactory {
-            override fun createSocket(host: String, port: Int): Socket = Socket().apply {
-                tcpNoDelay = true
-                keepAlive = true
-                runCatching {
-                    trafficClass = 0x10 // IPTOS_LOWDELAY
-                    receiveBufferSize = 65536
-                    sendBufferSize = 65536
-                }.let {}
-                connect(InetSocketAddress(host, port), connectTimeoutMs)
-            }
-
-            override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
-            override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
-        })
+        session.setConfig(buildSessionConfig(usePrivateKey, securityProfile, onHostKeyVerificationPrompt != null))
+        session.setSocketFactory(lowLatencySocketFactory(connectTimeoutMs))
 
         // Attach UserInfo + UIKeyboardInteractive for HostKey verification and interactive auth prompts
         session.userInfo = createUserInfo(
@@ -205,6 +160,86 @@ object SshService {
 
         session.connect(connectTimeoutMs)
 
+        val handshakeInfo = buildHandshakeInfo(
+            hostConfig, jsch, session, securityProfile, startTime,
+            usePrivateKey
+        )
+
+        Pair(session, handshakeInfo)
+    }
+
+    private fun resolveSecret(
+        hostConfig: SshHost,
+        passwordOverride: String?,
+        passphraseOverride: String?
+    ): String = when {
+        !passwordOverride.isNullOrEmpty() -> passwordOverride
+        !passphraseOverride.isNullOrEmpty() -> passphraseOverride
+        hostConfig.encryptedSecret.isNotEmpty() -> KeystoreManager.decrypt(hostConfig.encryptedSecret)
+        else -> ""
+    }
+
+    private fun addIdentity(
+        jsch: JSch,
+        hostConfig: SshHost,
+        privateKeyPem: String,
+        publicKeyOpenSsh: String?,
+        resolvedSecret: String
+    ) {
+        val passphraseBytes = resolvedSecret.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
+        val pubKeyBytes = publicKeyOpenSsh?.trim()?.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
+        jsch.addIdentity(
+            hostConfig.label.ifBlank { "vtneo-key" },
+            privateKeyPem.trim().toByteArray(Charsets.UTF_8),
+            pubKeyBytes,
+            passphraseBytes
+        )
+    }
+
+    private fun buildSessionConfig(
+        usePrivateKey: Boolean,
+        securityProfile: SshSecurityProfile,
+        hasHostKeyPrompt: Boolean
+    ): Properties = Properties().apply {
+        put("StrictHostKeyChecking", if (hasHostKeyPrompt) "ask" else "no")
+        put(
+            "PreferredAuthentications",
+            if (usePrivateKey) {
+                "publickey,keyboard-interactive,password"
+            } else {
+                "password,keyboard-interactive,publickey"
+            }
+        )
+        put("MaxAuthTries", "3")
+        putAll(JschSecurityConfigurator.properties(securityProfile))
+    }
+
+    // Low-latency SocketFactory: disables Nagle's algorithm (TCP_NODELAY) and sets IPTOS_LOWDELAY (0x10)
+    // so single-byte interactive keystrokes and PTY echoes are transmitted immediately without 40-200ms buffering.
+    private fun lowLatencySocketFactory(connectTimeoutMs: Int): SocketFactory = object : SocketFactory {
+        override fun createSocket(host: String, port: Int): Socket = Socket().apply {
+            tcpNoDelay = true
+            keepAlive = true
+            runCatching {
+                trafficClass = 0x10 // IPTOS_LOWDELAY
+                receiveBufferSize = 65536
+                sendBufferSize = 65536
+            }.let {}
+            connect(InetSocketAddress(host, port), connectTimeoutMs)
+        }
+
+        override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
+        override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
+    }
+
+    private fun buildHandshakeInfo(
+        hostConfig: SshHost,
+        jsch: JSch,
+        session: Session,
+        securityProfile: SshSecurityProfile,
+        startTime: Long,
+        usePrivateKey: Boolean
+    ): SshHandshakeInfo {
         val elapsed = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
         val hostKey = session.hostKey
         val rawKeyBase64 = hostKey?.key ?: ""
@@ -225,7 +260,7 @@ object SshService {
             ""
         }
 
-        val handshakeInfo = SshHandshakeInfo(
+        return SshHandshakeInfo(
             host = hostConfig.host,
             port = hostConfig.port,
             username = hostConfig.username,
@@ -245,8 +280,6 @@ object SshService {
             isPostQuantumKex = SshSecurityPolicy.isPostQuantumKex(session.kexAlgorithm),
             securityProfile = securityProfile
         )
-
-        Pair(session, handshakeInfo)
     }
 
     /**
