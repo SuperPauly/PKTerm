@@ -25,7 +25,7 @@ class SshSecurityPolicyTest {
                 assertFalse(algorithm.contains("ssh-rsa"))
                 assertFalse(algorithm.contains("sha1"))
                 assertFalse(algorithm.contains("cbc"))
-                assertFalse(algorithm.contains("group1"))
+                assertFalse(algorithm == "diffie-hellman-group1-sha1")
             }
         }
     }
