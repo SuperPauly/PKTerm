@@ -64,7 +64,8 @@ fun EditHostDialog(
         })
     }
     var saveError by remember(initialSecret) { mutableStateOf<String?>(null) }
-    val needsReplacement = initialSecret is Outcome.Err && passwordOrPassphrase.isEmpty()
+    val initialSecretError = (initialSecret as? Outcome.Err)?.error
+    val needsReplacement = initialSecretError != null && passwordOrPassphrase.isEmpty()
     var selectedKeyId by remember { mutableStateOf(initialHost?.keyId ?: availableKeys.firstOrNull()?.id) }
     var selectedThemeId by remember { mutableStateOf(initialHost?.defaultThemeId ?: "aztec") }
     var startupCommand by remember { mutableStateOf(initialHost?.startupCommand ?: "") }
@@ -341,9 +342,9 @@ fun EditHostDialog(
                         )
                     }
                 }
-                if (needsReplacement && initialSecret is Outcome.Err) {
+                if (initialSecretError != null && passwordOrPassphrase.isEmpty()) {
                     Text(
-                        "${initialSecret.error.description} Enter a replacement to save.",
+                        "${initialSecretError.description} Enter a replacement to save.",
                         color = MaterialTheme.colorScheme.error
                     )
                 }
