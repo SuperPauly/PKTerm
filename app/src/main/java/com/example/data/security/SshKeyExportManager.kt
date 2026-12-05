@@ -1,11 +1,13 @@
 package com.example.data.security
 
 import android.util.Base64
+import com.example.core.contracts.Outcome
+import com.example.core.contracts.VaultError
+import com.example.core.contracts.getOrElse
 import com.example.data.model.DEFAULT_TERMINAL_TYPE
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,13 +49,14 @@ object SshKeyExportManager {
     /**
      * Decrypts the stored hardware-backed private key PEM from an [SshKeyEntity].
      */
-    fun decryptStoredPrivateKey(keyEntity: SshKeyEntity): String = try {
-        KeystoreManager.decrypt(keyEntity.encryptedPrivateKey).trim()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        throw IllegalStateException("Failed to decrypt stored key '${keyEntity.name}': ${e.message}", e)
-    }
+    fun decryptStoredPrivateKey(
+        keyEntity: SshKeyEntity,
+        decryptSecret: (String) -> Outcome<String, VaultError> = KeystoreManager::decrypt
+    ): String =
+        when (val result = decryptSecret(keyEntity.encryptedPrivateKey)) {
+            is Outcome.Ok -> result.value.trim().ifEmpty { throw VaultOperationException(VaultError.InvalidCiphertext) }
+            is Outcome.Err -> throw VaultOperationException(result.error)
+        }
 
     /**
      * Exports a single [SshKeyEntity]'s private key in PEM format.
@@ -63,9 +66,10 @@ object SshKeyExportManager {
      */
     fun exportSingleKeyPem(
         keyEntity: SshKeyEntity,
-        exportPassphrase: String = ""
+        exportPassphrase: String = "",
+        decryptSecret: (String) -> Outcome<String, VaultError> = KeystoreManager::decrypt
     ): String {
-        val rawPem = decryptStoredPrivateKey(keyEntity)
+        val rawPem = decryptStoredPrivateKey(keyEntity, decryptSecret)
         if (exportPassphrase.isEmpty()) {
             return rawPem
         }
@@ -97,30 +101,13 @@ object SshKeyExportManager {
     fun exportKeyBundleJson(
         keys: List<SshKeyEntity>,
         hosts: List<SshHost> = emptyList(),
-        exportPassphrase: String = ""
+        exportPassphrase: String = "",
+        decryptSecret: (String) -> Outcome<String, VaultError> = KeystoreManager::decrypt
     ): String {
-        val keysArray = JSONArray()
-        for (entity in keys) {
-            val rawPem = decryptStoredPrivateKey(entity)
-            val obj = JSONObject().apply {
-                put("id", entity.id)
-                put("name", entity.name)
-                put("keyType", entity.keyType)
-                put("publicKey", entity.publicKey)
-                put("privateKeyPem", rawPem)
-                put("fingerprint", entity.fingerprint)
-                put("hasPassphrase", entity.hasPassphrase)
-            }
-            keysArray.put(obj)
-        }
-
+        val keysArray = exportKeys(keys, decryptSecret)
         val hostsArray = JSONArray()
         for (host in hosts) {
-            val plainSecret = if (host.encryptedSecret.isNotEmpty()) {
-                runCatching { KeystoreManager.decrypt(host.encryptedSecret) }.getOrDefault("")
-            } else {
-                ""
-            }
+            val plainSecret = decryptSecret(host.encryptedSecret).getOrElse { throw VaultOperationException(it) }
             val hostObj = JSONObject().apply {
                 put("id", host.id)
                 put("label", host.label)
@@ -170,15 +157,41 @@ object SshKeyExportManager {
         return root.toString(2)
     }
 
+    private fun exportKeys(
+        keys: List<SshKeyEntity>,
+        decryptSecret: (String) -> Outcome<String, VaultError>
+    ): JSONArray {
+        val keysArray = JSONArray()
+        for (entity in keys) {
+            val rawPem = decryptStoredPrivateKey(entity, decryptSecret)
+            val obj = JSONObject().apply {
+                put("id", entity.id)
+                put("name", entity.name)
+                put("keyType", entity.keyType)
+                put("publicKey", entity.publicKey)
+                put("privateKeyPem", rawPem)
+                put("fingerprint", entity.fingerprint)
+                put("hasPassphrase", entity.hasPassphrase)
+            }
+            keysArray.put(obj)
+        }
+        return keysArray
+    }
+
     /**
      * Off-main-thread variant of [exportSingleKeyPem] for CPU-bound PBKDF2 key derivation.
      */
     suspend fun exportSingleKeyPemAsync(
         keyEntity: SshKeyEntity,
         exportPassphrase: String = "",
-        dispatcher: CoroutineDispatcher = Dispatchers.Default
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        decryptSecret: (String) -> Outcome<String, VaultError> = KeystoreManager::decrypt
     ): String = withContext(dispatcher) {
-        exportSingleKeyPem(keyEntity = keyEntity, exportPassphrase = exportPassphrase)
+        exportSingleKeyPem(
+            keyEntity = keyEntity,
+            exportPassphrase = exportPassphrase,
+            decryptSecret = decryptSecret
+        )
     }
 
     /**
@@ -188,9 +201,15 @@ object SshKeyExportManager {
         keys: List<SshKeyEntity>,
         hosts: List<SshHost> = emptyList(),
         exportPassphrase: String = "",
-        dispatcher: CoroutineDispatcher = Dispatchers.Default
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        decryptSecret: (String) -> Outcome<String, VaultError> = KeystoreManager::decrypt
     ): String = withContext(dispatcher) {
-        exportKeyBundleJson(keys = keys, hosts = hosts, exportPassphrase = exportPassphrase)
+        exportKeyBundleJson(
+            keys = keys,
+            hosts = hosts,
+            exportPassphrase = exportPassphrase,
+            decryptSecret = decryptSecret
+        )
     }
 
     /**
@@ -201,13 +220,15 @@ object SshKeyExportManager {
         fallbackName: String = "imported_vps_key",
         fallbackPublicKey: String = "",
         passphrase: String = "",
-        dispatcher: CoroutineDispatcher = Dispatchers.Default
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        encryptSecret: (String) -> Outcome<String, VaultError> = KeystoreManager::encrypt
     ): ImportedBundleResult = withContext(dispatcher) {
         parseImportPayloadWithHosts(
             rawPayload = rawPayload,
             fallbackName = fallbackName,
             fallbackPublicKey = fallbackPublicKey,
-            passphrase = passphrase
+            passphrase = passphrase,
+            encryptSecret = encryptSecret
         )
     }
 
@@ -228,7 +249,8 @@ object SshKeyExportManager {
         rawPayload: String,
         fallbackName: String = "imported_vps_key",
         fallbackPublicKey: String = "",
-        passphrase: String = ""
+        passphrase: String = "",
+        encryptSecret: (String) -> Outcome<String, VaultError> = KeystoreManager::encrypt
     ): ImportedBundleResult {
         val trimmed = rawPayload.trim()
         require(trimmed.isNotEmpty()) { "Key input cannot be empty" }
@@ -264,68 +286,8 @@ object SshKeyExportManager {
                 hostsArray = root.optJSONArray("hosts") ?: JSONArray()
             }
 
-            val keysResult = mutableListOf<ExportedKeyItem>()
-            for (i in 0 until keysArray.length()) {
-                val item = keysArray.getJSONObject(i)
-                val id = item.optString("id", "").trim().ifEmpty { UUID.randomUUID().toString() }
-                val pem = item.getString("privateKeyPem").trim()
-                val name = item.optString("name", "$fallbackName-${i + 1}").trim().ifEmpty { "imported_key_${i + 1}" }
-                val inspected = SshKeyGenerator.inspectImportedPrivateKey(
-                    privateKeyPem = pem,
-                    passphrase = "",
-                    comment = "$name@vtneo"
-                )
-                val pubKey = item.optString("publicKey", "").trim().ifEmpty {
-                    inspected?.publicKeyOpenSsh ?: fallbackPublicKey.ifEmpty { "ssh-ed25519 (imported)" }
-                }
-                val keyType = item.optString("keyType", "").trim().ifEmpty {
-                    inspected?.type?.label ?: inferKeyTypeFromPem(pem)
-                }
-                val fingerprint = item.optString("fingerprint", "").trim().ifEmpty {
-                    inspected?.fingerprintSha256 ?: "SHA256:imported"
-                }
-                val hasPass = item.optBoolean("hasPassphrase", false)
-                keysResult.add(
-                    ExportedKeyItem(
-                        id = id,
-                        name = name,
-                        keyType = keyType,
-                        publicKey = pubKey,
-                        privateKeyPem = pem,
-                        fingerprint = fingerprint,
-                        hasPassphrase = hasPass
-                    )
-                )
-            }
-
-            val hostsResult = mutableListOf<SshHost>()
-            for (i in 0 until hostsArray.length()) {
-                val h = hostsArray.getJSONObject(i)
-                val hostAddr = h.optString("host", "").trim()
-                if (hostAddr.isEmpty()) continue
-                val authTypeName = h.optString("authType", SshAuthType.PRIVATE_KEY.name)
-                val authType = runCatching { SshAuthType.valueOf(authTypeName) }.getOrDefault(SshAuthType.PRIVATE_KEY)
-                val plainSecret = h.optString("secret", "")
-                val encryptedSecret = if (plainSecret.isNotEmpty()) KeystoreManager.encrypt(plainSecret) else ""
-                hostsResult.add(
-                    SshHost(
-                        id = h.optString("id", "").trim().ifEmpty { UUID.randomUUID().toString() },
-                        label = h.optString("label", hostAddr).ifBlank { hostAddr },
-                        host = hostAddr,
-                        port = h.optInt("port", 22),
-                        username = h.optString("username", "root").ifBlank { "root" },
-                        authType = authType,
-                        encryptedSecret = encryptedSecret,
-                        keyId = h.optString("keyId", "").trim().takeIf { it.isNotEmpty() },
-                        defaultThemeId = h.optString("defaultThemeId", "aztec"),
-                        keepAliveIntervalSeconds = h.optInt("keepAliveIntervalSeconds", 30),
-                        startupCommand = h.optString("startupCommand", ""),
-                        terminalType = h.optString("terminalType", DEFAULT_TERMINAL_TYPE),
-                        isFavorite = h.optBoolean("isFavorite", false)
-                    )
-                )
-            }
-
+            val keysResult = importKeys(keysArray, fallbackName, fallbackPublicKey)
+            val hostsResult = importHosts(hostsArray, encryptSecret)
             return ImportedBundleResult(keys = keysResult, hosts = hostsResult)
         }
 
@@ -336,6 +298,81 @@ object SshKeyExportManager {
             passphrase = passphrase
         )
         return ImportedBundleResult(keys = singleOrList, hosts = emptyList())
+    }
+
+    private fun importKeys(
+        keysArray: JSONArray,
+        fallbackName: String,
+        fallbackPublicKey: String
+    ): List<ExportedKeyItem> {
+        val keysResult = mutableListOf<ExportedKeyItem>()
+        for (i in 0 until keysArray.length()) {
+            val item = keysArray.getJSONObject(i)
+            val id = item.optString("id", "").trim().ifEmpty { UUID.randomUUID().toString() }
+            val pem = item.getString("privateKeyPem").trim()
+            val name = item.optString("name", "$fallbackName-${i + 1}").trim().ifEmpty { "imported_key_${i + 1}" }
+            val inspected = SshKeyGenerator.inspectImportedPrivateKey(
+                privateKeyPem = pem,
+                passphrase = "",
+                comment = "$name@vtneo"
+            )
+            val pubKey = item.optString("publicKey", "").trim().ifEmpty {
+                inspected?.publicKeyOpenSsh ?: fallbackPublicKey.ifEmpty { "ssh-ed25519 (imported)" }
+            }
+            val keyType = item.optString("keyType", "").trim().ifEmpty {
+                inspected?.type?.label ?: inferKeyTypeFromPem(pem)
+            }
+            val fingerprint = item.optString("fingerprint", "").trim().ifEmpty {
+                inspected?.fingerprintSha256 ?: "SHA256:imported"
+            }
+            val hasPass = item.optBoolean("hasPassphrase", false)
+            keysResult.add(
+                ExportedKeyItem(
+                    id = id,
+                    name = name,
+                    keyType = keyType,
+                    publicKey = pubKey,
+                    privateKeyPem = pem,
+                    fingerprint = fingerprint,
+                    hasPassphrase = hasPass
+                )
+            )
+        }
+        return keysResult
+    }
+
+    private fun importHosts(
+        hostsArray: JSONArray,
+        encryptSecret: (String) -> Outcome<String, VaultError>
+    ): List<SshHost> {
+        val hostsResult = mutableListOf<SshHost>()
+        for (i in 0 until hostsArray.length()) {
+            val h = hostsArray.getJSONObject(i)
+            val hostAddr = h.optString("host", "").trim()
+            if (hostAddr.isEmpty()) continue
+            val authTypeName = h.optString("authType", SshAuthType.PRIVATE_KEY.name)
+            val authType = runCatching { SshAuthType.valueOf(authTypeName) }.getOrDefault(SshAuthType.PRIVATE_KEY)
+            val plainSecret = h.optString("secret", "")
+            val encryptedSecret = encryptSecret(plainSecret).getOrElse { throw VaultOperationException(it) }
+            hostsResult.add(
+                SshHost(
+                    id = h.optString("id", "").trim().ifEmpty { UUID.randomUUID().toString() },
+                    label = h.optString("label", hostAddr).ifBlank { hostAddr },
+                    host = hostAddr,
+                    port = h.optInt("port", 22),
+                    username = h.optString("username", "root").ifBlank { "root" },
+                    authType = authType,
+                    encryptedSecret = encryptedSecret,
+                    keyId = h.optString("keyId", "").trim().takeIf { it.isNotEmpty() },
+                    defaultThemeId = h.optString("defaultThemeId", "aztec"),
+                    keepAliveIntervalSeconds = h.optInt("keepAliveIntervalSeconds", 30),
+                    startupCommand = h.optString("startupCommand", ""),
+                    terminalType = h.optString("terminalType", DEFAULT_TERMINAL_TYPE),
+                    isFavorite = h.optBoolean("isFavorite", false)
+                )
+            )
+        }
+        return hostsResult
     }
 
     /**

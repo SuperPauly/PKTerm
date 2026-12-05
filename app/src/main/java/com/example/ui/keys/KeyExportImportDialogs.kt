@@ -59,11 +59,13 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.contracts.getOrElse
 import com.example.data.db.AppDatabase
 import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
 import com.example.data.security.KeystoreManager
 import com.example.data.security.SshKeyExportManager
+import com.example.data.security.VaultOperationException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -735,9 +737,11 @@ fun ImportSshKeyDialog(
                                 passphrase = passphraseInput
                             )
                             val parsedKeys = importedBundle.keys
-                            for (item in parsedKeys) {
-                                val encryptedPriv = KeystoreManager.encrypt(item.privateKeyPem)
-                                val entity = SshKeyEntity(
+                            val sealedKeys = parsedKeys.map { item ->
+                                val encryptedPriv = KeystoreManager.encrypt(item.privateKeyPem).getOrElse {
+                                    throw VaultOperationException(it)
+                                }
+                                SshKeyEntity(
                                     id = item.id,
                                     name = item.name,
                                     keyType = item.keyType,
@@ -746,6 +750,8 @@ fun ImportSshKeyDialog(
                                     fingerprint = item.fingerprint,
                                     hasPassphrase = item.hasPassphrase
                                 )
+                            }
+                            for (entity in sealedKeys) {
                                 database.sshKeyDao().insertKey(entity)
                             }
                             for (host in importedBundle.hosts) {

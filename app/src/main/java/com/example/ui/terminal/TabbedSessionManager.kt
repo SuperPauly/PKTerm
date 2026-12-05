@@ -925,7 +925,6 @@ fun QuickConnectSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val savedSessions by database.savedSessionDao().getAllSessions().collectAsState(initial = emptyList())
-    val keys by database.sshKeyDao().getAllKeys().collectAsState(initial = emptyList())
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -981,24 +980,11 @@ fun QuickConnectSheet(
                 ) {
                     items(savedSessions.size) { i ->
                         val session = savedSessions[i]
-                        val associatedKey = keys.find { it.id == session.privateKeyId }
 
                         Surface(
                             onClick = {
                                 scope.launch {
-                                    val privKey = if (associatedKey != null) {
-                                        com.example.data.security.KeystoreManager.decrypt(
-                                            associatedKey.encryptedPrivateKey
-                                        )
-                                    } else {
-                                        null
-                                    }
-
-                                    sessionManager.connectToHost(
-                                        host = session.toSshHost(),
-                                        privateKeyPem = privKey,
-                                        publicKeyOpenSsh = associatedKey?.publicKey
-                                    )
+                                    sessionManager.connectToHost(host = session.toSshHost())
                                     onConnected()
                                 }
                             },
@@ -1033,19 +1019,7 @@ fun QuickConnectSheet(
                                 Button(
                                     onClick = {
                                         scope.launch {
-                                            val privKey = if (associatedKey != null) {
-                                                com.example.data.security.KeystoreManager.decrypt(
-                                                    associatedKey.encryptedPrivateKey
-                                                )
-                                            } else {
-                                                null
-                                            }
-
-                                            sessionManager.connectToHost(
-                                                host = session.toSshHost(),
-                                                privateKeyPem = privKey,
-                                                publicKeyOpenSsh = associatedKey?.publicKey
-                                            )
+                                            sessionManager.connectToHost(host = session.toSshHost())
                                             onConnected()
                                         }
                                     },

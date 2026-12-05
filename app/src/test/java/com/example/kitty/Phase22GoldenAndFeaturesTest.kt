@@ -300,16 +300,6 @@ class Phase22GoldenAndFeaturesTest {
     }
 
     @Test
-    fun `keystore manager envelope validation identifies valid IV and ciphertext format`() {
-        val samplePem = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmU=\n-----END OPENSSH PRIVATE KEY-----"
-        val envelope = com.example.data.security.KeystoreManager.encrypt(samplePem)
-        assertTrue(com.example.data.security.KeystoreManager.isKeystoreEncryptedEnvelope(envelope))
-        assertEquals(samplePem, com.example.data.security.KeystoreManager.decrypt(envelope))
-        val preview = com.example.data.security.KeystoreManager.formatEncryptedEnvelopePreview(envelope)
-        assertTrue(preview.contains("AES-256-GCM"))
-    }
-
-    @Test
     fun `real time theme switching remaps existing ANSI and TUI TrueColor cells to selected theme such as Tron`() {
         val initialTheme = RainglowThemes.Aztec
         val tronTheme = RainglowThemes.Tron

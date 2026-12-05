@@ -32,7 +32,6 @@ class ArchitectureBoundaryTest {
             "com.example.data.db.AppDatabase.Companion",
             "com.example.data.linux.EmbeddedLinuxManager.Companion",
             "com.example.data.security.BiometricKeyGate",
-            "com.example.data.security.KeystoreManager",
             "com.example.data.shortcuts.ShortcutsYamlManager",
             "com.example.data.ssh.SshKeepAliveService.Companion",
             "com.example.kitty.KittyGraphics",

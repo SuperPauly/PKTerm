@@ -4,6 +4,7 @@ import android.util.Base64
 import android.util.Log
 import com.example.core.contracts.SshSecurityPolicy
 import com.example.core.contracts.SshSecurityProfile
+import com.example.core.contracts.getOrElse
 import com.example.data.db.AppDatabase
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
@@ -12,6 +13,7 @@ import com.example.data.security.HostKeyVerifier
 import com.example.data.security.KeystoreManager
 import com.example.data.security.PresentedHostKey
 import com.example.data.security.SshKeyGenerator
+import com.example.data.security.VaultOperationException
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.JSch
@@ -637,8 +639,7 @@ private object SessionSetup {
     ): String = when {
         !passwordOverride.isNullOrEmpty() -> passwordOverride
         !passphraseOverride.isNullOrEmpty() -> passphraseOverride
-        hostConfig.encryptedSecret.isNotEmpty() -> KeystoreManager.decrypt(hostConfig.encryptedSecret)
-        else -> ""
+        else -> KeystoreManager.decrypt(hostConfig.encryptedSecret).getOrElse { throw VaultOperationException(it) }
     }
 
     fun addIdentity(

@@ -4,10 +4,13 @@ import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.core.contracts.VaultError
+import com.example.core.contracts.getOrElse
 import com.example.data.db.AppDatabase
 import com.example.data.model.SshHost
 import com.example.data.security.HostKeyPromptDetails
 import com.example.data.security.HostKeyVerifier
+import com.example.data.security.KeystoreManager
 import com.example.data.security.PresentedHostKey
 import com.example.kitty.AnsiParser
 import com.example.kitty.KittyProtocol
@@ -645,6 +648,12 @@ class SessionManager(
         }.let {}
     }
 
+    private fun failVaultConnection(tab: SessionTab, error: VaultError) {
+        tab.status = SshConnectionStatus.ERROR
+        tab.parser.processString("\u001b[31mSSH credential error: ${error.description}\u001b[0m\r\n")
+        refreshTabs()
+    }
+
     private fun launchSshConnectionForTab(
         tab: SessionTab,
         host: SshHost,
@@ -653,20 +662,15 @@ class SessionManager(
         isReconnect: Boolean = false
     ) {
         scope.launch(Dispatchers.IO) {
-            // Automatically resolve private & public key from Room if host has a keyId
-            var resolvedPrivKey = privateKeyPem
-            var resolvedPubKey = publicKeyOpenSsh
-            if (host.keyId != null && database != null && (resolvedPrivKey == null || resolvedPubKey == null)) {
-                val keyEntity = database.sshKeyDao().getKeyById(host.keyId)
-                if (keyEntity != null) {
-                    if (resolvedPrivKey == null) {
-                        resolvedPrivKey = com.example.data.security.KeystoreManager.decrypt(keyEntity.encryptedPrivateKey)
-                    }
-                    if (resolvedPubKey == null) {
-                        resolvedPubKey = keyEntity.publicKey
-                    }
+            val keyEntity = host.keyId?.let { database?.sshKeyDao()?.getKeyById(it) }
+            val resolvedPrivKey = privateKeyPem ?: keyEntity?.let { key ->
+                val ciphertext = key.encryptedPrivateKey.ifEmpty {
+                    return@launch failVaultConnection(tab, VaultError.InvalidCiphertext)
                 }
+                KeystoreManager.decrypt(ciphertext)
+                    .getOrElse { return@launch failVaultConnection(tab, it) }
             }
+            val resolvedPubKey = publicKeyOpenSsh ?: keyEntity?.publicKey
 
             val client = SshClientManager(
                 hostConfig = host,
