@@ -8,6 +8,7 @@ import com.example.data.db.AppDatabase
 import com.example.data.model.SshHost
 import com.example.data.security.HostKeyPromptDetails
 import com.example.data.security.HostKeyVerifier
+import com.example.data.security.PresentedHostKey
 import com.example.kitty.AnsiParser
 import com.example.kitty.KittyProtocol
 import com.example.kitty.TerminalBuffer
@@ -228,7 +229,9 @@ class SessionManager(
     }
 
     fun dismissHostKeyPrompt() {
+        val current = _pendingHostKeyPrompt.value
         _pendingHostKeyPrompt.value = null
+        current?.onReject()
     }
 
     suspend fun requestHostKeyVerification(details: HostKeyPromptDetails): Boolean {
@@ -250,7 +253,13 @@ class SessionManager(
             }
         )
         _pendingHostKeyPrompt.value = wrappedPrompt
-        return deferred.await()
+        return try {
+            deferred.await()
+        } finally {
+            if (_pendingHostKeyPrompt.value === wrappedPrompt) {
+                _pendingHostKeyPrompt.value = null
+            }
+        }
     }
 
     /**
@@ -263,50 +272,25 @@ class SessionManager(
         onVerified: ((Boolean) -> Unit)? = null
     ) {
         scope.launch(Dispatchers.IO) {
-            val existing = database?.knownHostDao()?.getKnownHost(host.host, host.port)
-                ?: database?.knownHostDao()?.getKnownHostByName(host.host)
-
             val rawKeyBytes = HostKeyVerifier.deriveHostKeyBytes(
                 host = host.host,
                 port = host.port,
                 rotationSalt = if (simulateKeyChanged) "rotated-${System.currentTimeMillis()}" else ""
             )
             val rawKeyBase64 = Base64.encodeToString(rawKeyBytes, Base64.NO_WRAP)
-            val sha256Fp = HostKeyVerifier.computeSha256Fingerprint(rawKeyBytes)
-            val md5Fp = HostKeyVerifier.computeMd5Fingerprint(rawKeyBytes)
-            val keyTypeFormatted = HostKeyVerifier.formatKeyType("ssh-ed25519")
-
-            val isChanged = simulateKeyChanged || (existing != null && existing.fingerprintSha256 != sha256Fp)
-
-            val prompt = HostKeyPromptDetails(
-                host = host.host,
-                port = host.port,
-                keyType = keyTypeFormatted,
-                fingerprintSha256 = sha256Fp,
-                fingerprintMd5 = md5Fp,
-                publicKeyBase64 = rawKeyBase64,
-                isHostKeyChanged = isChanged,
-                previousFingerprint = existing?.fingerprintSha256,
-                onConfirm = { rememberChoice ->
-                    if (rememberChoice && database != null) {
-                        scope.launch(Dispatchers.IO) {
-                            HostKeyVerifier.saveTrustedKey(
-                                database = database,
-                                host = host.host,
-                                port = host.port,
-                                keyType = "ssh-ed25519",
-                                fingerprintSha256 = sha256Fp,
-                                fingerprintMd5 = md5Fp,
-                                publicKeyBase64 = rawKeyBase64,
-                                serverLabel = host.label
-                            )
-                        }
-                    }
-                },
-                onReject = {}
+            val accepted = HostKeyVerifier.verifyHostKey(
+                presented = PresentedHostKey(
+                    host = host.host,
+                    port = host.port,
+                    keyType = "ssh-ed25519",
+                    publicKeyBase64 = rawKeyBase64,
+                    serverLabel = host.label,
+                    keyChangedHint = simulateKeyChanged
+                ),
+                knownHostDao = database?.knownHostDao(),
+                alwaysPrompt = true,
+                requestPrompt = ::requestHostKeyVerification
             )
-
-            val accepted = requestHostKeyVerification(prompt)
             onVerified?.invoke(accepted)
         }
     }
