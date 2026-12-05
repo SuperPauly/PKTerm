@@ -16,6 +16,8 @@ interface FeatureContribution {
         get() = emptyList()
     val surfaces: List<SurfaceSpec>
         get() = emptyList()
+    val protocolAdapters: List<ProtocolAdapter>
+        get() = emptyList()
 }
 
 data class CommandSpec(
@@ -26,6 +28,7 @@ data class CommandSpec(
     val keywords: Set<String> = emptySet(),
     val shortcutChord: String? = null,
     val scopes: Set<CommandScope> = setOf(CommandScope.GLOBAL),
+    val showInKeybar: Boolean = false,
 ) {
     init {
         require(title.isNotBlank()) { "CommandSpec title must not be blank" }
