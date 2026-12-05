@@ -57,6 +57,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.contracts.Outcome
+import com.example.core.contracts.getOrElse
 import com.example.data.model.SavedSessionEntity
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshKeyEntity
@@ -92,15 +94,17 @@ fun EditSessionDialog(
     var selectedColor by remember { mutableStateOf(initialSession?.colorHex ?: "#3B82F6") }
     var authType by remember { mutableStateOf(initialSession?.authType ?: SshAuthType.PASSWORD) }
 
-    var passwordOrPassphrase by remember {
-        mutableStateOf(
-            if (initialSession != null && initialSession.encryptedPassword.isNotEmpty()) {
-                KeystoreManager.decrypt(initialSession.encryptedPassword)
-            } else {
-                ""
-            }
-        )
+    val initialSecret = remember(initialSession) {
+        KeystoreManager.decrypt(initialSession?.encryptedPassword.orEmpty())
     }
+    var passwordOrPassphrase by remember(initialSecret) {
+        mutableStateOf(when (initialSecret) {
+            is Outcome.Ok -> initialSecret.value
+            is Outcome.Err -> ""
+        })
+    }
+    var saveError by remember(initialSecret) { mutableStateOf<String?>(null) }
+    val needsReplacement = initialSecret is Outcome.Err && passwordOrPassphrase.isEmpty()
 
     var selectedKeyId by remember {
         mutableStateOf(initialSession?.privateKeyId ?: availableKeys.firstOrNull()?.id)
@@ -533,16 +537,23 @@ fun EditSessionDialog(
                         )
                     }
                 }
+                if (needsReplacement && initialSecret is Outcome.Err) {
+                    Text(
+                        "${initialSecret.error.description} Enter a replacement to save.",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(
+                enabled = !needsReplacement,
                 onClick = {
                     if (host.isNotBlank()) {
-                        val encryptedSecret = if (passwordOrPassphrase.isNotEmpty()) {
-                            KeystoreManager.encrypt(passwordOrPassphrase)
-                        } else {
-                            ""
+                        val encryptedSecret = KeystoreManager.encrypt(passwordOrPassphrase).getOrElse {
+                            saveError = it.description
+                            return@Button
                         }
 
                         val associatedKeyAlias = availableKeys.find { it.id == selectedKeyId }?.name

@@ -76,7 +76,6 @@ import com.example.data.db.AppDatabase
 import com.example.data.model.SavedSessionEntity
 import com.example.data.model.SshAuthType
 import com.example.data.repository.SavedSessionRepository
-import com.example.data.security.KeystoreManager
 import com.example.data.ssh.SessionManager
 import com.example.theme.RainglowThemes
 import com.example.ui.terminal.TerminalNotificationManager
@@ -590,17 +589,7 @@ fun SavedSessionsScreen(
                                 }
                                 viewModel.updateLastConnected(session.id)
                                 scope.launch {
-                                    val privKey = if (associatedKey != null) {
-                                        KeystoreManager.decrypt(associatedKey.encryptedPrivateKey)
-                                    } else {
-                                        null
-                                    }
-
-                                    sessionManager.connectToHost(
-                                        host = session.toSshHost(),
-                                        privateKeyPem = privKey,
-                                        publicKeyOpenSsh = associatedKey?.publicKey
-                                    )
+                                    sessionManager.connectToHost(host = session.toSshHost())
                                     onSessionConnected()
                                 }
                             },

@@ -1,6 +1,7 @@
 package com.example.data.security
 
 import android.util.Base64
+import com.example.core.contracts.Outcome
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
@@ -40,12 +41,14 @@ class SshKeyExportManagerTest {
 
     private val samplePublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestExportV3 prod@pkterm"
 
+    private val vault = testVault()
+
     private fun createKeyEntity(name: String = "prod_ed25519"): SshKeyEntity = SshKeyEntity(
         id = "key-id-1",
         name = name,
         keyType = "Ed25519 (256-bit)",
         publicKey = samplePublicKey,
-        encryptedPrivateKey = KeystoreManager.encrypt(samplePem),
+        encryptedPrivateKey = (vault.encrypt(samplePem) as Outcome.Ok).value,
         fingerprint = "SHA256:testFp1",
         hasPassphrase = false
     )
@@ -91,7 +94,8 @@ class SshKeyExportManagerTest {
         val bundleJson = SshKeyExportManager.exportKeyBundleJsonAsync(
             keys = listOf(key),
             hosts = listOf(host),
-            exportPassphrase = passphrase
+            exportPassphrase = passphrase,
+            decryptSecret = vault::decrypt
         )
 
         val root = JSONObject(bundleJson)
@@ -104,7 +108,8 @@ class SshKeyExportManagerTest {
 
         val restored = SshKeyExportManager.parseImportPayloadWithHostsAsync(
             rawPayload = bundleJson,
-            passphrase = passphrase
+            passphrase = passphrase,
+            encryptSecret = vault::encrypt
         )
         assertEquals(1, restored.keys.size)
         assertEquals(key.id, restored.keys[0].id)
@@ -122,7 +127,8 @@ class SshKeyExportManagerTest {
 
         val armoredPem = SshKeyExportManager.exportSingleKeyPemAsync(
             keyEntity = key,
-            exportPassphrase = passphrase
+            exportPassphrase = passphrase,
+            decryptSecret = vault::decrypt
         )
         assertTrue(SshKeyExportManager.isEncryptedPemBlock(armoredPem))
 
@@ -137,7 +143,8 @@ class SshKeyExportManagerTest {
 
         val restored = SshKeyExportManager.parseImportPayloadWithHostsAsync(
             rawPayload = armoredPem,
-            passphrase = passphrase
+            passphrase = passphrase,
+            encryptSecret = vault::encrypt
         ).keys
         assertEquals(1, restored.size)
         assertEquals(key.name, restored[0].name)
@@ -191,7 +198,8 @@ class SshKeyExportManagerTest {
 
         val restored = SshKeyExportManager.parseImportPayloadWithHostsAsync(
             rawPayload = v2Bundle,
-            passphrase = passphrase
+            passphrase = passphrase,
+            encryptSecret = vault::encrypt
         )
         assertEquals(1, restored.keys.size)
         assertEquals("legacy_v2", restored.keys[0].name)
@@ -227,7 +235,8 @@ class SshKeyExportManagerTest {
 
         val restored = SshKeyExportManager.parseImportPayloadWithHostsAsync(
             rawPayload = v1Bundle,
-            passphrase = passphrase
+            passphrase = passphrase,
+            encryptSecret = vault::encrypt
         )
         assertEquals(1, restored.keys.size)
         assertEquals("legacy_v1", restored.keys[0].name)
@@ -264,7 +273,8 @@ class SshKeyExportManagerTest {
 
         val restored = SshKeyExportManager.parseImportPayloadWithHostsAsync(
             rawPayload = armored,
-            passphrase = passphrase
+            passphrase = passphrase,
+            encryptSecret = vault::encrypt
         ).keys
         assertEquals(1, restored.size)
         assertEquals("legacy_single_pem", restored[0].name)
@@ -276,18 +286,21 @@ class SshKeyExportManagerTest {
         val key = createKeyEntity()
         val bundleJson = SshKeyExportManager.exportKeyBundleJson(
             keys = listOf(key),
-            exportPassphrase = "CorrectPassphrase123"
+            exportPassphrase = "CorrectPassphrase123",
+            decryptSecret = vault::decrypt
         )
         assertThrows(IllegalArgumentException::class.java) {
             SshKeyExportManager.parseImportPayloadWithHosts(
                 rawPayload = bundleJson,
-                passphrase = "WrongPassphrase123"
+                passphrase = "WrongPassphrase123",
+                encryptSecret = vault::encrypt
             )
         }
 
         val armoredPem = SshKeyExportManager.exportSingleKeyPem(
             keyEntity = key,
-            exportPassphrase = "CorrectPassphrase123"
+            exportPassphrase = "CorrectPassphrase123",
+            decryptSecret = vault::decrypt
         )
         assertThrows(IllegalArgumentException::class.java) {
             SshKeyExportManager.parseImportPayload(
@@ -303,7 +316,8 @@ class SshKeyExportManagerTest {
         val passphrase = "IntegrityCheckPass!"
         val bundleJson = SshKeyExportManager.exportKeyBundleJson(
             keys = listOf(key),
-            exportPassphrase = passphrase
+            exportPassphrase = passphrase,
+            decryptSecret = vault::decrypt
         )
 
         // 1. Flip a byte in ciphertext (breaks AES-GCM authentication tag)
@@ -355,7 +369,8 @@ class SshKeyExportManagerTest {
         val bundle = SshKeyExportManager.exportKeyBundleJsonAsync(
             keys = listOf(key),
             exportPassphrase = "OffMainThreadPass!",
-            dispatcher = trackingDispatcher
+            dispatcher = trackingDispatcher,
+            decryptSecret = vault::decrypt
         )
         assertTrue("Expected exportKeyBundleJsonAsync to dispatch off caller thread", dispatched.get())
 
@@ -363,7 +378,8 @@ class SshKeyExportManagerTest {
         val restored = SshKeyExportManager.parseImportPayloadWithHostsAsync(
             rawPayload = bundle,
             passphrase = "OffMainThreadPass!",
-            dispatcher = trackingDispatcher
+            dispatcher = trackingDispatcher,
+            encryptSecret = vault::encrypt
         )
         assertTrue("Expected parseImportPayloadWithHostsAsync to dispatch off caller thread", dispatched.get())
         assertEquals(1, restored.keys.size)

@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.security.testVault
 import com.example.kitty.AnsiParser
 import com.example.kitty.KittyProtocol
 import com.example.kitty.TerminalBuffer
@@ -289,6 +290,7 @@ class ExampleRobolectricTest {
     fun `verify encrypted client key generation and Keystore AES-256 storage`() = kotlinx.coroutines.runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = com.example.data.db.AppDatabase.getDatabase(context)
+        val vault = testVault()
 
         // Generate RSA-2048 client keypair
         val generated = com.example.data.security.SshKeyGenerator.generateKeyPair(
@@ -299,9 +301,10 @@ class ExampleRobolectricTest {
         assertTrue(generated.publicKeyOpenSsh.startsWith("ssh-rsa"))
         assertTrue(generated.publicKeyOpenSsh.contains("test@vtneo"))
 
-        // Encrypt with hardware Keystore AES-256
-        val encryptedPriv = com.example.data.security.KeystoreManager.encrypt(generated.privateKeyPem)
-        assertNotNull(encryptedPriv)
+        // Encrypt with KeystoreVault AES-256
+        val encryptedResult = vault.encrypt(generated.privateKeyPem)
+        assertTrue(encryptedResult is com.example.core.contracts.Outcome.Ok)
+        val encryptedPriv = (encryptedResult as com.example.core.contracts.Outcome.Ok).value
         assertTrue(encryptedPriv != generated.privateKeyPem)
 
         val keyEntity = com.example.data.model.SshKeyEntity(
@@ -321,9 +324,9 @@ class ExampleRobolectricTest {
         assertNotNull(retrieved)
         assertEquals("Test Client Key", retrieved?.name)
 
-        // Decrypt with hardware Keystore
-        val decryptedPriv = com.example.data.security.KeystoreManager.decrypt(retrieved!!.encryptedPrivateKey)
-        assertEquals(generated.privateKeyPem, decryptedPriv)
+        // Decrypt with KeystoreVault
+        val decryptedPriv = vault.decrypt(retrieved!!.encryptedPrivateKey)
+        assertEquals(com.example.core.contracts.Outcome.Ok(generated.privateKeyPem), decryptedPriv)
 
         // Clean up
         database.sshKeyDao().deleteKey(retrieved)
@@ -359,7 +362,8 @@ class ExampleRobolectricTest {
         val samplePem = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABlwAAAAdzc2gtcn\n-----END OPENSSH PRIVATE KEY-----"
         val samplePub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExamplePublicKeyForImport client@android"
 
-        val encryptedPriv = com.example.data.security.KeystoreManager.encrypt(samplePem)
+        val vault = testVault()
+        val encryptedPriv = (vault.encrypt(samplePem) as com.example.core.contracts.Outcome.Ok).value
         assertNotNull(encryptedPriv)
         assertTrue(encryptedPriv != samplePem)
 
@@ -379,8 +383,8 @@ class ExampleRobolectricTest {
         assertEquals("Staging Deployment Key", fetched?.name)
         assertTrue(fetched!!.hasPassphrase)
 
-        val decryptedPem = com.example.data.security.KeystoreManager.decrypt(fetched.encryptedPrivateKey)
-        assertEquals(samplePem, decryptedPem)
+        val decryptedPem = vault.decrypt(fetched.encryptedPrivateKey)
+        assertEquals(com.example.core.contracts.Outcome.Ok(samplePem), decryptedPem)
 
         database.sshKeyDao().deleteKey(fetched)
     }
@@ -510,11 +514,12 @@ class ExampleRobolectricTest {
         val samplePem2 = "-----BEGIN OPENSSH PRIVATE KEY-----\nc2Vjb25kLWtleS1wYXlsb2FkLWJhc2U2NC1kYXRhLWZvci10ZXN0aW5nLWJ1bmRsZQ==\n-----END OPENSSH PRIVATE KEY-----"
         val samplePub2 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeyTwoPublic vps2@vtneo"
 
+        val vault = testVault()
         val key1 = com.example.data.model.SshKeyEntity(
             name = "prod_vps_ed25519",
             keyType = "Ed25519 (256-bit)",
             publicKey = samplePub1,
-            encryptedPrivateKey = com.example.data.security.KeystoreManager.encrypt(samplePem1),
+            encryptedPrivateKey = (vault.encrypt(samplePem1) as com.example.core.contracts.Outcome.Ok).value,
             fingerprint = "SHA256:fpKey1",
             hasPassphrase = false
         )
@@ -522,13 +527,16 @@ class ExampleRobolectricTest {
             name = "backup_rsa_4096",
             keyType = "RSA 4096-bit",
             publicKey = samplePub2,
-            encryptedPrivateKey = com.example.data.security.KeystoreManager.encrypt(samplePem2),
+            encryptedPrivateKey = (vault.encrypt(samplePem2) as com.example.core.contracts.Outcome.Ok).value,
             fingerprint = "SHA256:fpKey2",
             hasPassphrase = false
         )
 
         // 1. Direct unencrypted single PEM export & import
-        val exportedPem = com.example.data.security.SshKeyExportManager.exportSingleKeyPem(key1)
+        val exportedPem = com.example.data.security.SshKeyExportManager.exportSingleKeyPem(
+            keyEntity = key1,
+            decryptSecret = vault::decrypt
+        )
         assertEquals(samplePem1, exportedPem)
         val reimportedSingle = com.example.data.security.SshKeyExportManager.parseImportPayload(
             rawPayload = exportedPem,
@@ -543,7 +551,8 @@ class ExampleRobolectricTest {
         // 2. Passphrase-encrypted single PEM export & import
         val encryptedSinglePem = com.example.data.security.SshKeyExportManager.exportSingleKeyPem(
             keyEntity = key1,
-            exportPassphrase = "MySecretExportPass123!"
+            exportPassphrase = "MySecretExportPass123!",
+            decryptSecret = vault::decrypt
         )
         assertTrue(com.example.data.security.SshKeyExportManager.isEncryptedPemBlock(encryptedSinglePem))
         val restoredEncryptedSingle = com.example.data.security.SshKeyExportManager.parseImportPayload(
@@ -558,7 +567,8 @@ class ExampleRobolectricTest {
         // 3. Multi-key passphrase-encrypted JSON bundle (.kittykeys.json) export & import
         val bundleJson = com.example.data.security.SshKeyExportManager.exportKeyBundleJson(
             keys = listOf(key1, key2),
-            exportPassphrase = "VaultBundlePassword99"
+            exportPassphrase = "VaultBundlePassword99",
+            decryptSecret = vault::decrypt
         )
         assertTrue(com.example.data.security.SshKeyExportManager.isJsonKeyBundle(bundleJson))
         assertFalse(bundleJson.contains("b3BlbnNzaC1rZXktdjE")) // Private key is encrypted inside ciphertext

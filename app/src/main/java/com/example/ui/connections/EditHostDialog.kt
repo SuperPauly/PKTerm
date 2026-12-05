@@ -18,6 +18,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -33,6 +34,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.core.contracts.Outcome
+import com.example.core.contracts.getOrElse
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
@@ -53,15 +56,15 @@ fun EditHostDialog(
     var port by remember { mutableIntStateOf(initialHost?.port ?: 22) }
     var username by remember { mutableStateOf(initialHost?.username ?: "root") }
     var authType by remember { mutableStateOf(initialHost?.authType ?: SshAuthType.PASSWORD) }
-    var passwordOrPassphrase by remember {
-        mutableStateOf(
-            if (initialHost != null && initialHost.encryptedSecret.isNotEmpty()) {
-                KeystoreManager.decrypt(initialHost.encryptedSecret)
-            } else {
-                ""
-            }
-        )
+    val initialSecret = remember(initialHost) { KeystoreManager.decrypt(initialHost?.encryptedSecret.orEmpty()) }
+    var passwordOrPassphrase by remember(initialSecret) {
+        mutableStateOf(when (initialSecret) {
+            is Outcome.Ok -> initialSecret.value
+            is Outcome.Err -> ""
+        })
     }
+    var saveError by remember(initialSecret) { mutableStateOf<String?>(null) }
+    val needsReplacement = initialSecret is Outcome.Err && passwordOrPassphrase.isEmpty()
     var selectedKeyId by remember { mutableStateOf(initialHost?.keyId ?: availableKeys.firstOrNull()?.id) }
     var selectedThemeId by remember { mutableStateOf(initialHost?.defaultThemeId ?: "aztec") }
     var startupCommand by remember { mutableStateOf(initialHost?.startupCommand ?: "") }
@@ -338,16 +341,23 @@ fun EditHostDialog(
                         )
                     }
                 }
+                if (needsReplacement && initialSecret is Outcome.Err) {
+                    Text(
+                        "${initialSecret.error.description} Enter a replacement to save.",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(
+                enabled = !needsReplacement,
                 onClick = {
                     if (host.isNotBlank()) {
-                        val encryptedSecret = if (passwordOrPassphrase.isNotEmpty()) {
-                            KeystoreManager.encrypt(passwordOrPassphrase)
-                        } else {
-                            ""
+                        val encryptedSecret = KeystoreManager.encrypt(passwordOrPassphrase).getOrElse {
+                            saveError = it.description
+                            return@Button
                         }
 
                         val newHost = (initialHost ?: SshHost(label = label.ifEmpty { host }, host = host)).copy(
