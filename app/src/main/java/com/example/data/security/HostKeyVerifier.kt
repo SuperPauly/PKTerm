@@ -158,17 +158,18 @@ object HostKeyVerifier {
                     ?: dao.getKnownHostByName(presented.host)
             }
         }
-        val keyMatchesExisting = existing != null &&
-            (existing.fingerprintSha256 == sha256Fp ||
-                (existing.publicKeyBase64.isNotEmpty() && existing.publicKeyBase64 == presented.publicKeyBase64))
+        val matchedExisting = existing?.takeIf {
+            it.fingerprintSha256 == sha256Fp ||
+                (it.publicKeyBase64.isNotEmpty() && it.publicKeyBase64 == presented.publicKeyBase64)
+        }
 
-        return if (!alwaysPrompt && !presented.keyChangedHint && keyMatchesExisting && existing != null) {
+        return if (!alwaysPrompt && !presented.keyChangedHint && matchedExisting != null) {
             withContext(ioDispatcher) {
-                knownHostDao?.updateLastSeen(existing.host, existing.port, System.currentTimeMillis())
+                knownHostDao?.updateLastSeen(matchedExisting.host, matchedExisting.port, System.currentTimeMillis())
             }
             true
         } else {
-            val isChanged = presented.keyChangedHint || (existing != null && !keyMatchesExisting)
+            val isChanged = presented.keyChangedHint || (existing != null && matchedExisting == null)
             promptAndPersist(
                 presented = presented,
                 fingerprints = ComputedFingerprints(
