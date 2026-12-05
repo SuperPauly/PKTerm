@@ -10,6 +10,7 @@ import com.example.data.model.SshHost
 import com.example.data.security.HostKeyPromptDetails
 import com.example.data.security.HostKeyVerifier
 import com.example.data.security.KeystoreManager
+import com.example.data.security.PresentedHostKey
 import com.example.data.security.SshKeyGenerator
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.ChannelShell
@@ -18,9 +19,7 @@ import com.jcraft.jsch.Session
 import com.jcraft.jsch.SocketFactory
 import com.jcraft.jsch.UIKeyboardInteractive
 import com.jcraft.jsch.UserInfo
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -112,7 +111,6 @@ object SshService {
         passwordOverride: String? = null,
         passphraseOverride: String? = null,
         database: AppDatabase? = null,
-        scope: CoroutineScope = CoroutineScope(Dispatchers.IO),
         connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
         onHostKeyVerificationPrompt: (suspend (HostKeyPromptDetails) -> Boolean)? = null,
         securityProfile: SshSecurityProfile = SshSecurityProfile.STRICT_PQ_MODERN
@@ -148,7 +146,6 @@ object SshService {
             hostConfig = hostConfig,
             secret = resolvedSecret,
             database = database,
-            scope = scope,
             onHostKeyVerificationPrompt = onHostKeyVerificationPrompt
         )
 
@@ -559,7 +556,6 @@ object SshService {
         hostConfig: SshHost,
         secret: String,
         database: AppDatabase?,
-        scope: CoroutineScope,
         onHostKeyVerificationPrompt: (suspend (HostKeyPromptDetails) -> Boolean)?
     ): UserInfo {
         return object : UserInfo, UIKeyboardInteractive {
@@ -594,79 +590,26 @@ object SshService {
             }
 
             override fun promptYesNo(message: String?): Boolean {
-                if (onHostKeyVerificationPrompt == null) return true
-                if ((hostConfig.host == "127.0.0.1" || hostConfig.host == "localhost") && hostConfig.port == 2222) {
-                    return true
-                }
+                val isLocalEmbedded =
+                    (hostConfig.host == "127.0.0.1" || hostConfig.host == "localhost") && hostConfig.port == 2222
+                if (onHostKeyVerificationPrompt == null || isLocalEmbedded) return true
 
                 val hostKey = session.hostKey
-                val rawKeyBase64 = hostKey?.key ?: ""
-                val rawKeyBytes = try {
-                    Base64.decode(rawKeyBase64, Base64.DEFAULT)
-                } catch (_: Exception) {
-                    rawKeyBase64.toByteArray(Charsets.UTF_8)
-                }
-                val sha256Fp = HostKeyVerifier.computeSha256Fingerprint(rawKeyBytes)
-                val md5Fp = HostKeyVerifier.computeMd5Fingerprint(rawKeyBytes)
-                val formattedType = HostKeyVerifier.formatKeyType(hostKey?.type ?: "unknown")
-
-                val existing = database?.let { db ->
-                    runBlocking(Dispatchers.IO) {
-                        db.knownHostDao().getKnownHost(hostConfig.host, hostConfig.port)
-                            ?: db.knownHostDao().getKnownHostByName(hostConfig.host)
-                    }
-                }
-
-                if (existing != null) {
-                    if (existing.fingerprintSha256 == sha256Fp ||
-                        (existing.publicKeyBase64.isNotEmpty() && existing.publicKeyBase64 == rawKeyBase64)
-                    ) {
-                        database?.let { db ->
-                            runBlocking(Dispatchers.IO) {
-                                db.knownHostDao().updateLastSeen(
-                                    existing.host,
-                                    existing.port,
-                                    System.currentTimeMillis()
-                                )
-                            }
-                        }
-                        return true
-                    }
-                }
-
-                val isChanged = (existing != null) ||
-                    (message?.contains("CHANGED", ignoreCase = true) == true)
-
-                val promptDetails = HostKeyPromptDetails(
+                val presented = PresentedHostKey(
                     host = hostConfig.host,
                     port = hostConfig.port,
-                    keyType = formattedType,
-                    fingerprintSha256 = sha256Fp,
-                    fingerprintMd5 = md5Fp,
-                    publicKeyBase64 = rawKeyBase64,
-                    isHostKeyChanged = isChanged,
-                    previousFingerprint = existing?.fingerprintSha256,
-                    onConfirm = { rememberChoice ->
-                        if (rememberChoice && database != null) {
-                            scope.launch(Dispatchers.IO) {
-                                HostKeyVerifier.saveTrustedKey(
-                                    database = database,
-                                    host = hostConfig.host,
-                                    port = hostConfig.port,
-                                    keyType = hostKey?.type ?: "unknown",
-                                    fingerprintSha256 = sha256Fp,
-                                    fingerprintMd5 = md5Fp,
-                                    publicKeyBase64 = rawKeyBase64,
-                                    serverLabel = hostConfig.label
-                                )
-                            }
-                        }
-                    },
-                    onReject = {}
+                    keyType = hostKey?.type ?: "unknown",
+                    publicKeyBase64 = hostKey?.key ?: "",
+                    serverLabel = hostConfig.label,
+                    keyChangedHint = message?.contains("CHANGED", ignoreCase = true) == true
                 )
 
                 return runBlocking {
-                    onHostKeyVerificationPrompt.invoke(promptDetails)
+                    HostKeyVerifier.verifyHostKey(
+                        presented = presented,
+                        knownHostDao = database?.knownHostDao(),
+                        requestPrompt = onHostKeyVerificationPrompt
+                    )
                 }
             }
         }

@@ -228,7 +228,6 @@ class SshClientManager(
                     privateKeyPem = privateKeyPem,
                     publicKeyOpenSsh = publicKeyOpenSsh,
                     database = database,
-                    scope = scope,
                     onHostKeyVerificationPrompt = onHostKeyVerificationPrompt
                 )
 
