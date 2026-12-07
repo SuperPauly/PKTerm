@@ -621,8 +621,7 @@ class SessionManager(
                 }
             }
 
-            // Initial banner & prompt
-            val welcome = "\u001b[1;32m[Alpine Linux local shell connected]\u001b[0m\r\nalpine:/root# "
+            val welcome = "\u001b[1;32m[Alpine Linux Bash runtime verified]\u001b[0m\r\n"
             val welcomeBytes = welcome.toByteArray(Charsets.UTF_8)
             tab.parser.processBytes(welcomeBytes, welcomeBytes.size)
 

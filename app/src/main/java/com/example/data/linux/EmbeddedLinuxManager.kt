@@ -25,6 +25,9 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.zip.GZIPInputStream
 
 enum class EmbeddedLinuxState {
@@ -263,10 +266,8 @@ class EmbeddedLinuxManager(context: Context) {
 
     /**
      * Step 2: First-Boot Package Setup (`ensureSshAndBashInstalled`)
-     * - Checks if `/usr/sbin/dropbear` and `/bin/bash` exist inside the extracted rootfs.
-     * - If missing, runs a one-time PRoot command (`apk update && apk add --no-cache bash dropbear`)
-     *   using the required PRoot flags so `bash` and `dropbear` are ready to use, and configures
-     *   `/etc/passwd` so `root` uses `/bin/bash` as its default shell.
+     * - Probes PRoot and Bash, repairing missing packages or broken Bash dependencies with apk.
+     * - Verifies Bash and Dropbear execute before configuring root's shell as `/bin/bash`.
      */
     suspend fun ensureSshAndBashInstalled(
         onProgress: ((String) -> Unit)? = null
@@ -274,73 +275,30 @@ class EmbeddedLinuxManager(context: Context) {
         lifecycleMutex.withLock {
             runCatching {
                 val dropbearFile = File(rootfsDir, "usr/sbin/dropbear")
-                val bashFile = File(rootfsDir, "bin/bash")
-                val dropbearEtcDir = File(rootfsDir, "etc/dropbear").apply { mkdirs() }
+                File(rootfsDir, "etc/dropbear").mkdirs()
                 File(rootfsDir, "run/dropbear").mkdirs()
+                runProotCommand("/bin/sh", "-c", "exit 0")
 
-                val hasDropbear = dropbearFile.exists() || (dropbearFile.parentFile?.list()?.contains("dropbear") == true)
-                val hasBash = bashFile.exists() || (bashFile.parentFile?.list()?.contains("bash") == true)
-
-                if (!hasDropbear || !hasBash) {
-                    updateStatus(
-                        EmbeddedLinuxState.INSTALLING_PACKAGES,
-                        "Installing bash & dropbear packages..."
-                    )
-                    if (prootBin.exists()) {
-                        prootBin.setExecutable(true, false)
-                    }
-                    if (prootLoaderBin.exists()) {
-                        prootLoaderBin.setExecutable(true, false)
-                    }
-                    prootTmpDir.mkdirs()
-
-                    // Unpack official Alpine v3.20 aarch64 .apk tarballs via nativeLibraryDir/libbusybox.so first
-                    // (fast, zero ptrace overhead, and avoids SELinux app_data_file execute audit warnings)
-                    runCatching {
-                        onProgress?.invoke("Installing Alpine aarch64 bash & dropbear packages into rootfs...")
-                        installAlpinePackagesDirectly(onProgress)
-                    }.onFailure { e ->
-                        Log.w(TAG, "Direct package unpack warning: ${e.message}")
-                    }.let {}
-
-                    val installedDirectly = (dropbearFile.exists() || dropbearFile.parentFile?.list()?.contains("dropbear") == true) &&
-                        (bashFile.exists() || bashFile.parentFile?.list()?.contains("bash") == true)
-
-                    if (!installedDirectly && prootBin.exists() && prootBin.length() > 1024L) {
-                        onProgress?.invoke("Running `apk update && apk add --no-cache bash dropbear` inside PRoot...")
-                        val installCommand = buildProotCommand(
-                            "/bin/sh",
-                            "-c",
-                            "mkdir -p /etc/dropbear /run/dropbear && apk update && apk add --no-cache bash dropbear"
-                        )
-                        Log.d(TAG, "Executing first-boot package install: ${installCommand.joinToString(" ")}")
-
-                        runCatching {
-                            val pb = ProcessBuilder(installCommand)
-                                .directory(rootfsDir)
-                                .redirectErrorStream(true)
-                            configureProotEnvironment(pb.environment())
-
-                            val process = pb.start()
-                            BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
-                                var line: String? = null
-                                while (reader.readLine().also { line = it } != null) {
-                                    val clean = line ?: continue
-                                    Log.d(TAG, "[apk] $clean")
-                                    onProgress?.invoke(clean)
-                                }
-                            }
-
-                            val exitCode = process.waitFor()
-                            Log.d(TAG, "First-boot apk install completed with exitCode=$exitCode")
-                        }.onFailure { e ->
-                            Log.w(TAG, "PRoot apk install warning: ${e.message}")
-                        }.let {}
-                    }
-                } else {
-                    dropbearEtcDir.mkdirs()
-                    Log.d(TAG, "bash and dropbear already installed in Alpine rootfs.")
+                val bashReady = runCatching {
+                    runProotCommand("/bin/bash", "--noprofile", "--norc", "-c", "exit 0")
                 }
+                val dropbearReady = runCatching { runProotCommand("/usr/sbin/dropbear", "-V") }
+                if (bashReady.isFailure || dropbearReady.isFailure) {
+                    onProgress?.invoke(
+                        bashReady.exceptionOrNull()?.message ?: dropbearReady.exceptionOrNull()?.message.orEmpty()
+                    )
+                    updateStatus(EmbeddedLinuxState.INSTALLING_PACKAGES, "Repairing bash & dropbear packages...")
+                    onProgress?.invoke("Installing and repairing Alpine bash, readline, ncurses and dropbear with apk...")
+                    val packages = "bash dropbear readline libncursesw ncurses-terminfo-base"
+                    runProotCommand(
+                        "/bin/sh",
+                        "-c",
+                        "apk add --no-cache $packages && apk fix --no-cache --reinstall $packages",
+                        timeoutMs = 120_000L
+                    )
+                }
+                runProotCommand("/bin/bash", "--noprofile", "--norc", "-c", "exit 0")
+                runProotCommand("/usr/sbin/dropbear", "-V")
 
                 // Configure /etc/passwd, /etc/shadow, and /etc/shells so root uses /bin/bash and allows blank password (-B)
                 configureRootShellInPasswd()
@@ -388,52 +346,44 @@ class EmbeddedLinuxManager(context: Context) {
         }
     }
 
-    /**
-     * Downloads and extracts the official Alpine Linux v3.20 aarch64 `.apk` packages
-     * for `bash` and `dropbear` (and their runtime libraries `readline`, `libncursesw`,
-     * `ncurses-terminfo-base`) directly into `rootfsDir`.
-     */
-    private fun installAlpinePackagesDirectly(onProgress: ((String) -> Unit)?) {
-        val packages = listOf(
-            "ncurses-terminfo-base-6.4_p20240420-r2.apk",
-            "libncursesw-6.4_p20240420-r2.apk",
-            "readline-8.2.10-r0.apk",
-            "bash-5.2.26-r0.apk",
-            "dropbear-2024.85-r0.apk"
-        )
-        for (pkgName in packages) {
-            val pkgUrl = "$ALPINE_MAIN_AARCH64_REPO_URL/$pkgName"
-            val tempApk = File(appContext.cacheDir, pkgName)
-            try {
-                onProgress?.invoke("Fetching $pkgName...")
-                downloadFileTo(pkgUrl, tempApk)
-                var extracted = false
-                if (busyboxBin.exists() && busyboxBin.length() > 1024L) {
-                    runCatching {
-                        val pb = ProcessBuilder(
-                            busyboxBin.absolutePath,
-                            "tar",
-                            "-xzf",
-                            tempApk.absolutePath,
-                            "-C",
-                            rootfsDir.absolutePath
-                        ).directory(rootfsDir).redirectErrorStream(true)
-                        val proc = pb.start()
-                        proc.inputStream.bufferedReader().use { it.readText() }
-                        proc.waitFor()
-                    }.let {}
-                    extracted = File(rootfsDir, "usr/sbin/dropbear").exists() ||
-                        File(rootfsDir, "bin/bash").exists() ||
-                        pkgName.startsWith("ncurses") ||
-                        pkgName.startsWith("libncursesw") ||
-                        pkgName.startsWith("readline")
+    private fun runProotCommand(vararg command: String, timeoutMs: Long = 10_000L) {
+        prootTmpDir.mkdirs()
+        val builder = ProcessBuilder(buildProotCommand(*command))
+            .directory(rootfsDir)
+            .redirectErrorStream(true)
+        configureProotEnvironment(builder.environment())
+        val process = builder.start()
+        val reader = Executors.newSingleThreadExecutor()
+        val output = StringBuffer()
+        try {
+            val completion = reader.submit<Int> {
+                process.inputStream.bufferedReader().use { input ->
+                    val buffer = CharArray(4096)
+                    var count = input.read(buffer)
+                    while (count != -1) {
+                        output.append(buffer, 0, count)
+                        count = input.read(buffer)
+                    }
                 }
-                if (!extracted) {
-                    extractTarPreservingSymlinks(tempApk, isGzipped = true, destRoot = rootfsDir)
-                }
-            } finally {
-                tempApk.delete()
+                process.waitFor()
             }
+            val exitCode = try {
+                completion.get(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (error: TimeoutException) {
+                throw IllegalStateException("PRoot command timed out: ${command.joinToString(" ")}\n$output", error)
+            }
+            val diagnostics = output.toString()
+            val hint = if (diagnostics.contains("ptrace(TRACEME): Operation not permitted")) {
+                " PRoot requires ptrace. On GrapheneOS, the per-app Allow native debugging setting controls this permission."
+            } else {
+                ""
+            }
+            check(exitCode == 0) {
+                "PRoot command exited $exitCode: ${command.joinToString(" ")}\n$diagnostics$hint"
+            }
+        } finally {
+            process.destroy()
+            reader.shutdownNow().let {}
         }
     }
 
@@ -548,57 +498,15 @@ class EmbeddedLinuxManager(context: Context) {
         }
     }
 
-    /**
-     * Spawns an interactive local Linux shell process inside the extracted Alpine environment
-     * (via `libproot.so` if supported by the kernel, or `libbusybox.so ash` directly).
-     */
+    /** Spawns Alpine Bash only after its runtime dependencies pass a startup probe. */
     fun startDirectLocalShellProcess(): Process {
-        prootTmpDir.mkdirs()
-        val rootHome = File(rootfsDir, "root").apply { mkdirs() }
-
-        if (prootBin.exists() && prootBin.length() > 1024L) {
-            prootBin.setExecutable(true, false)
-            if (prootLoaderBin.exists()) {
-                prootLoaderBin.setExecutable(true, false)
-            }
-            val shellPath = if (File(rootfsDir, "bin/bash").exists()) "/bin/bash" else "/bin/sh"
-            val cmd = buildProotCommand(shellPath)
-            val pb = ProcessBuilder(cmd)
-                .directory(rootfsDir)
-                .redirectErrorStream(true)
-            configureProotEnvironment(pb.environment())
-            val proc = runCatching { pb.start() }.getOrNull()
-            if (proc != null && proc.isAlive) {
-                return proc
-            }
-        }
-
-        val fallbackCmd = if (busyboxBin.exists() && busyboxBin.length() > 1024L) {
-            busyboxBin.setExecutable(true, false)
-            listOf(busyboxBin.absolutePath, "sh")
-        } else {
-            listOf("/system/bin/sh")
-        }
-        val pb = ProcessBuilder(fallbackCmd)
-            .directory(rootHome)
+        File(rootfsDir, "root").mkdirs()
+        runProotCommand("/bin/bash", "--noprofile", "--norc", "-c", "exit 0")
+        val builder = ProcessBuilder(buildProotCommand("/bin/bash", "--noprofile", "--norc", "-i"))
+            .directory(rootfsDir)
             .redirectErrorStream(true)
-        pb.environment().apply {
-            put("HOME", rootHome.absolutePath)
-            put("USER", "root")
-            put("TERM", "xterm-256color")
-            put("PS1", "alpine:\\w# ")
-            put(
-                "PATH",
-                "${File(
-                    rootfsDir,
-                    "usr/local/bin"
-                ).absolutePath}:${File(
-                    rootfsDir,
-                    "usr/bin"
-                ).absolutePath}:${File(rootfsDir, "bin").absolutePath}:/system/bin"
-            )
-        }.let {}
-        return pb.start()
+        configureProotEnvironment(builder.environment())
+        return builder.start()
     }
 
     /**
@@ -684,7 +592,12 @@ class EmbeddedLinuxManager(context: Context) {
 
     fun isDaemonRunning(): Boolean {
         val proc = sshDaemonProcess
-        return proc != null && proc.isAlive
+        return proc != null && try {
+            proc.exitValue()
+            false
+        } catch (_: IllegalThreadStateException) {
+            true
+        }
     }
 
     private fun buildProotCommand(vararg guestCommand: String): List<String> = buildList {
