@@ -88,16 +88,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.contracts.Outcome
+import com.example.core.contracts.getOrElse
 import com.example.data.db.AppDatabase
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
 import com.example.data.security.KeystoreManager
 import com.example.data.security.SshKeyGenerator
+import com.example.data.security.VaultOperationException
 import com.example.data.ssh.KeyDeploymentResult
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.SshCommandResult
 import com.example.data.ssh.SshService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -611,7 +615,9 @@ fun KeyManagementScreen(
                                         passphrase = passphrase
                                     )
                                 }
-                                val encryptedPriv = KeystoreManager.encrypt(generated.privateKeyPem)
+                                val encryptedPriv = KeystoreManager.encrypt(generated.privateKeyPem).getOrElse {
+                                    throw VaultOperationException(it)
+                                }
                                 val keyEntity = SshKeyEntity(
                                     name = keyName.trim(),
                                     keyType = selectedType.label,
@@ -630,6 +636,8 @@ fun KeyManagementScreen(
                                 if (openVpsDeployAfterCreate) {
                                     keyToDeployToVps = keyEntity
                                 }
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (e: Exception) {
                                 Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
                             } finally {
@@ -1027,15 +1035,15 @@ private fun DeployKeyToVpsDialog(
     var vpsHost by remember(initialHost) { mutableStateOf(initialHost?.host ?: "") }
     var vpsPort by remember(initialHost) { mutableIntStateOf(initialHost?.port ?: 22) }
     var vpsUsername by remember(initialHost) { mutableStateOf(initialHost?.username ?: "root") }
-    var bootstrapPassword by remember(initialHost) {
-        mutableStateOf(
-            if (initialHost != null && initialHost.authType == SshAuthType.PASSWORD && initialHost.encryptedSecret.isNotEmpty()) {
-                KeystoreManager.decrypt(initialHost.encryptedSecret)
-            } else {
-                ""
-            }
-        )
+    val savedBootstrap = remember(initialHost) {
+        if (initialHost?.authType == SshAuthType.PASSWORD) {
+            KeystoreManager.decrypt(initialHost.encryptedSecret)
+        } else {
+            Outcome.Ok("")
+        }
     }
+    var bootstrapPassword by remember(savedBootstrap) { mutableStateOf(savedBootstrap.getOrElse { "" }) }
+    val bootstrapError = savedBootstrap.errorOrNull()?.takeIf { bootstrapPassword.isEmpty() }
 
     var targetMode by remember { mutableStateOf(SshKeyGenerator.AuthorizedFileTarget.BOTH) }
     var bindKeyToHostProfile by remember { mutableStateOf(true) }
@@ -1237,6 +1245,9 @@ private fun DeployKeyToVpsDialog(
                         OutlinedTextField(
                             value = bootstrapPassword,
                             onValueChange = { bootstrapPassword = it },
+                            supportingText = {
+                                bootstrapError?.let { Text("${it.description} Enter the password manually.") }
+                            },
                             label = { Text("VPS Password") },
                             placeholder = { Text("For initial key push") },
                             singleLine = true,
@@ -1411,8 +1422,11 @@ private fun DeployKeyToVpsDialog(
                         enabled = !isDeploying && vpsHost.isNotBlank(),
                         onClick = {
                             scope.launch {
+                                val privPem = KeystoreManager.decrypt(key.encryptedPrivateKey).getOrElse {
+                                    Toast.makeText(context, it.description, Toast.LENGTH_LONG).show()
+                                    return@launch
+                                }
                                 val updatedHost = saveOrUpdateVpsHostWithKey()
-                                val privPem = KeystoreManager.decrypt(key.encryptedPrivateKey)
                                 sessionManager?.connectToHost(
                                     host = updatedHost,
                                     privateKeyPem = privPem,
@@ -1433,7 +1447,7 @@ private fun DeployKeyToVpsDialog(
                     }
 
                     Button(
-                        enabled = !isDeploying && vpsHost.isNotBlank(),
+                        enabled = !isDeploying && vpsHost.isNotBlank() && bootstrapError == null,
                         modifier = Modifier.testTag("push_key_to_vps_button"),
                         onClick = {
                             scope.launch {
@@ -1447,7 +1461,10 @@ private fun DeployKeyToVpsDialog(
                                         username = vpsUsername.trim().ifEmpty { "root" },
                                         authType = if (bootstrapPassword.isNotEmpty()) SshAuthType.PASSWORD else SshAuthType.PRIVATE_KEY
                                     )
-                                    val privPem = KeystoreManager.decrypt(key.encryptedPrivateKey)
+                                    val privPem = KeystoreManager.decrypt(key.encryptedPrivateKey).getOrElse {
+                                        Toast.makeText(context, it.description, Toast.LENGTH_LONG).show()
+                                        return@launch
+                                    }
                                     val result = if (sessionManager != null) {
                                         sessionManager.deployPublicKeyToVps(
                                             host = tempHost,
@@ -1509,6 +1526,7 @@ private fun RemoteExecRunnerDialog(
     sessionManager: SessionManager?,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedHostId by remember { mutableStateOf(savedHosts.firstOrNull()?.id ?: "__custom__") }
     var hostDropdownExpanded by remember { mutableStateOf(false) }
@@ -1718,7 +1736,10 @@ private fun RemoteExecRunnerDialog(
                     scope.launch {
                         isRunning = true
                         try {
-                            val privPem = KeystoreManager.decrypt(key.encryptedPrivateKey)
+                            val privPem = KeystoreManager.decrypt(key.encryptedPrivateKey).getOrElse {
+                                Toast.makeText(context, it.description, Toast.LENGTH_LONG).show()
+                                return@launch
+                            }
                             val targetHost = (
                                 initialHost ?: SshHost(
                                     label = hostAddress.trim(),

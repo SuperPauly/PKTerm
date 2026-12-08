@@ -8,7 +8,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -32,7 +31,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -2264,39 +2262,6 @@ fun TerminalScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
-                            }
-                        }
-                    }
-
-                    if (activeTab.buffer.scrollOffset > 0) {
-                        Surface(
-                            color = Color(0xEE0284C7),
-                            shape = RoundedCornerShape(18.dp),
-                            shadowElevation = 6.dp,
-                            modifier = Modifier
-                                .clickable {
-                                    activeTab.buffer.scrollOffset = 0
-                                    activeTab.buffer.markAllDirty()
-                                }
-                                .testTag("jump_to_bottom_pill")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDownward,
-                                    contentDescription = "Jump to bottom",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Jump to bottom (+${activeTab.buffer.scrollOffset})",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
                             }
                         }
                     }

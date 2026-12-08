@@ -315,18 +315,16 @@ object KittyProtocol {
         if (ctrl) modifiers = modifiers or 4
         if (superKey) modifiers = modifiers or 8
 
+        val arrow = encodeArrowKey(unicodeKey, modifiers, eventType, keyboardState)
+
         // If no progressive enhancement active and no modifiers, use standard VT / DECCKM encoding
-        if (keyboardState.currentFlags == 0 && modifiers == 0) {
+        if (arrow != null || (keyboardState.currentFlags == 0 && modifiers == 0)) {
             val appCursor = keyboardState.applicationCursorKeys
-            return when (unicodeKey) {
+            return arrow ?: when (unicodeKey) {
                 KEY_ENTER -> byteArrayOf(13)
                 KEY_TAB -> byteArrayOf(9)
                 KEY_BACKSPACE -> byteArrayOf(127)
                 KEY_ESCAPE -> byteArrayOf(27)
-                KEY_LEFT -> (if (appCursor) "\u001bOD" else "\u001b[D").toByteArray()
-                KEY_RIGHT -> (if (appCursor) "\u001bOC" else "\u001b[C").toByteArray()
-                KEY_UP -> (if (appCursor) "\u001bOA" else "\u001b[A").toByteArray()
-                KEY_DOWN -> (if (appCursor) "\u001bOB" else "\u001b[B").toByteArray()
                 KEY_HOME -> (if (appCursor) "\u001bOH" else "\u001b[H").toByteArray()
                 KEY_END -> (if (appCursor) "\u001bOF" else "\u001b[F").toByteArray()
                 KEY_PAGE_UP -> "\u001b[5~".toByteArray()
@@ -369,6 +367,30 @@ object KittyProtocol {
             }
         }
 
+        return seq.toByteArray(Charsets.UTF_8)
+    }
+
+    private fun encodeArrowKey(
+        key: Int,
+        modifiers: Int,
+        eventType: Int,
+        keyboardState: KeyboardState
+    ): ByteArray? {
+        val final = when (key) {
+            KEY_UP -> 'A'
+            KEY_DOWN -> 'B'
+            KEY_RIGHT -> 'C'
+            KEY_LEFT -> 'D'
+            else -> return null
+        }
+        val seq = when {
+            keyboardState.isFlagSet(FLAG_REPORT_EVENT_TYPES) && eventType != EVENT_KEY_PRESS ->
+                "\u001b[1;${modifiers + 1}:$eventType$final"
+            eventType == EVENT_KEY_RELEASE -> ""
+            modifiers > 0 -> "\u001b[1;${modifiers + 1}$final"
+            keyboardState.applicationCursorKeys -> "\u001bO$final"
+            else -> "\u001b[$final"
+        }
         return seq.toByteArray(Charsets.UTF_8)
     }
 }

@@ -368,7 +368,7 @@ fun VtNeoApp(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .onPreviewKeyEvent { keyEvent ->
-                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (showGlobalCommandPalette || keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     val ctrl = keyEvent.isCtrlPressed
                     val alt = keyEvent.isAltPressed
                     val shift = keyEvent.isShiftPressed
@@ -673,32 +673,32 @@ fun VtNeoApp(
                     )
                 }
             }
-        }
-    }
 
-    // Global Command Palette Overlay (Accessible from anywhere in the app)
-    if (showGlobalCommandPalette) {
-        GlobalCommandPaletteOverlay(
-            isTerminalOpen = isTerminalCurrentlyOpen,
-            onExecuteEntry = { entry ->
-                showGlobalCommandPalette = false
-                executeGlobalShortcutEntry(entry)
-            },
-            onOpenShortcutManager = {
-                showGlobalCommandPalette = false
-                editingFilePath = null
-                currentDestination = NavDestination.MACROS
-            },
-            onOpenVoiceAndPasteSheet = if (isTerminalCurrentlyOpen) {
-                {
-                    showGlobalCommandPalette = false
-                    showGlobalVoiceComposer = true
-                }
-            } else {
-                null
-            },
-            onDismiss = { showGlobalCommandPalette = false }
-        )
+            // Global Command Palette Overlay (Accessible from anywhere in the app)
+            if (showGlobalCommandPalette) {
+                GlobalCommandPaletteOverlay(
+                    isTerminalOpen = isTerminalCurrentlyOpen,
+                    onExecuteEntry = { entry ->
+                        showGlobalCommandPalette = false
+                        executeGlobalShortcutEntry(entry)
+                    },
+                    onOpenShortcutManager = {
+                        showGlobalCommandPalette = false
+                        editingFilePath = null
+                        currentDestination = NavDestination.MACROS
+                    },
+                    onOpenVoiceAndPasteSheet = if (isTerminalCurrentlyOpen) {
+                        {
+                            showGlobalCommandPalette = false
+                            showGlobalVoiceComposer = true
+                        }
+                    } else {
+                        null
+                    },
+                    onDismiss = { showGlobalCommandPalette = false }
+                )
+            }
+        }
     }
 
     if (showGlobalVoiceComposer) {

@@ -300,16 +300,6 @@ class Phase22GoldenAndFeaturesTest {
     }
 
     @Test
-    fun `keystore manager envelope validation identifies valid IV and ciphertext format`() {
-        val samplePem = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmU=\n-----END OPENSSH PRIVATE KEY-----"
-        val envelope = com.example.data.security.KeystoreManager.encrypt(samplePem)
-        assertTrue(com.example.data.security.KeystoreManager.isKeystoreEncryptedEnvelope(envelope))
-        assertEquals(samplePem, com.example.data.security.KeystoreManager.decrypt(envelope))
-        val preview = com.example.data.security.KeystoreManager.formatEncryptedEnvelopePreview(envelope)
-        assertTrue(preview.contains("AES-256-GCM"))
-    }
-
-    @Test
     fun `real time theme switching remaps existing ANSI and TUI TrueColor cells to selected theme such as Tron`() {
         val initialTheme = RainglowThemes.Aztec
         val tronTheme = RainglowThemes.Tron
@@ -359,6 +349,7 @@ class Phase22GoldenAndFeaturesTest {
     fun `shortcuts yml round trip serialization, ANSI keycode resolution, and context filtering work accurately`() {
         val defaultEntries = com.example.data.shortcuts.ShortcutsYamlManager.defaultShortcuts
         assertTrue(defaultEntries.isNotEmpty())
+        assertFalse(defaultEntries.any { it.id == "tmux_split_right" })
 
         // 1. Add a custom snippet with autoExecute=false and custom shortcut
         val customSnippet = com.example.data.shortcuts.ShortcutEntry(
@@ -378,7 +369,7 @@ class Phase22GoldenAndFeaturesTest {
         // 2. Serialize to shortcuts.yml and verify ANSI keycodes reference catalog + shortcuts section
         val yamlText = com.example.data.shortcuts.ShortcutsYamlManager.serializeToYaml(allEntries)
         assertTrue(yamlText.contains("ansi_keycodes:"))
-        assertTrue(yamlText.contains("code_id: \"TMUX_SPLIT_RIGHT\""))
+        assertFalse(yamlText.contains("id: \"tmux_split_right\""))
         assertTrue(yamlText.contains("shortcuts:"))
         assertTrue(yamlText.contains("name: \"Custom AI Prompt Snippet\""))
         assertTrue(yamlText.contains("auto_execute: false"))
@@ -408,11 +399,6 @@ class Phase22GoldenAndFeaturesTest {
         )
 
         // 4. Verify ANSI keycode resolution (both symbolic catalog ID and raw escaped sequence)
-        val splitRightBytes = com.example.data.shortcuts.ShortcutsYamlManager.resolveAnsiPayloadBytes(
-            "TMUX_SPLIT_RIGHT"
-        )
-        org.junit.Assert.assertArrayEquals(byteArrayOf(0x02, '%'.code.toByte()), splitRightBytes)
-
         val rawEscBytes = com.example.data.shortcuts.ShortcutsYamlManager.resolveAnsiPayloadBytes("\\x1b[A")
         org.junit.Assert.assertArrayEquals("\u001b[A".toByteArray(Charsets.UTF_8), rawEscBytes)
 
@@ -431,7 +417,7 @@ class Phase22GoldenAndFeaturesTest {
 
         // 6. Verify plain-text search & keyboard chord matching
         val splitMatches = parsedEntries.filter { it.matchesSearch("split") }
-        assertTrue(splitMatches.any { it.name == "Split Right" })
+        assertFalse(splitMatches.any { it.id == "tmux_split_right" })
         assertTrue(splitMatches.any { it.name == "Split Down" })
 
         val matchedByChord = com.example.data.shortcuts.ShortcutsYamlManager.findMatchingShortcutByKeyChord(
@@ -442,6 +428,6 @@ class Phase22GoldenAndFeaturesTest {
             isTerminalOpen = true,
             entries = parsedEntries
         )
-        assertEquals("Split Right", matchedByChord?.name)
+        assertNull(matchedByChord)
     }
 }

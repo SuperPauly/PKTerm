@@ -1,7 +1,10 @@
 package com.example.data.shortcuts
 
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import androidx.compose.ui.input.key.Key
+import androidx.core.util.writeText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -643,19 +646,7 @@ object ShortcutsYamlManager {
      * 2. In App Commands (`PaletteCategory.IN_APP`)
      */
     val defaultShortcuts: List<ShortcutEntry> = listOf(
-        // In-Server Commands (Tmux, ANSI sequences, shell commands, prompts & snippets)
-        ShortcutEntry(
-            id = "tmux_split_right",
-            name = "Split Right",
-            description = "Create side-by-side tmux pane",
-            category = PaletteCategory.IN_SERVER,
-            shortcut = "Ctrl+R",
-            type = ShortcutPayloadType.ANSI,
-            output = "TMUX_SPLIT_RIGHT",
-            autoExecute = true,
-            pinToKeybar = false,
-            terminalOnly = true
-        ),
+        // In-Server Commands (ANSI sequences, shell commands, prompts & snippets)
         ShortcutEntry(
             id = "tmux_split_down",
             name = "Split Down",
@@ -988,23 +979,33 @@ object ShortcutsYamlManager {
         _triggerConfigFlow.value = loadTriggerConfig(context)
         val file = getShortcutsYamlFile(context)
         if (!file.exists()) {
-            val yaml = serializeToYaml(defaultShortcuts)
-            runCatching { file.writeText(yaml, Charsets.UTF_8) }.let {}
+            persistShortcuts(context, defaultShortcuts)
             _shortcutsFlow.value = defaultShortcuts
         } else {
             val parsed = runCatching {
                 parseFromYaml(file.readText(Charsets.UTF_8))
-            }.getOrNull()
-            if (!parsed.isNullOrEmpty()) {
-                _shortcutsFlow.value = parsed
-            } else {
-                _shortcutsFlow.value = defaultShortcuts
+            }.getOrNull()?.takeIf { it.isNotEmpty() } ?: defaultShortcuts
+            val migrated = parsed.filterNot(::isLegacyTmuxSplitRight)
+            if (migrated.size != parsed.size) {
+                persistShortcuts(context, migrated)
             }
+            _shortcutsFlow.value = migrated
         }
         initialized = true
     }
 
     fun getShortcutsYamlFile(context: Context): File = File(context.filesDir, SHORTCUTS_YAML_FILENAME)
+
+    private fun isLegacyTmuxSplitRight(entry: ShortcutEntry): Boolean =
+        entry.id == "tmux_split_right" &&
+            entry.name == "Split Right" &&
+            entry.description == "Create side-by-side tmux pane" &&
+            entry.shortcut == "Ctrl+R" &&
+            entry.type == ShortcutPayloadType.ANSI &&
+            entry.output == "TMUX_SPLIT_RIGHT" &&
+            entry.autoExecute &&
+            !entry.pinToKeybar &&
+            entry.terminalOnly
 
     fun updateTriggerConfig(
         context: Context?,
@@ -1135,7 +1136,11 @@ object ShortcutsYamlManager {
         if (context == null) return
         val file = getShortcutsYamlFile(context)
         val yaml = serializeToYaml(entries)
-        runCatching { file.writeText(yaml, Charsets.UTF_8) }.let {}
+        try {
+            AtomicFile(file).writeText(yaml, Charsets.UTF_8)
+        } catch (err: java.io.IOException) {
+            Log.e("ShortcutsYamlManager", "Could not save shortcuts; keeping the previous file", err)
+        }
     }
 
     /**

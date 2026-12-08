@@ -1,4 +1,6 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
 
 plugins {
   alias(libs.plugins.android.application)
@@ -85,7 +87,20 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all { test ->
+        test.testLogging {
+          events(TestLogEvent.FAILED, TestLogEvent.SKIPPED)
+          exceptionFormat = TestExceptionFormat.FULL
+          showCauses = true
+          showExceptions = true
+          showStackTraces = true
+        }
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -102,6 +117,7 @@ android {
       excludes += "META-INF/*.SF"
       excludes += "META-INF/*.DSA"
       excludes += "META-INF/*.RSA"
+      excludes += "META-INF/BCKEY.*"
       excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
     }
   }
@@ -213,6 +229,7 @@ dependencies {
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   implementation(libs.jsch)
+  implementation(libs.bcprov.jdk18on)
   testImplementation(platform(libs.androidx.compose.bom))
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
@@ -268,4 +285,9 @@ tasks.matching { it.name.startsWith("ksp") && it.name.endsWith("Kotlin") }.confi
   if (name.contains("UnitTest") || name.contains("AndroidTest")) {
     enabled = false
   }
+}
+
+configurations.configureEach {
+  exclude(group = "org.bouncycastle", module = "bcprov-jdk15on")
+  exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
 }

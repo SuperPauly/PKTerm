@@ -1,8 +1,10 @@
 package com.example.data.linux
 
 import android.content.Context
+import android.os.Build
 import android.system.Os
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,9 +27,6 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import java.util.zip.GZIPInputStream
 
 enum class EmbeddedLinuxState {
@@ -266,75 +265,78 @@ class EmbeddedLinuxManager(context: Context) {
 
     /**
      * Step 2: First-Boot Package Setup (`ensureSshAndBashInstalled`)
-     * - Probes PRoot and Bash, repairing missing packages or broken Bash dependencies with apk.
-     * - Verifies Bash and Dropbear execute before configuring root's shell as `/bin/bash`.
+     * - Installs missing packages or repairs installed binaries that fail their runtime probes.
+     * - Configures root's shell after Bash and Dropbear work.
      */
     suspend fun ensureSshAndBashInstalled(
         onProgress: ((String) -> Unit)? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         lifecycleMutex.withLock {
-            runCatching {
+            try {
                 val dropbearFile = File(rootfsDir, "usr/sbin/dropbear")
+                val bashFile = File(rootfsDir, "bin/bash")
                 File(rootfsDir, "etc/dropbear").mkdirs()
                 File(rootfsDir, "run/dropbear").mkdirs()
-                runProotCommand("/bin/sh", "-c", "exit 0")
 
-                val bashReady = runCatching {
-                    runProotCommand("/bin/bash", "--noprofile", "--norc", "-c", "exit 0")
-                }
-                val dropbearReady = runCatching { runProotCommand("/usr/sbin/dropbear", "-V") }
-                if (bashReady.isFailure || dropbearReady.isFailure) {
-                    onProgress?.invoke(
-                        bashReady.exceptionOrNull()?.message ?: dropbearReady.exceptionOrNull()?.message.orEmpty()
+                val hasDropbear = dropbearFile.exists() || (dropbearFile.parentFile?.list()?.contains("dropbear") == true)
+                val hasBash = bashFile.exists() || (bashFile.parentFile?.list()?.contains("bash") == true)
+                val bashProbe = listOf("/bin/bash", "--noprofile", "--norc", "-c", "exit 0")
+                val dropbearProbe = listOf("/usr/sbin/dropbear", "-V")
+
+                val packages = "bash dropbear readline libncursesw ncurses-terminfo-base"
+                if (!hasDropbear || !hasBash) {
+                    updateStatus(
+                        EmbeddedLinuxState.INSTALLING_PACKAGES,
+                        "Installing bash & dropbear packages..."
                     )
-                    updateStatus(EmbeddedLinuxState.INSTALLING_PACKAGES, "Repairing bash & dropbear packages...")
-                    onProgress?.invoke("Installing and repairing Alpine bash, readline, ncurses and dropbear with apk...")
-                    val packages = "bash dropbear readline libncursesw ncurses-terminfo-base"
-                    runProotCommand(
-                        "/bin/sh",
-                        "-c",
-                        "apk add --no-cache $packages && apk fix --no-cache --reinstall $packages",
+                    onProgress?.invoke("Installing bash and dropbear with Alpine apk...")
+                    runAlpineCommand(
+                        "apk install",
+                        listOf("/bin/sh", "-c", "apk add --no-cache $packages"),
                         timeoutMs = 120_000L
                     )
+                } else {
+                    try {
+                        runAlpineCommand("bash probe", bashProbe)
+                        runAlpineCommand("dropbear probe", dropbearProbe)
+                    } catch (err: IllegalStateException) {
+                        if (err.message.orEmpty().contains("ptrace(TRACEME): Operation not permitted")) throw err
+                        onProgress?.invoke("Repairing Alpine Bash and Dropbear: ${err.message}")
+                        runAlpineCommand(
+                            "apk repair",
+                            listOf("/bin/sh", "-c", "apk fix --no-cache --reinstall $packages"),
+                            timeoutMs = 120_000L
+                        )
+                    }
                 }
-                runProotCommand("/bin/bash", "--noprofile", "--norc", "-c", "exit 0")
-                runProotCommand("/usr/sbin/dropbear", "-V")
 
-                // Configure /etc/passwd, /etc/shadow, and /etc/shells so root uses /bin/bash and allows blank password (-B)
-                configureRootShellInPasswd()
+                runAlpineCommand("bash probe", bashProbe)
 
                 // Patch /usr/sbin/dropbear so svr_opts.reexec_fd = -1 (`mov w0, #-1`), preventing Dropbear 2024.85
                 // from calling fexecve/SYS_execveat on incoming connections (which bypasses PRoot's SYS_execve hook)
                 patchDropbearDisableFexecve(dropbearFile)
+                runAlpineCommand("dropbear probe", dropbearProbe)
+
+                configureRootShellInPasswd()
 
                 // Pre-generate Ed25519 host key if not already present so Dropbear does not stall on first connection
                 val ed25519KeyFile = File(rootfsDir, "etc/dropbear/dropbear_ed25519_host_key")
                 val dropbearKeyBin = File(rootfsDir, "usr/bin/dropbearkey")
                 if (!ed25519KeyFile.exists() && dropbearKeyBin.exists() && prootBin.exists()) {
-                    runCatching {
-                        val keyCmd = buildProotCommand(
-                            "/usr/bin/dropbearkey",
-                            "-t",
-                            "ed25519",
-                            "-f",
-                            "/etc/dropbear/dropbear_ed25519_host_key"
-                        )
-                        val pb = ProcessBuilder(keyCmd)
-                            .directory(rootfsDir)
-                            .redirectErrorStream(true)
-                        configureProotEnvironment(pb.environment())
-                        val proc = pb.start()
-                        proc.inputStream.bufferedReader().use { it.readText() }
-                        proc.waitFor()
-                        Log.d(
-                            TAG,
-                            "Pre-generated /etc/dropbear/dropbear_ed25519_host_key (exists=${ed25519KeyFile.exists()})"
-                        )
-                    }.let {}
+                    runAlpineCommand(
+                        "host key generation",
+                        listOf("/usr/bin/dropbearkey", "-t", "ed25519", "-f", "/etc/dropbear/dropbear_ed25519_host_key")
+                    )
                 }
 
                 onProgress?.invoke("Verified /bin/bash and /usr/sbin/dropbear in Alpine container.")
-                Unit
+                Result.success(Unit)
+            } catch (err: CancellationException) {
+                throw err
+            } catch (err: java.io.IOException) {
+                Result.failure(err)
+            } catch (err: IllegalStateException) {
+                Result.failure(err)
             }.onFailure { err ->
                 Log.e(TAG, "ensureSshAndBashInstalled failed", err)
                 updateStatus(
@@ -346,44 +348,54 @@ class EmbeddedLinuxManager(context: Context) {
         }
     }
 
-    private fun runProotCommand(vararg command: String, timeoutMs: Long = 10_000L) {
+    private suspend fun runAlpineCommand(
+        phase: String,
+        command: List<String>,
+        timeoutMs: Long = 10_000L
+    ) {
+        check(prootBin.isFile) { "$phase: PRoot binary missing" }
+        prootBin.setExecutable(true, false)
+        prootLoaderBin.setExecutable(true, false)
         prootTmpDir.mkdirs()
-        val builder = ProcessBuilder(buildProotCommand(*command))
-            .directory(rootfsDir)
-            .redirectErrorStream(true)
-        configureProotEnvironment(builder.environment())
-        val process = builder.start()
-        val reader = Executors.newSingleThreadExecutor()
-        val output = StringBuffer()
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var process: Process? = null
         try {
-            val completion = reader.submit<Int> {
-                process.inputStream.bufferedReader().use { input ->
-                    val buffer = CharArray(4096)
-                    var count = input.read(buffer)
-                    while (count != -1) {
-                        output.append(buffer, 0, count)
-                        count = input.read(buffer)
+            val builder = ProcessBuilder(buildProotCommand() + command)
+                .directory(rootfsDir)
+                .redirectErrorStream(true)
+            configureProotEnvironment(builder.environment())
+            val running = builder.start()
+            process = running
+            running.outputStream.close()
+            val completed = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+                do {
+                    val available = running.inputStream.available()
+                    if (available > 0) {
+                        val count = running.inputStream.read(buffer, 0, minOf(available, buffer.size))
+                        if (count > 0) output.write(buffer, 0, count)
                     }
+                    delay(PROCESS_POLL_INTERVAL_MS)
+                } while (running.isAlive || running.inputStream.available() > 0)
+                true
+            } == true
+            check(completed) { "$phase timed out after ${timeoutMs}ms:\n${output.toString("UTF-8")}" }
+            check(running.exitValue() == 0) {
+                val diagnostics = output.toString("UTF-8")
+                val hint = if (diagnostics.contains("ptrace(TRACEME): Operation not permitted")) {
+                    "\nPRoot requires ptrace. On GrapheneOS, check the app's Allow native debugging setting."
+                } else {
+                    ""
                 }
-                process.waitFor()
+                "$phase exited ${running.exitValue()}:\n$diagnostics$hint"
             }
-            val exitCode = try {
-                completion.get(timeoutMs, TimeUnit.MILLISECONDS)
-            } catch (error: TimeoutException) {
-                throw IllegalStateException("PRoot command timed out: ${command.joinToString(" ")}\n$output", error)
-            }
-            val diagnostics = output.toString()
-            val hint = if (diagnostics.contains("ptrace(TRACEME): Operation not permitted")) {
-                " PRoot requires ptrace. On GrapheneOS, the per-app Allow native debugging setting controls this permission."
-            } else {
-                ""
-            }
-            check(exitCode == 0) {
-                "PRoot command exited $exitCode: ${command.joinToString(" ")}\n$diagnostics$hint"
-            }
+        } catch (err: java.io.IOException) {
+            throw java.io.IOException("$phase: ${err.message}", err)
         } finally {
-            process.destroy()
-            reader.shutdownNow().let {}
+            process?.let { running ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) running.destroyForcibly() else running.destroy()
+                running.inputStream.close()
+            }
         }
     }
 
@@ -498,11 +510,15 @@ class EmbeddedLinuxManager(context: Context) {
         }
     }
 
-    /** Spawns Alpine Bash only after its runtime dependencies pass a startup probe. */
-    fun startDirectLocalShellProcess(): Process {
+    /** Verifies Bash can execute before spawning the interactive shell. */
+    suspend fun startDirectLocalShellProcess(): Process {
+        check(prootBin.isFile) { "Cannot start Alpine shell: PRoot binary missing" }
+        runAlpineCommand("bash probe", listOf("/bin/bash", "--noprofile", "--norc", "-c", "exit 0"))
+        prootTmpDir.mkdirs()
         File(rootfsDir, "root").mkdirs()
-        runProotCommand("/bin/bash", "--noprofile", "--norc", "-c", "exit 0")
-        val builder = ProcessBuilder(buildProotCommand("/bin/bash", "--noprofile", "--norc", "-i"))
+        prootBin.setExecutable(true, false)
+        prootLoaderBin.setExecutable(true, false)
+        val builder = ProcessBuilder(buildProotCommand("/bin/bash"))
             .directory(rootfsDir)
             .redirectErrorStream(true)
         configureProotEnvironment(builder.environment())
@@ -582,7 +598,7 @@ class EmbeddedLinuxManager(context: Context) {
             runCatching {
                 Log.d(TAG, "Stopping Dropbear SSH daemon process...")
                 proc.destroy()
-                if (proc.isAlive) {
+                if (proc.isAlive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     proc.destroyForcibly()
                 }
             }.let {}
@@ -592,12 +608,7 @@ class EmbeddedLinuxManager(context: Context) {
 
     fun isDaemonRunning(): Boolean {
         val proc = sshDaemonProcess
-        return proc != null && try {
-            proc.exitValue()
-            false
-        } catch (_: IllegalThreadStateException) {
-            true
-        }
+        return proc != null && proc.isAlive
     }
 
     private fun buildProotCommand(vararg guestCommand: String): List<String> = buildList {
@@ -1054,14 +1065,13 @@ class EmbeddedLinuxManager(context: Context) {
     }
 
     companion object {
+        private const val PROCESS_POLL_INTERVAL_MS = 25L
         const val TAG = "EmbeddedLinux"
         const val DEFAULT_SSH_PORT = 2222
         const val ROOTFS_ASSET_NAME = "alpine-minirootfs.tar.gz"
         const val ROOTFS_TAR_FALLBACK_ASSET_NAME = "alpine-minirootfs.tar"
         const val ALPINE_MINIROOTFS_CDN_URL =
             "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/alpine-minirootfs-3.20.3-aarch64.tar.gz"
-        const val ALPINE_MAIN_AARCH64_REPO_URL =
-            "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64"
 
         @Volatile
         private var instance: EmbeddedLinuxManager? = null

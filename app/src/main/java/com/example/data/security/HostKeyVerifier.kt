@@ -2,14 +2,23 @@ package com.example.data.security
 
 import android.util.Base64
 import com.example.data.db.AppDatabase
+import com.example.data.db.KnownHostDao
 import com.example.data.model.KnownHostEntity
 import com.jcraft.jsch.HostKey
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class PresentedHostKey(
+    val host: String,
+    val port: Int,
+    val keyType: String,
+    val publicKeyBase64: String,
+    val serverLabel: String = "",
+    val keyChangedHint: Boolean = false
+)
 
 data class HostKeyPromptDetails(
     val host: String,
@@ -39,10 +48,13 @@ object HostKeyVerifier {
 
     fun formatKeyType(type: String): String = when (type.lowercase()) {
         "ssh-ed25519" -> "ED25519 (256-bit)"
+        "ssh-ed25519-cert-v01@openssh.com" -> "ED25519 certificate"
         "ecdsa-sha2-nistp256" -> "ECDSA (NIST P-256)"
         "ecdsa-sha2-nistp384" -> "ECDSA (NIST P-384)"
+        "ecdsa-sha2-nistp384-cert-v01@openssh.com" -> "ECDSA (NIST P-384) certificate"
         "ecdsa-sha2-nistp521" -> "ECDSA (NIST P-521)"
         "rsa-sha2-512" -> "RSA-SHA2 (512-bit)"
+        "rsa-sha2-512-cert-v01@openssh.com" -> "RSA-SHA2 (512-bit) certificate"
         "rsa-sha2-256" -> "RSA-SHA2 (256-bit)"
         "ssh-rsa" -> "RSA"
         "ssh-dss" -> "DSA (Legacy)"
@@ -90,109 +102,129 @@ object HostKeyVerifier {
         )
     }
 
+    private data class ComputedFingerprints(
+        val sha256: String,
+        val md5: String,
+        val isHostKeyChanged: Boolean,
+        val previousFingerprint: String?
+    )
+
+    private fun decodePublicKeyBytes(rawKeyBase64: String): ByteArray = try {
+        Base64.decode(rawKeyBase64, Base64.DEFAULT)
+    } catch (_: IllegalArgumentException) {
+        rawKeyBase64.toByteArray(Charsets.UTF_8)
+    }
+
     /**
-     * Checks the host key against trusted records in AppDatabase.
-     * Returns true if trusted, or delegates to requestPrompt.
+     * Checks the host key against trusted records in [database].
+     * Returns true if trusted or explicitly confirmed by the user, persisting
+     * any newly trusted key before returning true.
      */
     suspend fun verifyOrPrompt(
         host: String,
         port: Int,
         hostKey: HostKey,
         database: AppDatabase,
-        scope: CoroutineScope,
         requestPrompt: suspend (HostKeyPromptDetails) -> Boolean
-    ): Boolean {
-        val rawKeyBase64 = hostKey.key ?: ""
-        val rawKeyBytes = try {
-            Base64.decode(rawKeyBase64, Base64.DEFAULT)
-        } catch (e: Exception) {
-            rawKeyBase64.toByteArray()
-        }
-
-        val sha256Fp = computeSha256Fingerprint(rawKeyBytes)
-        val md5Fp = computeMd5Fingerprint(rawKeyBytes)
-        val formattedType = formatKeyType(hostKey.type ?: "unknown")
-
-        val existing = database.knownHostDao().getKnownHost(host, port)
-            ?: database.knownHostDao().getKnownHostByName(host)
-
-        if (existing != null) {
-            // Compare fingerprints
-            if (existing.fingerprintSha256 == sha256Fp ||
-                (existing.publicKeyBase64.isNotEmpty() && existing.publicKeyBase64 == rawKeyBase64)
-            ) {
-                // Key matches saved trusted key! Update timestamp and continue safely.
-                database.knownHostDao().updateLastSeen(existing.host, existing.port, System.currentTimeMillis())
-                return true
-            }
-
-            // CRITICAL: Host key has CHANGED! Potential MITM Attack!
-            val deferred = CompletableDeferred<Boolean>()
-            val prompt = HostKeyPromptDetails(
-                host = host,
-                port = port,
-                keyType = formattedType,
-                fingerprintSha256 = sha256Fp,
-                fingerprintMd5 = md5Fp,
-                publicKeyBase64 = rawKeyBase64,
-                isHostKeyChanged = true,
-                previousFingerprint = existing.fingerprintSha256,
-                onConfirm = { remember ->
-                    if (remember) {
-                        scope.launch(Dispatchers.IO) {
-                            saveTrustedKey(
-                                database = database,
-                                host = host,
-                                port = port,
-                                keyType = hostKey.type ?: "unknown",
-                                fingerprintSha256 = sha256Fp,
-                                fingerprintMd5 = md5Fp,
-                                publicKeyBase64 = rawKeyBase64
-                            )
-                        }
-                    }
-                    deferred.complete(true)
-                },
-                onReject = {
-                    deferred.complete(false)
-                }
-            )
-
-            return requestPrompt(prompt)
-        }
-
-        // Host key is NOT YET KNOWN (First connection / TOFU)
-        val deferred = CompletableDeferred<Boolean>()
-        val prompt = HostKeyPromptDetails(
+    ): Boolean = verifyHostKey(
+        presented = PresentedHostKey(
             host = host,
             port = port,
-            keyType = formattedType,
-            fingerprintSha256 = sha256Fp,
-            fingerprintMd5 = md5Fp,
-            publicKeyBase64 = rawKeyBase64,
-            isHostKeyChanged = false,
-            previousFingerprint = null,
-            onConfirm = { remember ->
-                if (remember) {
-                    scope.launch(Dispatchers.IO) {
-                        saveTrustedKey(
-                            database = database,
-                            host = host,
-                            port = port,
-                            keyType = hostKey.type ?: "unknown",
-                            fingerprintSha256 = sha256Fp,
-                            fingerprintMd5 = md5Fp,
-                            publicKeyBase64 = rawKeyBase64
-                        )
-                    }
-                }
-                deferred.complete(true)
-            },
-            onReject = {
-                deferred.complete(false)
+            keyType = hostKey.type ?: "unknown",
+            publicKeyBase64 = hostKey.key ?: ""
+        ),
+        knownHostDao = database.knownHostDao(),
+        requestPrompt = requestPrompt
+    )
+
+    /**
+     * Verifies [presented] against [knownHostDao], prompting via [requestPrompt] when unknown,
+     * changed, or when [alwaysPrompt] is true. When accepted with remember enabled, persists the
+     * trusted key before returning true.
+     */
+    suspend fun verifyHostKey(
+        presented: PresentedHostKey,
+        knownHostDao: KnownHostDao?,
+        alwaysPrompt: Boolean = false,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        requestPrompt: suspend (HostKeyPromptDetails) -> Boolean
+    ): Boolean {
+        val rawKeyBytes = decodePublicKeyBytes(presented.publicKeyBase64)
+        val sha256Fp = computeSha256Fingerprint(rawKeyBytes)
+        val md5Fp = computeMd5Fingerprint(rawKeyBytes)
+        val existing = knownHostDao?.let { dao ->
+            withContext(ioDispatcher) {
+                dao.getKnownHost(presented.host, presented.port)
+                    ?: dao.getKnownHostByName(presented.host)
             }
+        }
+        val matchedExisting = existing?.takeIf {
+            it.fingerprintSha256 == sha256Fp ||
+                (it.publicKeyBase64.isNotEmpty() && it.publicKeyBase64 == presented.publicKeyBase64)
+        }
+
+        return if (!alwaysPrompt && !presented.keyChangedHint && matchedExisting != null) {
+            withContext(ioDispatcher) {
+                knownHostDao?.updateLastSeen(matchedExisting.host, matchedExisting.port, System.currentTimeMillis())
+            }
+            true
+        } else {
+            val isChanged = presented.keyChangedHint || (existing != null && matchedExisting == null)
+            promptAndPersist(
+                presented = presented,
+                fingerprints = ComputedFingerprints(
+                    sha256 = sha256Fp,
+                    md5 = md5Fp,
+                    isHostKeyChanged = isChanged,
+                    previousFingerprint = existing?.fingerprintSha256
+                ),
+                knownHostDao = knownHostDao,
+                ioDispatcher = ioDispatcher,
+                requestPrompt = requestPrompt
+            )
+        }
+    }
+
+    private suspend fun promptAndPersist(
+        presented: PresentedHostKey,
+        fingerprints: ComputedFingerprints,
+        knownHostDao: KnownHostDao?,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        requestPrompt: suspend (HostKeyPromptDetails) -> Boolean
+    ): Boolean {
+        val rememberChoice = AtomicBoolean(true)
+        val prompt = HostKeyPromptDetails(
+            host = presented.host,
+            port = presented.port,
+            keyType = formatKeyType(presented.keyType),
+            fingerprintSha256 = fingerprints.sha256,
+            fingerprintMd5 = fingerprints.md5,
+            publicKeyBase64 = presented.publicKeyBase64,
+            isHostKeyChanged = fingerprints.isHostKeyChanged,
+            previousFingerprint = fingerprints.previousFingerprint,
+            onConfirm = { remember -> rememberChoice.set(remember) },
+            onReject = { rememberChoice.set(false) }
         )
 
-        return requestPrompt(prompt)
+        val accepted = requestPrompt(prompt)
+        if (accepted && rememberChoice.get() && knownHostDao != null) {
+            withContext(ioDispatcher) {
+                val now = System.currentTimeMillis()
+                knownHostDao.insertKnownHost(
+                    KnownHostEntity(
+                        host = presented.host,
+                        port = presented.port,
+                        keyType = presented.keyType,
+                        fingerprintSha256 = fingerprints.sha256,
+                        fingerprintMd5 = fingerprints.md5,
+                        publicKeyBase64 = presented.publicKeyBase64,
+                        serverLabel = presented.serverLabel,
+                        trustedAt = now,
+                        lastSeenAt = now
+                    )
+                )
+            }
+        }
+        return accepted
     }
 }

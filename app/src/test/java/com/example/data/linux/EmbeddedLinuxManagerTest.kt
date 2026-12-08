@@ -2,124 +2,159 @@ package com.example.data.linux
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class EmbeddedLinuxManagerTest {
-    private lateinit var manager: EmbeddedLinuxManager
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
 
-    @Before
-    fun setUp() {
+    private fun manager(script: String): EmbeddedLinuxManager {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val nativeDir = File(context.cacheDir, "test-native").apply { mkdirs() }
-        context.applicationInfo.nativeLibraryDir = nativeDir.absolutePath
-        manager = EmbeddedLinuxManager(context)
-        manager.rootfsDir.deleteRecursively()
-        manager.rootfsDir.mkdirs()
-        listOf("bin/bash", "usr/sbin/dropbear", "root/keep.txt").forEach { path ->
-            File(manager.rootfsDir, path).apply {
-                parentFile?.mkdirs()
-                writeText("existing")
-            }.let {}
+        context.applicationInfo.nativeLibraryDir = temporaryFolder.newFolder().absolutePath
+        return EmbeddedLinuxManager(context).apply {
+            rootfsDir.resolve("bin").mkdirs()
+            rootfsDir.resolve("bin/sh").writeText("existing shell")
+            rootfsDir.resolve("root").mkdirs()
+            rootfsDir.resolve("root/sentinel").writeText("keep me")
+            prootBin.writeText("#!/bin/sh\n$script\n")
+            check(prootBin.setExecutable(true))
         }
     }
 
-    private fun prootScript(body: String) {
-        manager.prootBin.writeText("#!/bin/sh\n$body\n#" + " padding".repeat(200) + "\n")
-        check(manager.prootBin.setExecutable(true))
+    @Test
+    fun `apk failure preserves rootfs and reports exit and output`() = runBlocking {
+        val manager = manager("echo distinctive-apk-error >&2; exit 255")
+        val result = manager.ensureSshAndBashInstalled()
+        assertTrue(result.isFailure)
+        val error = result.exceptionOrNull()!!.message.orEmpty()
+        assertTrue(error, error.contains("apk install"))
+        assertTrue(error, error.contains("255"))
+        assertTrue(error, error.contains("distinctive-apk-error"))
+        assertEquals("keep me", manager.rootfsDir.resolve("root/sentinel").readText())
+        assertEquals("existing shell", manager.rootfsDir.resolve("bin/sh").readText())
+        assertEquals(EmbeddedLinuxState.ERROR, manager.status.value.state)
     }
 
     @Test
-    fun `denied ptrace fails without claiming installed`() = runBlocking {
-        prootScript("echo 'proot error: ptrace(TRACEME): Operation not permitted'; exit 1")
+    fun `successful apk exit still requires working bash`() = runBlocking {
+        val manager = manager("case \"$*\" in *--noprofile*) echo broken-loader; exit 127;; esac\nexit 0")
+        val result = manager.ensureSshAndBashInstalled()
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()!!.message.orEmpty().contains("bash probe"))
+    }
+
+    @Test
+    fun `dropbear probe failure is not reported as ready`() = runBlocking {
+        val manager = manager("case \"$*\" in *'/usr/sbin/dropbear -V'*) echo broken-dropbear >&2; exit 126;; esac\nexit 0")
         val progress = mutableListOf<String>()
-        val result = manager.ensureSshAndBashInstalled { progress.add(it) }
-        assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("ptrace(TRACEME)"))
+        val result = manager.ensureSshAndBashInstalled { progress += it }
+        val error = result.exceptionOrNull()!!.message.orEmpty()
+        assertTrue(error, error.contains("dropbear probe exited 126"))
+        assertTrue(error, error.contains("broken-dropbear"))
         assertFalse(progress.any { it.startsWith("Verified") })
-        assertTrue(File(manager.rootfsDir, "root/keep.txt").readText() == "existing")
     }
 
     @Test
-    fun `existing broken bash is repaired and checked again`() = runBlocking {
-        prootScript(
-            """
-            case "${'$'}*" in
-              *"apk add"*) touch repaired; exit 0 ;;
-              *"/bin/bash"*)
-                if [ ! -f repaired ]; then
-                  echo 'Error relocating /bin/bash: rl_point: symbol not found'
-                  exit 1
-                fi ;;
-            esac
-            exit 0
-            """.trimIndent()
-        )
-        val result = manager.ensureSshAndBashInstalled()
-        assertTrue(result.toString(), result.isSuccess)
-        assertTrue(File(manager.rootfsDir, "repaired").exists())
-        assertTrue(File(manager.rootfsDir, "root/keep.txt").readText() == "existing")
+    fun `existing binaries are probed without reinstalling`() = runBlocking {
+        val commands = temporaryFolder.newFile()
+        val manager = manager("echo \"$*\" >> '${commands.absolutePath}'\nexit 0")
+        manager.rootfsDir.resolve("bin/bash").writeText("bash")
+        manager.rootfsDir.resolve("usr/sbin").mkdirs()
+        manager.rootfsDir.resolve("usr/sbin/dropbear").writeText("dropbear")
+        assertTrue(manager.ensureSshAndBashInstalled().isSuccess)
+        val recorded = commands.readText()
+        assertTrue(recorded, recorded.contains("/bin/bash --noprofile --norc -c exit 0"))
+        assertTrue(recorded, recorded.contains("/usr/sbin/dropbear -V"))
+        assertFalse(recorded, recorded.contains("apk add"))
+        assertEquals("keep me", manager.rootfsDir.resolve("root/sentinel").readText())
     }
 
     @Test
-    fun `existing broken dropbear triggers repair`() = runBlocking {
-        prootScript(
-            """
-            case "${'$'}*" in
-              *"apk add"*) touch repaired; exit 0 ;;
-              *"/usr/sbin/dropbear"*)
-                if [ ! -f repaired ]; then
-                  echo 'Error loading shared library for dropbear'
-                  exit 1
-                fi ;;
-            esac
-            exit 0
-            """.trimIndent()
-        )
+    fun `hung probe times out with diagnostics`() = runBlocking {
+        val manager = manager("case \"$*\" in *--noprofile*) echo stalled-loader >&2; exec /bin/sleep 60;; esac\nexit 0")
         val result = manager.ensureSshAndBashInstalled()
-        assertTrue(result.toString(), result.isSuccess)
-        assertTrue(File(manager.rootfsDir, "repaired").exists())
+        val error = result.exceptionOrNull()!!.message.orEmpty()
+        assertTrue(error, error.contains("bash probe timed out"))
+        assertTrue(error, error.contains("stalled-loader"))
     }
 
     @Test
-    fun `failed package repair preserves diagnostics and fails startup`() = runBlocking {
-        prootScript(
-            """
-            case "${'$'}*" in
-              *"apk add"*) echo 'ERROR: package download failed'; exit 2 ;;
-              *"/bin/bash"*) echo 'Error relocating /bin/bash: rl_point: symbol not found'; exit 1 ;;
-            esac
-            exit 0
-            """.trimIndent()
-        )
-        val result = manager.ensureSshAndBashInstalled()
-        assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("package download failed"))
+    fun `cancellation terminates the subprocess and preserves rootfs`() = runBlocking {
+        val pidFile = temporaryFolder.newFile()
+        val manager = manager("echo $$ > '${pidFile.absolutePath}'; exec /bin/sleep 60")
+        var returned = false
+        val job = launch {
+            manager.ensureSshAndBashInstalled()
+            returned = true
+        }
+        try {
+            val process = withTimeout(5_000) {
+                while (pidFile.readText().trim().isEmpty()) delay(10)
+                ProcessHandle.of(pidFile.readText().trim().toLong()).orElseThrow()
+            }
+            withTimeout(2_000) {
+                job.cancelAndJoin()
+                while (process.isAlive) delay(10)
+            }
+            assertFalse(returned)
+            assertEquals("keep me", manager.rootfsDir.resolve("root/sentinel").readText())
+            assertEquals("existing shell", manager.rootfsDir.resolve("bin/sh").readText())
+        } finally {
+            job.cancelAndJoin()
+        }
     }
 
-    @Test(timeout = 20_000L)
-    fun `hung startup times out and preserves output`() {
-        prootScript("echo 'startup stalled'; while :; do :; done")
+    @Test
+    fun `missing proot cannot launch fallback shell`() = runBlocking {
+        val manager = manager("exit 0")
+        check(manager.prootBin.delete())
+        manager.busyboxBin.writeText("#!/bin/sh\nexit 0\n#" + " ".repeat(1024))
+        check(manager.busyboxBin.setExecutable(true))
         val result = runCatching { manager.startDirectLocalShellProcess() }
-        result.getOrNull()?.destroy()
-        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("timed out"))
-        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("startup stalled"))
+        result.getOrNull()?.destroyForcibly()
+        assertTrue(result.isFailure)
+        assertFalse(manager.rootfsDir.resolve("bin/bash").exists())
     }
 
     @Test
-    fun `direct shell does not fall back when proot fails`() {
-        prootScript("echo 'proot error: ptrace(TRACEME): Operation not permitted'; exit 1")
+    fun `broken installed Bash is repaired before startup`() = runBlocking {
+        val repaired = temporaryFolder.newFolder().resolve("repaired")
+        val manager = manager(
+            """
+            case "${'$'}*" in
+                *'apk fix'*) touch '${repaired.absolutePath}' ;;
+                *--noprofile*) test -f '${repaired.absolutePath}' || exit 127 ;;
+            esac
+            """.trimIndent()
+        )
+        manager.rootfsDir.resolve("bin/bash").writeText("bash")
+        manager.rootfsDir.resolve("usr/sbin").mkdirs()
+        manager.rootfsDir.resolve("usr/sbin/dropbear").writeText("dropbear")
+
+        assertTrue(manager.ensureSshAndBashInstalled().isSuccess)
+        assertTrue(repaired.exists())
+    }
+
+    @Test
+    fun `direct shell reports denied ptrace before connecting`() = runBlocking {
+        val manager = manager("echo 'ptrace(TRACEME): Operation not permitted' >&2; exit 1")
         val result = runCatching { manager.startDirectLocalShellProcess() }
-        result.getOrNull()?.destroy()
-        assertTrue(result.isFailure)
+        result.getOrNull()?.destroyForcibly()
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("Allow native debugging"))
     }
 }

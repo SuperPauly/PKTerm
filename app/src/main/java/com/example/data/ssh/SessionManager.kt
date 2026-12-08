@@ -4,10 +4,14 @@ import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.core.contracts.VaultError
+import com.example.core.contracts.getOrElse
 import com.example.data.db.AppDatabase
 import com.example.data.model.SshHost
 import com.example.data.security.HostKeyPromptDetails
 import com.example.data.security.HostKeyVerifier
+import com.example.data.security.KeystoreManager
+import com.example.data.security.PresentedHostKey
 import com.example.kitty.AnsiParser
 import com.example.kitty.KittyProtocol
 import com.example.kitty.TerminalBuffer
@@ -228,7 +232,9 @@ class SessionManager(
     }
 
     fun dismissHostKeyPrompt() {
+        val current = _pendingHostKeyPrompt.value
         _pendingHostKeyPrompt.value = null
+        current?.onReject()
     }
 
     suspend fun requestHostKeyVerification(details: HostKeyPromptDetails): Boolean {
@@ -250,7 +256,13 @@ class SessionManager(
             }
         )
         _pendingHostKeyPrompt.value = wrappedPrompt
-        return deferred.await()
+        return try {
+            deferred.await()
+        } finally {
+            if (_pendingHostKeyPrompt.value === wrappedPrompt) {
+                _pendingHostKeyPrompt.value = null
+            }
+        }
     }
 
     /**
@@ -263,50 +275,25 @@ class SessionManager(
         onVerified: ((Boolean) -> Unit)? = null
     ) {
         scope.launch(Dispatchers.IO) {
-            val existing = database?.knownHostDao()?.getKnownHost(host.host, host.port)
-                ?: database?.knownHostDao()?.getKnownHostByName(host.host)
-
             val rawKeyBytes = HostKeyVerifier.deriveHostKeyBytes(
                 host = host.host,
                 port = host.port,
                 rotationSalt = if (simulateKeyChanged) "rotated-${System.currentTimeMillis()}" else ""
             )
             val rawKeyBase64 = Base64.encodeToString(rawKeyBytes, Base64.NO_WRAP)
-            val sha256Fp = HostKeyVerifier.computeSha256Fingerprint(rawKeyBytes)
-            val md5Fp = HostKeyVerifier.computeMd5Fingerprint(rawKeyBytes)
-            val keyTypeFormatted = HostKeyVerifier.formatKeyType("ssh-ed25519")
-
-            val isChanged = simulateKeyChanged || (existing != null && existing.fingerprintSha256 != sha256Fp)
-
-            val prompt = HostKeyPromptDetails(
-                host = host.host,
-                port = host.port,
-                keyType = keyTypeFormatted,
-                fingerprintSha256 = sha256Fp,
-                fingerprintMd5 = md5Fp,
-                publicKeyBase64 = rawKeyBase64,
-                isHostKeyChanged = isChanged,
-                previousFingerprint = existing?.fingerprintSha256,
-                onConfirm = { rememberChoice ->
-                    if (rememberChoice && database != null) {
-                        scope.launch(Dispatchers.IO) {
-                            HostKeyVerifier.saveTrustedKey(
-                                database = database,
-                                host = host.host,
-                                port = host.port,
-                                keyType = "ssh-ed25519",
-                                fingerprintSha256 = sha256Fp,
-                                fingerprintMd5 = md5Fp,
-                                publicKeyBase64 = rawKeyBase64,
-                                serverLabel = host.label
-                            )
-                        }
-                    }
-                },
-                onReject = {}
+            val accepted = HostKeyVerifier.verifyHostKey(
+                presented = PresentedHostKey(
+                    host = host.host,
+                    port = host.port,
+                    keyType = "ssh-ed25519",
+                    publicKeyBase64 = rawKeyBase64,
+                    serverLabel = host.label,
+                    keyChangedHint = simulateKeyChanged
+                ),
+                knownHostDao = database?.knownHostDao(),
+                alwaysPrompt = true,
+                requestPrompt = ::requestHostKeyVerification
             )
-
-            val accepted = requestHostKeyVerification(prompt)
             onVerified?.invoke(accepted)
         }
     }
@@ -585,7 +572,9 @@ class SessionManager(
         linuxManager: com.example.data.linux.EmbeddedLinuxManager
     ) {
         runCatching {
-            val proc = linuxManager.startDirectLocalShellProcess()
+            val proc = kotlinx.coroutines.runBlocking {
+                linuxManager.startDirectLocalShellProcess()
+            }
             tab.localProcess = proc
             tab.status = SshConnectionStatus.CONNECTED
             refreshTabs()
@@ -660,6 +649,12 @@ class SessionManager(
         }.let {}
     }
 
+    private fun failVaultConnection(tab: SessionTab, error: VaultError) {
+        tab.status = SshConnectionStatus.ERROR
+        tab.parser.processString("\u001b[31mSSH credential error: ${error.description}\u001b[0m\r\n")
+        refreshTabs()
+    }
+
     private fun launchSshConnectionForTab(
         tab: SessionTab,
         host: SshHost,
@@ -668,20 +663,15 @@ class SessionManager(
         isReconnect: Boolean = false
     ) {
         scope.launch(Dispatchers.IO) {
-            // Automatically resolve private & public key from Room if host has a keyId
-            var resolvedPrivKey = privateKeyPem
-            var resolvedPubKey = publicKeyOpenSsh
-            if (host.keyId != null && database != null && (resolvedPrivKey == null || resolvedPubKey == null)) {
-                val keyEntity = database.sshKeyDao().getKeyById(host.keyId)
-                if (keyEntity != null) {
-                    if (resolvedPrivKey == null) {
-                        resolvedPrivKey = com.example.data.security.KeystoreManager.decrypt(keyEntity.encryptedPrivateKey)
-                    }
-                    if (resolvedPubKey == null) {
-                        resolvedPubKey = keyEntity.publicKey
-                    }
+            val keyEntity = host.keyId?.let { database?.sshKeyDao()?.getKeyById(it) }
+            val resolvedPrivKey = privateKeyPem ?: keyEntity?.let { key ->
+                val ciphertext = key.encryptedPrivateKey.ifEmpty {
+                    return@launch failVaultConnection(tab, VaultError.InvalidCiphertext)
                 }
+                KeystoreManager.decrypt(ciphertext)
+                    .getOrElse { return@launch failVaultConnection(tab, it) }
             }
+            val resolvedPubKey = publicKeyOpenSsh ?: keyEntity?.publicKey
 
             val client = SshClientManager(
                 hostConfig = host,

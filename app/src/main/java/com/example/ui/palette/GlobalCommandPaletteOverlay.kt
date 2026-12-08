@@ -149,7 +149,7 @@ fun GlobalCommandPaletteOverlay(
 
         Surface(
             modifier = Modifier
-                .padding(top = 14.dp)
+                .padding(top = 16.dp)
                 .width(paletteWidth)
                 .heightIn(max = maxPaletteHeight)
                 .clickable(

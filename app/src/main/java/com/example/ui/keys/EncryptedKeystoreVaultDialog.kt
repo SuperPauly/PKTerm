@@ -63,12 +63,16 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.contracts.VaultError
+import com.example.core.contracts.getOrElse
 import com.example.data.db.AppDatabase
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshKeyEntity
 import com.example.data.security.KeystoreManager
 import com.example.data.security.SshKeyExportManager
 import com.example.data.security.SshKeyGenerator
+import com.example.data.security.VaultOperationException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -426,7 +430,7 @@ fun SavePrivateKeyToKeystoreDialog(
                                         passphrase = passphraseInput
                                     )
                                     val first = parsedList.first()
-                                    val encryptedPriv = KeystoreManager.encrypt(first.privateKeyPem)
+                                    val encryptedPriv = KeystoreManager.encrypt(first.privateKeyPem).getOrElse(::throwVaultError)
                                     SshKeyEntity(
                                         name = keyName.trim(),
                                         keyType = first.keyType,
@@ -441,7 +445,7 @@ fun SavePrivateKeyToKeystoreDialog(
                                         comment = keyComment.trim().ifBlank { "vtneo@keystore" },
                                         passphrase = passphraseInput
                                     )
-                                    val encryptedPriv = KeystoreManager.encrypt(generated.privateKeyPem)
+                                    val encryptedPriv = KeystoreManager.encrypt(generated.privateKeyPem).getOrElse(::throwVaultError)
                                     SshKeyEntity(
                                         name = keyName.trim(),
                                         keyType = selectedAlgorithm.label,
@@ -501,6 +505,8 @@ fun SavePrivateKeyToKeystoreDialog(
                             ).show()
                             onKeySaved?.invoke(createdEntity)
                             onDismiss()
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             errorMessage = e.message ?: "Failed to encrypt key in Android Keystore"
                         } finally {
@@ -525,6 +531,9 @@ fun SavePrivateKeyToKeystoreDialog(
         }
     )
 }
+
+private fun throwVaultError(error: VaultError): Nothing =
+    throw VaultOperationException(error)
 
 /**
  * Dialog allowing users to assign an existing Android Keystore-encrypted SSH key

@@ -70,7 +70,6 @@ import com.example.data.db.AppDatabase
 import com.example.data.model.KnownHostEntity
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
-import com.example.data.security.KeystoreManager
 import com.example.data.ssh.SessionManager
 import com.example.theme.RainglowThemes
 import kotlinx.coroutines.launch
@@ -304,15 +303,7 @@ fun HostListScreen(
                             onConnect = {
                                 scope.launch {
                                     database.sshHostDao().updateLastConnected(host.id, System.currentTimeMillis())
-                                    val keyEntity = host.keyId?.let { kId ->
-                                        database.sshKeyDao().getKeyById(kId)
-                                    }
-                                    val privKey = keyEntity?.let { KeystoreManager.decrypt(it.encryptedPrivateKey) }
-                                    sessionManager.connectToHost(
-                                        host = host,
-                                        privateKeyPem = privKey,
-                                        publicKeyOpenSsh = keyEntity?.publicKey
-                                    )
+                                    sessionManager.connectToHost(host = host)
                                     onHostConnected()
                                 }
                             },
