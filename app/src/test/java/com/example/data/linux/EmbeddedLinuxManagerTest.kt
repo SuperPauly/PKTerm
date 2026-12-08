@@ -120,7 +120,7 @@ class EmbeddedLinuxManagerTest {
     }
 
     @Test
-    fun `missing proot cannot launch fallback shell`() {
+    fun `missing proot cannot launch fallback shell`() = runBlocking {
         val manager = manager("exit 0")
         check(manager.prootBin.delete())
         manager.busyboxBin.writeText("#!/bin/sh\nexit 0\n#" + " ".repeat(1024))
@@ -129,5 +129,32 @@ class EmbeddedLinuxManagerTest {
         result.getOrNull()?.destroyForcibly()
         assertTrue(result.isFailure)
         assertFalse(manager.rootfsDir.resolve("bin/bash").exists())
+    }
+
+    @Test
+    fun `broken installed Bash is repaired before startup`() = runBlocking {
+        val repaired = temporaryFolder.newFolder().resolve("repaired")
+        val manager = manager(
+            """
+            case "${'$'}*" in
+                *'apk fix'*) touch '${repaired.absolutePath}' ;;
+                *--noprofile*) test -f '${repaired.absolutePath}' || exit 127 ;;
+            esac
+            """.trimIndent()
+        )
+        manager.rootfsDir.resolve("bin/bash").writeText("bash")
+        manager.rootfsDir.resolve("usr/sbin").mkdirs()
+        manager.rootfsDir.resolve("usr/sbin/dropbear").writeText("dropbear")
+
+        assertTrue(manager.ensureSshAndBashInstalled().isSuccess)
+        assertTrue(repaired.exists())
+    }
+
+    @Test
+    fun `direct shell reports denied ptrace before connecting`() = runBlocking {
+        val manager = manager("echo 'ptrace(TRACEME): Operation not permitted' >&2; exit 1")
+        val result = runCatching { manager.startDirectLocalShellProcess() }
+        result.getOrNull()?.destroyForcibly()
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("Allow native debugging"))
     }
 }

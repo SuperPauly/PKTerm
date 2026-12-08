@@ -80,16 +80,17 @@ internal class KeystoreVault(private val loadKey: (createIfMissing: Boolean) -> 
         }
     }
 
-    fun decrypt(encryptedText: String): Outcome<String, VaultError> {
-        if (encryptedText.isEmpty()) return Outcome.Ok("")
-        val envelope = parseEnvelope(encryptedText) ?: return Outcome.Err(VaultError.InvalidCiphertext)
-        return loadKey(false).flatMap { key ->
-            cryptoOutcome(VaultError.DecryptionFailed) {
-                val cipher = Cipher.getInstance(TRANSFORMATION)
-                cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, envelope.iv))
-                cipher.doFinal(envelope.ciphertext).toString(Charsets.UTF_8)
+    fun decrypt(encryptedText: String): Outcome<String, VaultError> = when {
+        encryptedText.isEmpty() -> Outcome.Ok("")
+        else -> parseEnvelope(encryptedText)?.let { envelope ->
+            loadKey(false).flatMap { key ->
+                cryptoOutcome(VaultError.DecryptionFailed) {
+                    val cipher = Cipher.getInstance(TRANSFORMATION)
+                    cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, envelope.iv))
+                    cipher.doFinal(envelope.ciphertext).toString(Charsets.UTF_8)
+                }
             }
-        }
+        } ?: Outcome.Err(VaultError.InvalidCiphertext)
     }
 }
 
@@ -136,10 +137,9 @@ private data class VaultEnvelope(val iv: ByteArray, val ciphertext: ByteArray)
 
 private fun parseEnvelope(text: String): VaultEnvelope? {
     val parts = text.split(':', limit = 3)
-    if (parts.size != 2) return null
-    val iv = decodeBase64(parts[0]) ?: return null
-    val ciphertext = decodeBase64(parts[1]) ?: return null
-    return if (iv.size == GCM_IV_BYTES && ciphertext.size >= GCM_TAG_BITS / BITS_PER_BYTE) {
+    val iv = parts.getOrNull(0)?.takeIf { parts.size == 2 }?.let(::decodeBase64)
+    val ciphertext = parts.getOrNull(1)?.let(::decodeBase64)
+    return if (iv?.size == GCM_IV_BYTES && ciphertext != null && ciphertext.size >= GCM_TAG_BITS / BITS_PER_BYTE) {
         VaultEnvelope(iv, ciphertext)
     } else {
         null

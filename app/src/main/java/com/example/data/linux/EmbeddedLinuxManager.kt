@@ -265,10 +265,8 @@ class EmbeddedLinuxManager(context: Context) {
 
     /**
      * Step 2: First-Boot Package Setup (`ensureSshAndBashInstalled`)
-     * - Checks if `/usr/sbin/dropbear` and `/bin/bash` exist inside the extracted rootfs.
-     * - If missing, runs a checked PRoot command (`apk add --no-cache bash dropbear`)
-     *   using the required PRoot flags so `bash` and `dropbear` are ready to use, and configures
-     *   `/etc/passwd` so `root` uses `/bin/bash` as its default shell.
+     * - Installs missing packages or repairs installed binaries that fail their runtime probes.
+     * - Configures root's shell after Bash and Dropbear work.
      */
     suspend fun ensureSshAndBashInstalled(
         onProgress: ((String) -> Unit)? = null
@@ -282,7 +280,10 @@ class EmbeddedLinuxManager(context: Context) {
 
                 val hasDropbear = dropbearFile.exists() || (dropbearFile.parentFile?.list()?.contains("dropbear") == true)
                 val hasBash = bashFile.exists() || (bashFile.parentFile?.list()?.contains("bash") == true)
+                val bashProbe = listOf("/bin/bash", "--noprofile", "--norc", "-c", "exit 0")
+                val dropbearProbe = listOf("/usr/sbin/dropbear", "-V")
 
+                val packages = "bash dropbear readline libncursesw ncurses-terminfo-base"
                 if (!hasDropbear || !hasBash) {
                     updateStatus(
                         EmbeddedLinuxState.INSTALLING_PACKAGES,
@@ -291,20 +292,32 @@ class EmbeddedLinuxManager(context: Context) {
                     onProgress?.invoke("Installing bash and dropbear with Alpine apk...")
                     runAlpineCommand(
                         "apk install",
-                        listOf("/bin/sh", "-c", "apk add --no-cache bash dropbear"),
+                        listOf("/bin/sh", "-c", "apk add --no-cache $packages"),
                         timeoutMs = 120_000L
                     )
+                } else {
+                    try {
+                        runAlpineCommand("bash probe", bashProbe)
+                        runAlpineCommand("dropbear probe", dropbearProbe)
+                    } catch (err: IllegalStateException) {
+                        if (err.message.orEmpty().contains("ptrace(TRACEME): Operation not permitted")) throw err
+                        onProgress?.invoke("Repairing Alpine Bash and Dropbear: ${err.message}")
+                        runAlpineCommand(
+                            "apk repair",
+                            listOf("/bin/sh", "-c", "apk fix --no-cache --reinstall $packages"),
+                            timeoutMs = 120_000L
+                        )
+                    }
                 }
 
-                runAlpineCommand("bash probe", listOf("/bin/bash", "--noprofile", "--norc", "-c", "exit 0"))
-
-                // Configure /etc/passwd, /etc/shadow, and /etc/shells so root uses /bin/bash and allows blank password (-B)
-                configureRootShellInPasswd()
+                runAlpineCommand("bash probe", bashProbe)
 
                 // Patch /usr/sbin/dropbear so svr_opts.reexec_fd = -1 (`mov w0, #-1`), preventing Dropbear 2024.85
                 // from calling fexecve/SYS_execveat on incoming connections (which bypasses PRoot's SYS_execve hook)
                 patchDropbearDisableFexecve(dropbearFile)
-                runAlpineCommand("dropbear probe", listOf("/usr/sbin/dropbear", "-V"))
+                runAlpineCommand("dropbear probe", dropbearProbe)
+
+                configureRootShellInPasswd()
 
                 // Pre-generate Ed25519 host key if not already present so Dropbear does not stall on first connection
                 val ed25519KeyFile = File(rootfsDir, "etc/dropbear/dropbear_ed25519_host_key")
@@ -368,7 +381,13 @@ class EmbeddedLinuxManager(context: Context) {
             } == true
             check(completed) { "$phase timed out after ${timeoutMs}ms:\n${output.toString("UTF-8")}" }
             check(running.exitValue() == 0) {
-                "$phase exited ${running.exitValue()}:\n${output.toString("UTF-8")}"
+                val diagnostics = output.toString("UTF-8")
+                val hint = if (diagnostics.contains("ptrace(TRACEME): Operation not permitted")) {
+                    "\nPRoot requires ptrace. On GrapheneOS, check the app's Allow native debugging setting."
+                } else {
+                    ""
+                }
+                "$phase exited ${running.exitValue()}:\n$diagnostics$hint"
             }
         } catch (err: java.io.IOException) {
             throw java.io.IOException("$phase: ${err.message}", err)
@@ -491,9 +510,10 @@ class EmbeddedLinuxManager(context: Context) {
         }
     }
 
-    /** Spawns an interactive Bash process inside Alpine; never substitutes a host shell. */
-    fun startDirectLocalShellProcess(): Process {
+    /** Verifies Bash can execute before spawning the interactive shell. */
+    suspend fun startDirectLocalShellProcess(): Process {
         check(prootBin.isFile) { "Cannot start Alpine shell: PRoot binary missing" }
+        runAlpineCommand("bash probe", listOf("/bin/bash", "--noprofile", "--norc", "-c", "exit 0"))
         prootTmpDir.mkdirs()
         File(rootfsDir, "root").mkdirs()
         prootBin.setExecutable(true, false)

@@ -59,6 +59,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.contracts.VaultError
 import com.example.core.contracts.getOrElse
 import com.example.data.db.AppDatabase
 import com.example.data.model.SshHost
@@ -738,9 +739,7 @@ fun ImportSshKeyDialog(
                             )
                             val parsedKeys = importedBundle.keys
                             val sealedKeys = parsedKeys.map { item ->
-                                val encryptedPriv = KeystoreManager.encrypt(item.privateKeyPem).getOrElse {
-                                    throw VaultOperationException(it)
-                                }
+                                val encryptedPriv = KeystoreManager.encrypt(item.privateKeyPem).getOrElse(::throwVaultError)
                                 SshKeyEntity(
                                     id = item.id,
                                     name = item.name,
@@ -787,3 +786,6 @@ fun ImportSshKeyDialog(
         }
     )
 }
+
+private fun throwVaultError(error: VaultError): Nothing =
+    throw VaultOperationException(error)

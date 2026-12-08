@@ -34,7 +34,7 @@ class FeatureRuntimeTest {
         assertTrue(runtime.dispatch("first"))
         assertTrue(runtime.dispatch("second"))
         assertTrue(runtime.dispatch("third"))
-        advanceUntilIdle()
+        runCurrent()
 
         assertEquals(listOf("first", "second", "third"), observed)
         assertEquals(listOf("first", "second", "third"), runtime.state.value)
@@ -57,7 +57,7 @@ class FeatureRuntimeTest {
         )
 
         assertTrue(runtime.dispatch("start"))
-        advanceUntilIdle()
+        runCurrent()
 
         assertEquals(listOf("start", "fetch-done"), runtime.state.value)
     }
@@ -104,7 +104,7 @@ class FeatureRuntimeTest {
 
         releaseSecond.complete(Unit)
         releaseFirst.complete(Unit)
-        advanceUntilIdle()
+        runCurrent()
 
         assertEquals(
             setOf("kickoff", "while-blocked", "fx1-finished", "fx2-finished"),
@@ -179,7 +179,7 @@ class FeatureRuntimeTest {
         )
 
         assertTrue(runtime.dispatch("trigger"))
-        advanceUntilIdle()
+        runCurrent()
 
         assertTrue(cancelledEffect.isCompleted)
         assertFalse(abortCompletedNormally)

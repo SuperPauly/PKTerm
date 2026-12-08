@@ -63,6 +63,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.contracts.VaultError
 import com.example.core.contracts.getOrElse
 import com.example.data.db.AppDatabase
 import com.example.data.model.SshAuthType
@@ -429,9 +430,7 @@ fun SavePrivateKeyToKeystoreDialog(
                                         passphrase = passphraseInput
                                     )
                                     val first = parsedList.first()
-                                    val encryptedPriv = KeystoreManager.encrypt(first.privateKeyPem).getOrElse {
-                                        throw VaultOperationException(it)
-                                    }
+                                    val encryptedPriv = KeystoreManager.encrypt(first.privateKeyPem).getOrElse(::throwVaultError)
                                     SshKeyEntity(
                                         name = keyName.trim(),
                                         keyType = first.keyType,
@@ -446,9 +445,7 @@ fun SavePrivateKeyToKeystoreDialog(
                                         comment = keyComment.trim().ifBlank { "vtneo@keystore" },
                                         passphrase = passphraseInput
                                     )
-                                    val encryptedPriv = KeystoreManager.encrypt(generated.privateKeyPem).getOrElse {
-                                        throw VaultOperationException(it)
-                                    }
+                                    val encryptedPriv = KeystoreManager.encrypt(generated.privateKeyPem).getOrElse(::throwVaultError)
                                     SshKeyEntity(
                                         name = keyName.trim(),
                                         keyType = selectedAlgorithm.label,
@@ -534,6 +531,9 @@ fun SavePrivateKeyToKeystoreDialog(
         }
     )
 }
+
+private fun throwVaultError(error: VaultError): Nothing =
+    throw VaultOperationException(error)
 
 /**
  * Dialog allowing users to assign an existing Android Keystore-encrypted SSH key
