@@ -28,6 +28,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.example.core.terminal.GestureAction
+import com.example.core.terminal.TerminalCellCoord
+import com.example.core.terminal.TerminalGestureCore
+import com.example.core.terminal.TerminalSelectionRange
 import com.example.kitty.CursorStyle
 import com.example.kitty.KittyGraphics
 import com.example.kitty.ResolvedHyperlink
@@ -262,7 +266,7 @@ fun KittyHardwareCanvas(
                                 1,
                                 buffer.rows.coerceAtLeast(1)
                             )
-                            val action = TerminalGestureController.routeVerticalPan(
+                            val action = TerminalGestureCore.routeVerticalPan(
                                 pointerCount = 1,
                                 rowsDelta = rowsScrolled,
                                 col1Based = touchCol,
@@ -353,7 +357,7 @@ fun KittyHardwareCanvas(
                         if (resolvedLink != null && onHyperlinkTapped != null) {
                             onHyperlinkTapped(resolvedLink)
                         } else {
-                            val tapAction = TerminalGestureController.routeTap(
+                            val tapAction = TerminalGestureCore.routeTap(
                                 col1Based = tappedCol + 1,
                                 row1Based = tappedRow + 1,
                                 mouseTrackingMode = buffer.mouseTrackingMode,

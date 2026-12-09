@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.core.contracts.VaultError
 import com.example.core.contracts.getOrElse
+import com.example.core.terminal.MouseEncoder
 import com.example.data.db.AppDatabase
 import com.example.data.model.SshHost
 import com.example.data.security.HostKeyPromptDetails
@@ -964,16 +965,9 @@ class SessionManager(
 
         val payload = buildString {
             if (tab.buffer.mouseTrackingMode != 0) {
-                val buttonCode = if (isScrollUp) 64 else 65
+                val buttonCode = if (isScrollUp) MouseEncoder.WHEEL_UP else MouseEncoder.WHEEL_DOWN
                 repeat(steps) {
-                    if (tab.buffer.sgrMouseMode) {
-                        append("\u001b[<$buttonCode;$safeCol;${safeRow}M")
-                    } else {
-                        val cb = (buttonCode + 32).toChar()
-                        val cx = (safeCol.coerceIn(1, 223) + 32).toChar()
-                        val cy = (safeRow.coerceIn(1, 223) + 32).toChar()
-                        append("\u001b[M$cb$cx$cy")
-                    }
+                    append(MouseEncoder.encode(buttonCode, safeCol, safeRow, sgr = tab.buffer.sgrMouseMode))
                 }
             } else {
                 val arrowSeq = if (isScrollUp) {

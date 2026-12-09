@@ -1,25 +1,24 @@
 package com.example.kitty
 
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import com.example.core.terminal.GestureAction
+import com.example.core.terminal.HoldSwipeDestination
+import com.example.core.terminal.LongPressCore
+import com.example.core.terminal.SecretRedactor
+import com.example.core.terminal.TerminalGestureCore
 import com.example.data.ssh.ReconnectPhase
 import com.example.data.ssh.SshExitBannerFormatter
 import com.example.data.ssh.SshReconnectController
 import com.example.data.ssh.StdinEvent
 import com.example.data.ssh.TerminalStdinFlow
 import com.example.theme.RainglowThemes
-import com.example.ui.components.GestureAction
 import com.example.ui.components.HardwareKeyMapper
-import com.example.ui.components.LongPressGestureOutcome
 import com.example.ui.components.ModifierLatchState
 import com.example.ui.components.ModifierStateMachine
-import com.example.ui.components.TerminalGestureController
 import com.example.ui.components.TerminalPasteHelper
 import com.example.ui.components.TerminalSelectionController
 import com.example.ui.components.TrackpadCursorAccumulator
-import com.example.ui.components.resolveLongPressGestureOutcome
 import com.example.ui.terminal.PromptStripper
-import com.example.ui.terminal.SecretRedactor
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,45 +42,17 @@ class Phase14To17Test {
 
     @Test
     fun phase14_stationaryLongPressRelease_opensContextMenu() {
-        val touchPoint = Offset(180f, 320f)
-        val outcome = resolveLongPressGestureOutcome(
-            touchOffset = touchPoint,
-            totalDragX = 4f,
-            totalDragY = -3f,
-            swipeAlreadyTriggered = false,
-            tabIds = listOf("tab-1", "tab-2"),
-            activeTabId = "tab-1",
-            dragSlopPx = 24f,
-            swipeThresholdPx = 36f
-        )
-        assertTrue(outcome is LongPressGestureOutcome.OpenContextMenu)
-        assertEquals(touchPoint, (outcome as LongPressGestureOutcome.OpenContextMenu).touchOffset)
+        assertTrue(LongPressCore.opensContextMenu(4f, -3f, false))
     }
 
     @Test
     fun phase14_horizontalDragAfterLongPress_switchesTabWithoutOpeningContextMenu() {
-        val outcome = resolveLongPressGestureOutcome(
-            touchOffset = Offset(200f, 300f),
-            totalDragX = -52f,
-            totalDragY = 2f,
-            swipeAlreadyTriggered = false,
-            tabIds = listOf("tab-1", "tab-2"),
-            activeTabId = "tab-1",
-            dragSlopPx = 24f,
-            swipeThresholdPx = 36f
+        assertEquals(
+            HoldSwipeDestination.SwitchToTab("tab-1"),
+            LongPressCore.resolveMediumHoldSwipeDestination(listOf("tab-1", "tab-2"), "tab-2", -52f)
         )
-        assertTrue(outcome is LongPressGestureOutcome.HoldSwipe)
-
-        // Even when swipeAlreadyTriggered is true, it never returns OpenContextMenu
-        val afterHandled = resolveLongPressGestureOutcome(
-            touchOffset = Offset(200f, 300f),
-            totalDragX = -52f,
-            totalDragY = 2f,
-            swipeAlreadyTriggered = true,
-            tabIds = listOf("tab-1", "tab-2"),
-            activeTabId = "tab-1"
-        )
-        assertFalse(afterHandled is LongPressGestureOutcome.OpenContextMenu)
+        assertFalse(LongPressCore.opensContextMenu(-52f, 2f, false))
+        assertFalse(LongPressCore.opensContextMenu(-52f, 2f, true))
     }
 
     @Test
@@ -133,7 +104,7 @@ class Phase14To17Test {
     @Test
     fun phase15_gestureController_routesTapToSgrMouseWhenMouseTrackingActive() {
         // Normal mode: tap focuses IME
-        val normalAction = TerminalGestureController.routeTap(
+        val normalAction = TerminalGestureCore.routeTap(
             col1Based = 10,
             row1Based = 5,
             mouseTrackingMode = 0,
@@ -142,7 +113,7 @@ class Phase14To17Test {
         assertEquals(GestureAction.FocusAndKeyboard, normalAction)
 
         // Mouse tracking mode 1000 + SGR 1006
-        val mouseAction = TerminalGestureController.routeTap(
+        val mouseAction = TerminalGestureCore.routeTap(
             col1Based = 12,
             row1Based = 7,
             mouseTrackingMode = 1000,
@@ -155,7 +126,7 @@ class Phase14To17Test {
     @Test
     fun phase15_gestureController_twoFingerScrollBypassesMouseModeToScrollLocalScrollback() {
         // Single-finger scroll in mouse mode 1002 + SGR 1006 sends SGR wheel event (64 = wheel up)
-        val oneFinger = TerminalGestureController.routeVerticalPan(
+        val oneFinger = TerminalGestureCore.routeVerticalPan(
             pointerCount = 1,
             rowsDelta = 2,
             col1Based = 15,
@@ -170,7 +141,7 @@ class Phase14To17Test {
         )
 
         // Two-finger scroll bypasses mouse reporting to scroll local scrollback
-        val twoFinger = TerminalGestureController.routeVerticalPan(
+        val twoFinger = TerminalGestureCore.routeVerticalPan(
             pointerCount = 2,
             rowsDelta = 3,
             col1Based = 15,

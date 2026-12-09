@@ -96,6 +96,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.terminal.HoldSwipeDestination
+import com.example.core.terminal.LongPressCore
+import com.example.core.terminal.TerminalCellCoord
+import com.example.core.terminal.TerminalSelectionRange
 import com.example.data.db.AppDatabase
 import com.example.data.model.MacroStepType
 import com.example.data.ssh.SessionManager
@@ -110,62 +114,15 @@ import com.example.ui.components.KeyType
 import com.example.ui.components.KeybarDefaults
 import com.example.ui.components.KeybarItem
 import com.example.ui.components.KittyHardwareCanvas
-import com.example.ui.components.LongPressGestureOutcome
 import com.example.ui.components.ModifierLatchState
 import com.example.ui.components.ModifierStateMachine
 import com.example.ui.components.QuickKeysBar
-import com.example.ui.components.TerminalCellCoord
 import com.example.ui.components.TerminalPasteHelper
 import com.example.ui.components.TerminalSelectionController
-import com.example.ui.components.TerminalSelectionRange
 import com.example.ui.components.ThemeSelectorSheet
-import com.example.ui.components.resolveLongPressGestureOutcome
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-
-enum class SplitPaneLayout {
-    NONE,
-    HORIZONTAL,
-    VERTICAL
-}
-
-sealed interface HoldSwipeDestination {
-    data object None : HoldSwipeDestination
-    data class SwitchToTab(val tabId: String) : HoldSwipeDestination
-    data object OpenMainMenu : HoldSwipeDestination
-    data object OpenOptionsSettings : HoldSwipeDestination
-}
-
-/**
- * Resolves the target destination for a medium-hold + horizontal swipe gesture:
- * - Left swipe (`dragDeltaX < -thresholdPx`): moves to the open terminal tab on the left if one exists,
- *   otherwise navigates to the Main Menu.
- * - Right swipe (`dragDeltaX > thresholdPx`): moves to the open terminal tab on the right if one exists,
- *   otherwise navigates to the Options / Settings screen.
- */
-fun resolveMediumHoldSwipeDestination(
-    tabIds: List<String>,
-    activeTabId: String,
-    dragDeltaX: Float,
-    thresholdPx: Float = 36f
-): HoldSwipeDestination {
-    if (kotlin.math.abs(dragDeltaX) < thresholdPx) return HoldSwipeDestination.None
-    val activeIndex = tabIds.indexOf(activeTabId).let { if (it == -1) 0 else it }
-    return if (dragDeltaX < 0f) {
-        if (tabIds.size > 1 && activeIndex > 0) {
-            HoldSwipeDestination.SwitchToTab(tabIds[activeIndex - 1])
-        } else {
-            HoldSwipeDestination.OpenMainMenu
-        }
-    } else {
-        if (tabIds.size > 1 && activeIndex in 0 until tabIds.lastIndex) {
-            HoldSwipeDestination.SwitchToTab(tabIds[activeIndex + 1])
-        } else {
-            HoldSwipeDestination.OpenOptionsSettings
-        }
-    }
-}
 
 @Composable
 fun TerminalScreen(
@@ -1599,16 +1556,8 @@ fun TerminalScreen(
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         },
                         onDragEnd = {
-                            val outcome = resolveLongPressGestureOutcome(
-                                touchOffset = longPressTouchOffset,
-                                totalDragX = holdDragAccumulatedX,
-                                totalDragY = holdDragAccumulatedY,
-                                swipeAlreadyTriggered = holdSwipeHandled,
-                                tabIds = tabs.map { it.id },
-                                activeTabId = activeTabId
-                            )
-                            if (outcome is LongPressGestureOutcome.OpenContextMenu) {
-                                contextMenuOffset = outcome.touchOffset
+                            if (LongPressCore.opensContextMenu(holdDragAccumulatedX, holdDragAccumulatedY, holdSwipeHandled)) {
+                                contextMenuOffset = longPressTouchOffset
                                 showContextMenuPopup = true
                             }
                             holdDragAccumulatedX = 0f
@@ -1624,7 +1573,7 @@ fun TerminalScreen(
                             if (holdSwipeHandled) return@detectDragGesturesAfterLongPress
                             holdDragAccumulatedX += dragAmount.x
                             holdDragAccumulatedY += dragAmount.y
-                            val destination = resolveMediumHoldSwipeDestination(
+                            val destination = LongPressCore.resolveMediumHoldSwipeDestination(
                                 tabIds = tabs.map { it.id },
                                 activeTabId = activeTabId,
                                 dragDeltaX = holdDragAccumulatedX,
