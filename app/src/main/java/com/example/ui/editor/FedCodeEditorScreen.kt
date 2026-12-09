@@ -98,7 +98,7 @@ fun FedCodeEditorScreen(
     // Code Linter Integration (yaml, json, toml, js, ts, html, css, py, go)
     var showLintPanel by remember { mutableStateOf(false) }
     val lintProblems = remember(editorContent.text, fileName) {
-        CodeLinter.lint(editorContent.text, fileName)
+        LanguageLinterRegistry.lint(editorContent.text, fileName)
     }
 
     fun jumpToLine(lineNum: Int) {
