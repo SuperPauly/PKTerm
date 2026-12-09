@@ -77,6 +77,22 @@ class SettingSpecTest {
     }
 
     @Test
+    fun `choice rejects values without distinct persistent representations`() {
+        listOf(listOf("off", null), listOf("off", 0.5), listOf("ON", TestMode.ON)).forEach { values ->
+            assertThrows(IllegalArgumentException::class.java) {
+                SettingSpec.Choice(
+                    key = SettingKey("mode"),
+                    title = "Mode",
+                    options = values.map { SettingSpec.ChoiceOption(it, it.toString()) },
+                    defaultValue = values.first(),
+                )
+            }
+        }
+    }
+
+    private enum class TestMode { ON }
+
+    @Test
     fun `int slider validates bounds step alignment and snaps out-of-range inputs`() {
         val spec = SettingSpec.IntSlider(
             key = SettingKey("dec2034.max_lines"),
