@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.core.terminal.HoldSwipeDestination
+import com.example.core.terminal.LongPressCore.resolveMediumHoldSwipeDestination
 import com.example.data.security.SshKeyGenerator
 import com.example.data.ssh.SshService
 import com.example.kitty.AnsiParser
@@ -7,9 +9,7 @@ import com.example.kitty.TerminalBuffer
 import com.example.ui.components.NerdFontGlyphRenderer
 import com.example.ui.components.computePinchZoomFontSize
 import com.example.ui.components.computeTouchScrollRowDelta
-import com.example.ui.terminal.HoldSwipeDestination
 import com.example.ui.terminal.TerminalOscNotification
-import com.example.ui.terminal.resolveMediumHoldSwipeDestination
 import com.jcraft.jsch.JSch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

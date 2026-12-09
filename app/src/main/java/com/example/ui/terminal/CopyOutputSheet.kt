@@ -69,77 +69,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.core.terminal.SecretRedactor
 import com.example.kitty.ExtractionOptions
 import com.example.kitty.ExtractionScope
 import com.example.kitty.ResolvedHyperlink
 import com.example.kitty.TerminalBuffer
 import com.example.kitty.TerminalTextExtractor
-
-/**
- * Pure secret redaction filter for Phase 14 `Copy Output` sheet.
- * Masks Bearer tokens, common API keys (OpenAI/Anthropic/GitHub/AWS/Google/Slack/generic),
- * and PEM private key blocks before copying or sharing terminal output.
- */
-object SecretRedactor {
-    private val PEM_BLOCK_REGEX = Regex(
-        """-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\s\S]*?-----END \1-----"""
-    )
-    private val BEARER_TOKEN_REGEX = Regex(
-        """(?i)\b(Bearer\s+)[A-Za-z0-9\-._~+/]{8,}=*"""
-    )
-    private val KNOWN_API_KEY_PREFIX_REGEX = Regex(
-        """\b(sk-[A-Za-z0-9_\-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z\-_]{20,}|xox[baprs]-[A-Za-z0-9\-]{10,})\b"""
-    )
-    private val GENERIC_SECRET_KV_REGEX = Regex(
-        """(?i)\b(api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|password|passwd)\s*([:=])\s*(['"]?)([^\s'"]{8,})\3"""
-    )
-
-    private val AWS_AKIA_REGEX = Regex("""\bAKIA[0-9A-Z]{16}\b""")
-
-    fun redact(input: String): String {
-        if (input.isEmpty()) return input
-        var result = PEM_BLOCK_REGEX.replace(input) {
-            "-----BEGIN PRIVATE KEY-----\n[REDACTED]\n-----END PRIVATE KEY-----"
-        }
-        result = BEARER_TOKEN_REGEX.replace(result) { match ->
-            "${match.groupValues[1]}[REDACTED]"
-        }
-        result = AWS_AKIA_REGEX.replace(result) {
-            "AKIA[REDACTED]"
-        }
-        result = KNOWN_API_KEY_PREFIX_REGEX.replace(result) {
-            "[REDACTED_KEY]"
-        }
-        result = GENERIC_SECRET_KV_REGEX.replace(result) { match ->
-            val keyName = match.groupValues[1]
-            val sep = match.groupValues[2]
-            val quote = match.groupValues[3]
-            "$keyName$sep$quote[REDACTED]$quote"
-        }
-        return result
-    }
-
-    fun redactSecrets(input: String): String {
-        if (input.isEmpty()) return input
-        var result = PEM_BLOCK_REGEX.replace(input) { match ->
-            val keyType = match.groupValues[1]
-            "-----BEGIN $keyType-----\n[REDACTED]\n-----END $keyType-----"
-        }
-        result = BEARER_TOKEN_REGEX.replace(result) { match ->
-            "${match.groupValues[1]}[REDACTED]"
-        }
-        result = KNOWN_API_KEY_PREFIX_REGEX.replace(result) {
-            "[REDACTED_KEY]"
-        }
-        result = GENERIC_SECRET_KV_REGEX.replace(result) { match ->
-            val keyName = match.groupValues[1]
-            val sep = match.groupValues[2]
-            val quote = match.groupValues[3]
-            "$keyName$sep$quote[REDACTED]$quote"
-        }
-        return result
-    }
-}
 
 /**
  * Strips common shell prompt prefixes (`user@host:dir$ `, `% `, `# `, `❯ `) from lines.
