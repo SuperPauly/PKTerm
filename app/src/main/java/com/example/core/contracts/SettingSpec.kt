@@ -42,6 +42,7 @@ sealed interface SettingSpec<T> {
         }
     }
 
+    /** Options use distinct persisted values. Enums are stored by name. */
     data class Choice<T>(
         override val key: SettingKey,
         override val title: String,
@@ -60,6 +61,9 @@ sealed interface SettingSpec<T> {
             }
             require(defaultValue in uniqueValues) {
                 "SettingSpec.Choice defaultValue ($defaultValue) must be present in options"
+            }
+            require(options.map { settingStorageValue(it.value) }.toSet().size == options.size) {
+                "SettingSpec.Choice options must have distinct persisted values"
             }
         }
 
@@ -104,4 +108,10 @@ sealed interface SettingSpec<T> {
     companion object {
         const val DEFAULT_GROUP: String = "General"
     }
+}
+
+internal fun settingStorageValue(value: Any?): Any = when (value) {
+    is Enum<*> -> value.name
+    is Boolean, is Int, is Long, is Float, is String -> value
+    else -> throw IllegalArgumentException("Settings support Boolean, Int, Long, Float, String, and enum values")
 }
