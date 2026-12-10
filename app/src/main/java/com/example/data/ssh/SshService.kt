@@ -391,8 +391,8 @@ object SshService {
                 }
 
                 if (channel.isClosed) {
-                    if (stdoutStream.available() > 0) continue
-                    break
+                    if (stdoutStream.available() == 0) break
+                    continue
                 }
 
                 if (System.currentTimeMillis() > deadline) {
@@ -416,16 +416,7 @@ object SshService {
                 handshakeInfo = handshakeInfo
             )
         } catch (e: Exception) {
-            val duration = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
-            SshCommandResult(
-                command = command,
-                stdout = "",
-                stderr = e.message ?: "ChannelExec failure",
-                exitCode = -1,
-                durationMs = duration,
-                handshakeInfo = handshakeInfo,
-                errorMessage = e.message ?: "Failed to execute remote command"
-            )
+            commandFailure(command, startMs, handshakeInfo, e)
         } finally {
             runCatching { channel?.disconnect() }.let {}
         }
@@ -616,6 +607,19 @@ object SshService {
             }
         }
     }
+}
+
+private fun commandFailure(command: String, startMs: Long, handshakeInfo: SshHandshakeInfo?, error: Exception): SshCommandResult {
+    if (error is kotlinx.coroutines.CancellationException) throw error
+    return SshCommandResult(
+        command = command,
+        stdout = "",
+        stderr = error.message ?: "ChannelExec failure",
+        exitCode = -1,
+        durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L),
+        handshakeInfo = handshakeInfo,
+        errorMessage = error.message ?: "Failed to execute remote command"
+    )
 }
 
 /**

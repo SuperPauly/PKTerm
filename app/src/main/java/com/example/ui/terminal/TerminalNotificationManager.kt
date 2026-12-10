@@ -17,6 +17,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
+import com.example.core.contracts.AgentId
+import com.example.core.contracts.TabId
+import com.example.core.runtime.NotificationActionBridge
 import com.example.data.agents.AgentRecord
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9PolicyConfig
@@ -348,6 +351,7 @@ object TerminalNotificationManager {
      */
     fun buildAdeNotificationSpecForTransition(
         record: AgentRecord,
+        actions: NotificationActionBridge,
         isTabFocused: Boolean,
         nowMs: Long = System.currentTimeMillis(),
         enforceRateLimit: Boolean = false
@@ -358,33 +362,37 @@ object TerminalNotificationManager {
         val key = "${record.tabId}::${record.id}"
         val previousSignature = lastReportedAdeSignatures.put(key, signature)
 
-        // Suppress duplicate re-reports of the exact same state/payload
-        if (previousSignature == signature) {
-            return null
-        }
-
-        // Only notify when unfocused
-        if (isTabFocused) {
-            return null
-        }
-
         val targetChannel = when (record.state) {
             Osc7501State.BLOCKED -> CHANNEL_ADE_NEEDS_YOU to "Needs you"
             Osc7501State.DONE, Osc7501State.ERROR -> CHANNEL_ADE_FINISHED to "Finished"
-            else -> return null
+            else -> null
         }
-
-        if (enforceRateLimit && record.tabId.isNotBlank()) {
-            val lastTabAt = lastTabNotificationAtMs[record.tabId] ?: 0L
-            if (lastTabAt > 0L && (nowMs - lastTabAt) < TAB_RATE_LIMIT_WINDOW_MS && record.state != Osc7501State.BLOCKED) {
-                return null
-            }
-            lastTabNotificationAtMs[record.tabId] = nowMs
+        val eligible = previousSignature != signature && !isTabFocused
+        if (!eligible || targetChannel == null) return null
+        return if (!enforceRateLimit || allowAdeNotification(record, nowMs)) {
+            adeNotificationSpec(record, actions, targetChannel, nowMs)
+        } else {
+            null
         }
+    }
 
+    private fun allowAdeNotification(record: AgentRecord, nowMs: Long): Boolean {
+        if (record.tabId.isBlank()) return true
+        val previous = lastTabNotificationAtMs[record.tabId] ?: 0L
+        val limited = previous > 0L && nowMs - previous < TAB_RATE_LIMIT_WINDOW_MS && record.state != Osc7501State.BLOCKED
+        if (!limited) lastTabNotificationAtMs[record.tabId] = nowMs
+        return !limited
+    }
+
+    private fun adeNotificationSpec(
+        record: AgentRecord,
+        actions: NotificationActionBridge,
+        targetChannel: Pair<String, String>,
+        nowMs: Long,
+    ): AdeNotificationSpec {
         val isBlocked = record.state == Osc7501State.BLOCKED
-        val token = if (isBlocked) {
-            AgentNotificationActionReceiver.issueActionToken(record.tabId, record.id, nowMs)
+        val token = if (isBlocked && record.tabId.isNotBlank() && record.id.isNotBlank()) {
+            actions.issue(TabId(record.tabId), AgentId(record.id), nowMs)
         } else {
             null
         }

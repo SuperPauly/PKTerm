@@ -250,10 +250,10 @@ fun KeyManagementScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             if (selectedSectionTab == 1) {
-                val activeSessionMgr = sessionManager ?: remember { SessionManager(scope, database) }
+                val application = context.applicationContext as com.example.PkTermApplication
                 com.example.ui.connections.HostListScreen(
                     database = database,
-                    sessionManager = activeSessionMgr,
+                    sessionManager = sessionManager ?: application.sessionManager,
                     onHostConnected = { onHostConnected?.invoke() },
                     onOpenSftpForHost = { onOpenSftpForHost?.invoke() },
                     modifier = Modifier.weight(1f).fillMaxWidth()

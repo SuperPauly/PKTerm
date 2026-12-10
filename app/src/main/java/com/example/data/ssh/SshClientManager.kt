@@ -42,7 +42,7 @@ class SshClientManager(
     val publicKeyOpenSsh: String? = null,
     val database: AppDatabase? = null,
     val onHostKeyVerificationPrompt: (suspend (HostKeyPromptDetails) -> Boolean)? = null,
-    val onDataReceived: (ByteArray, Int) -> Unit,
+    val onDataReceived: suspend (ByteArray, Int) -> Unit,
     val onStatusChanged: (SshConnectionStatus, String?) -> Unit,
     val onChannelExit: ((exitStatus: Int?, exitSignal: String?) -> Unit)? = null
 ) {
@@ -322,6 +322,9 @@ class SshClientManager(
             if (hostConfig.startupCommand.isNotEmpty()) {
                 sendText(hostConfig.startupCommand.trimEnd('\r', '\n') + "\r")
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            disconnect()
+            throw e
         } catch (e: Exception) {
             android.util.Log.d("SshClientManager", "SSH connection ended: ${e.message}")
             updateStatus(SshConnectionStatus.ERROR, e.message ?: "Connection failed")

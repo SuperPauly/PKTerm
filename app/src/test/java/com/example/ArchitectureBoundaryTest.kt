@@ -36,7 +36,6 @@ class ArchitectureBoundaryTest {
             "com.example.data.ssh.SshKeepAliveService.Companion",
             "com.example.kitty.KittyGraphics",
             "com.example.ui.composer.PromptComposerFormatter",
-            "com.example.ui.terminal.AgentNotificationActionReceiver.Companion",
             "com.example.ui.terminal.OscNotificationMonitorService.Companion",
             "com.example.ui.terminal.TerminalFontManager",
             "com.example.ui.terminal.TerminalNotificationManager",
