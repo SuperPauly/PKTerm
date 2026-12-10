@@ -2,6 +2,7 @@ package com.example.kitty
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import com.example.core.terminal.KittyGraphicsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -307,6 +308,8 @@ class TerminalBuffer(
     var rows: Int = 24,
     val maxScrollback: Int = 3000
 ) {
+    internal val kittyGraphics = KittyGraphicsStore<KittyImage> { it.bitmap.allocationByteCount }
+
     companion object {
         const val STYLE_BOLD = 1 shl 0
         const val STYLE_ITALIC = 1 shl 1
@@ -1251,6 +1254,7 @@ class TerminalBuffer(
     }
 
     fun close() {
+        kittyGraphics.close()
         scheduledFrameJob?.cancel()
         syncOutputTimeoutJob?.cancel()
         frameBatchScope.cancel()
