@@ -19,7 +19,6 @@ coroutines:
   SuspendFunSwallowedCancellation:
     active: true
     excludes:
-      - '**/ui/palette/GlobalCommandPaletteOverlay.kt'
       - '**/data/ssh/SshService.kt'
       - '**/data/ssh/SessionManager.kt'
   SuspendFunWithCoroutineScopeReceiver:

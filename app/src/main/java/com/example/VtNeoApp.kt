@@ -72,6 +72,7 @@ import com.example.ui.sftp.SftpExplorerScreen
 import com.example.ui.terminal.TerminalCommandMenuOverlay
 import com.example.ui.terminal.TerminalNotificationManager
 import com.example.ui.terminal.TerminalScreen
+import kotlinx.coroutines.launch
 
 @Composable
 fun VtNeoApp(
@@ -82,6 +83,12 @@ fun VtNeoApp(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sessionManager = (context.applicationContext as PkTermApplication).sessionManager
+    val promptHistory = remember(database, scope) {
+        com.example.ui.composer.PromptHistoryBinding(
+            entries = database.promptHistoryStore().history(),
+            record = { prompt -> scope.launch { database.promptHistoryStore().record(prompt) } },
+        )
+    }
     val settingsStore = remember { PreferencesStore.create(context, scope) }
     val voiceShell = remember { VoiceShell(context, scope, settingsStore) }
     val settingsShell = remember { SettingsShell(context, scope, settingsStore) }
@@ -113,6 +120,7 @@ fun VtNeoApp(
     val activeTabId by sessionManager.activeTabId.collectAsState()
     val pendingHostKeyPrompt by sessionManager.pendingHostKeyPrompt.collectAsState()
     val notifPermPromptTrigger by sessionManager.notificationPermissionPromptTrigger.collectAsState()
+    val savedKeyCount by database.sshKeyDao().getAllKeys().collectAsState(initial = emptyList())
     val paletteTriggerConfig by ShortcutsYamlManager.triggerConfigFlow.collectAsState()
     val yamlShortcuts by ShortcutsYamlManager.shortcutsFlow.collectAsState()
     val activeTab = sessionManager.getActiveTab()
@@ -355,7 +363,8 @@ fun VtNeoApp(
                             onOpenAgents = { currentDestination = NavDestination.AGENTS },
                             onNavigateToSavedSessions = { currentDestination = NavDestination.SAVED_SESSIONS },
                             initialSharedPrompt = pendingSharedPrompt,
-                            onConsumeSharedPrompt = { pendingSharedPrompt = null }
+                            onConsumeSharedPrompt = { pendingSharedPrompt = null },
+                            promptHistory = promptHistory
                         )
                     }
 
@@ -377,6 +386,7 @@ fun VtNeoApp(
 
                     NavDestination.ORCHESTRATOR -> {
                         OrchestratorScreen(
+                            promptHistory = promptHistory,
                             sessionManager = sessionManager,
                             onOpenMenu = { currentDestination = NavDestination.APP_MENU },
                             onNavigateToTerminalTab = { tabId ->
@@ -395,7 +405,7 @@ fun VtNeoApp(
                         // Dedicated Menu / Hub page accessible via top inline tab button or hold & swipe left
                         AppMenuScreen(
                             sessionManager = sessionManager,
-                            database = database,
+                            savedKeyCount = savedKeyCount.size,
                             onReturnToTerminal = {
                                 currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS
                             },

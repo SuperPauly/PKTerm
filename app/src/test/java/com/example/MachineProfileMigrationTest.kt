@@ -37,7 +37,7 @@ class MachineProfileMigrationTest {
                 db.version = 5
             }
             val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_5_6)
+                .addMigrations(*AppDatabase.ALL_MIGRATIONS)
                 .build()
             try {
                 val profiles = db.savedSessionDao().getAllSessions().first().associateBy { it.id }

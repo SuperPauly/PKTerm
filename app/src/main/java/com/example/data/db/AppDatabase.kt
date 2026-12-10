@@ -18,9 +18,10 @@ import com.example.data.model.SshKeyEntity
         SshKeyEntity::class,
         SnippetEntity::class,
         MacroEntity::class,
-        KnownHostEntity::class
+        KnownHostEntity::class,
+        PromptHistoryEntry::class
     ],
-    version = 6,
+    version = PROMPT_HISTORY_SCHEMA,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -30,6 +31,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun snippetDao(): SnippetDao
     abstract fun macroDao(): MacroDao
     abstract fun knownHostDao(): KnownHostDao
+    abstract fun promptHistoryStore(): PromptHistoryDao
 
     companion object {
         @Volatile
@@ -164,7 +166,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
-            MIGRATION_5_6
+            MIGRATION_5_6,
+            PromptHistoryMigration
         )
 
         /**
