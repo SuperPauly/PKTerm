@@ -75,6 +75,7 @@ import com.example.data.shortcuts.ShortcutsYamlManager
 import com.example.data.shortcuts.TouchGestureTrigger
 import com.example.data.ssh.SessionManager
 import com.example.data.storage.PreferencesStore
+import com.example.feature.settings.SettingsShell
 import com.example.feature.voice.VoiceShell
 import com.example.theme.RainglowThemes
 import com.example.ui.agents.AgentsScreen
@@ -194,6 +195,7 @@ fun VtNeoApp(
     val sessionManager = remember { SessionManager(scope, database, context.applicationContext) }
     val settingsStore = remember { PreferencesStore.create(context, scope) }
     val voiceShell = remember { VoiceShell(context, scope, settingsStore) }
+    val settingsShell = remember { SettingsShell(context, scope, settingsStore) }
 
     DisposableEffect(sessionManager) {
         AgentNotificationActionReceiver.registerSessionManager(sessionManager)
@@ -204,6 +206,9 @@ fun VtNeoApp(
 
     DisposableEffect(voiceShell) {
         onDispose { voiceShell.close() }
+    }
+    DisposableEffect(settingsShell) {
+        onDispose { settingsShell.close() }
     }
 
     var currentDestination by remember { mutableStateOf(NavDestination.SAVED_SESSIONS) }
