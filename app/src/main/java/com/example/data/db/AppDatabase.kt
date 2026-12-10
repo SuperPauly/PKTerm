@@ -7,22 +7,20 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.KnownHostEntity
+import com.example.data.model.MachineProfileEntity
 import com.example.data.model.MacroEntity
-import com.example.data.model.SavedSessionEntity
 import com.example.data.model.SnippetEntity
-import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
 
 @Database(
     entities = [
-        SavedSessionEntity::class,
-        SshHost::class,
+        MachineProfileEntity::class,
         SshKeyEntity::class,
         SnippetEntity::class,
         MacroEntity::class,
         KnownHostEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -159,11 +157,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6: Migration = MachineProfileMigration
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
-            MIGRATION_4_5
+            MIGRATION_4_5,
+            MIGRATION_5_6
         )
 
         /**

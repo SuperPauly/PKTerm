@@ -35,8 +35,7 @@ class SavedSessionRepositoryTest {
             .build()
         repository = SavedSessionRepository(
             sessionDao = database.savedSessionDao(),
-            keyDao = database.sshKeyDao(),
-            hostDao = database.sshHostDao()
+            keyDao = database.sshKeyDao()
         )
     }
 

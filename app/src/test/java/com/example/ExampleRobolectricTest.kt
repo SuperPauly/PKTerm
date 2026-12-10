@@ -275,8 +275,7 @@ class ExampleRobolectricTest {
 
         val repository = com.example.data.repository.SavedSessionRepository(
             sessionDao = database.savedSessionDao(),
-            keyDao = database.sshKeyDao(),
-            hostDao = database.sshHostDao()
+            keyDao = database.sshKeyDao()
         )
 
         // Purge any legacy mock connections
@@ -341,8 +340,7 @@ class ExampleRobolectricTest {
 
         val repository = com.example.data.repository.SavedSessionRepository(
             sessionDao = database.savedSessionDao(),
-            keyDao = database.sshKeyDao(),
-            hostDao = database.sshHostDao()
+            keyDao = database.sshKeyDao()
         )
         repository.purgeLegacyMockConnections()
 

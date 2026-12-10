@@ -69,6 +69,30 @@ class MachineSessionHubTest {
     }
 
     @Test
+    fun `a canceled opening retains its transport until cleanup completes`() = runTest {
+        val hub = MachineSessionHub(backgroundScope)
+        val release = CompletableDeferred<Unit>()
+        val connecting = CompletableDeferred<Unit>()
+        val first = TabId("first")
+        val second = TabId("second")
+        val transport = FakeTransport(first) {
+            connecting.complete(Unit)
+            release.await()
+        }
+        val opening = async { hub.open(first, transport) }
+        connecting.await()
+
+        assertTrue(hub.close(first).isOk)
+        val reopened = async { hub.open(second, transport) }
+        release.complete(Unit)
+
+        assertTrue(opening.await().isErr)
+        assertTrue(reopened.await().isErr)
+        assertTrue(hub.open(second, transport).isOk)
+        hub.close(second)
+    }
+
+    @Test
     fun `input and close target exactly one tab`() = runTest {
         val hub = MachineSessionHub(backgroundScope)
         val left = FakeTransport(TabId("left"))

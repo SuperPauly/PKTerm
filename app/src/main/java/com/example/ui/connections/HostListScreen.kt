@@ -335,7 +335,16 @@ fun HostListScreen(
     }
 
     if (showEditDialog) {
-        EditHostDialog(
+        val vault = remember {
+            com.example.feature.sshvault.SshVaultShell(
+                decryptSecret = com.example.data.security.KeystoreManager::decrypt,
+                encryptSecret = com.example.data.security.KeystoreManager::encrypt,
+                probeServer = { host, port -> com.example.data.ssh.SshService.testServerReachability(host, port) },
+                isEncryptedEnvelope = com.example.data.security.KeystoreManager::isKeystoreEncryptedEnvelope,
+            )
+        }
+        com.example.feature.sshvault.EditHostDialog(
+            vault = vault,
             initialHost = hostToEdit,
             availableKeys = keys,
             onSave = { updatedHost ->

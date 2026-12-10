@@ -34,7 +34,6 @@ class ArchitectureBoundaryTest {
             "com.example.data.security.BiometricKeyGate",
             "com.example.data.shortcuts.ShortcutsYamlManager",
             "com.example.data.ssh.SshKeepAliveService.Companion",
-            "com.example.kitty.KittyGraphics",
             "com.example.ui.composer.PromptComposerFormatter",
             "com.example.ui.terminal.OscNotificationMonitorService.Companion",
             "com.example.ui.terminal.TerminalFontManager",
@@ -47,7 +46,6 @@ class ArchitectureBoundaryTest {
          * Emptied as screens migrate onto feature shells/contracts in P2–P4 (#22).
          */
         internal val LEGACY_UI_INFRA_ALLOWLIST: Set<String> = setOf(
-            "com.example.ui.connections.EditHostDialog.kt",
             "com.example.ui.connections.HostListScreen.kt",
             "com.example.ui.editor.FedCodeEditorScreen.kt",
             "com.example.ui.keys.EncryptedKeystoreVaultDialog.kt",

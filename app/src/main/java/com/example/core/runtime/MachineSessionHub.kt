@@ -37,8 +37,10 @@ class MachineSessionHub(scope: CoroutineScope) {
         }
     }
 
+    private class Reservation(val transport: MachineTransport, var closed: Boolean = false)
+
     private val sessions = mutableMapOf<TabId, Session>()
-    private val opening = mutableMapOf<TabId, MachineTransport>()
+    private val opening = mutableMapOf<TabId, Reservation>()
     private val mailbox = Channel<suspend () -> Unit>(Channel.RENDEZVOUS)
     private val worker = scope.launch {
         try {
@@ -71,10 +73,10 @@ class MachineSessionHub(scope: CoroutineScope) {
         submit {
             when {
                 tabId in sessions || tabId in opening -> Outcome.err(TransportError.IoFailure("Tab already has a shell"))
-                sessions.values.any { it.transport === transport } || opening.containsValue(transport) ->
+                sessions.values.any { it.transport === transport } || opening.values.any { it.transport === transport } ->
                     Outcome.err(TransportError.IoFailure("Transport already owns a shell"))
                 else -> {
-                    opening[tabId] = transport
+                    opening[tabId] = Reservation(transport)
                     Outcome.ok(Unit)
                 }
             }
@@ -99,7 +101,7 @@ class MachineSessionHub(scope: CoroutineScope) {
                         val caller = currentCoroutineContext()
                         withContext(NonCancellable) {
                             submit {
-                                if (!caller.isActive || opening[tabId] !== transport) {
+                                if (!caller.isActive || opening[tabId]?.closed != false) {
                                     return@submit missing(tabId)
                                 }
                                 opening.remove(tabId)
@@ -119,7 +121,7 @@ class MachineSessionHub(scope: CoroutineScope) {
                     } finally {
                         if (worker.isActive) {
                             submit {
-                                opening.remove(tabId, transport)
+                                opening.remove(tabId)
                                 Outcome.ok(Unit)
                             }
                         }
@@ -148,14 +150,38 @@ class MachineSessionHub(scope: CoroutineScope) {
     suspend fun close(tabId: TabId, expectedShell: ShellStream? = null): Outcome<Unit, TransportError> = withContext(NonCancellable) {
         when (val removed = submit { detach(tabId, expectedShell) }) {
             is Outcome.Err -> removed
-            is Outcome.Ok -> removed.value?.disconnect() ?: Outcome.ok(Unit)
+            is Outcome.Ok -> removed.value?.let { session ->
+                try {
+                    session.disconnect()
+                } finally {
+                    if (worker.isActive) {
+                        submit {
+                            opening.remove(tabId)
+                            Outcome.ok(Unit)
+                        }
+                    }
+                }
+            } ?: Outcome.ok(Unit)
         }
     }
 
     private fun detach(tabId: TabId, expectedShell: ShellStream?): Outcome<Session?, TransportError> {
-        if (expectedShell != null && sessions[tabId]?.shell !== expectedShell) return missing(tabId)
-        val session = sessions.remove(tabId)?.apply { closed = true }
-        return if (session != null || opening.remove(tabId) != null) Outcome.ok(session) else missing(tabId)
+        val session = sessions[tabId]
+        val reservation = opening[tabId]
+        return when {
+            expectedShell != null && session?.shell !== expectedShell -> missing(tabId)
+            session != null -> {
+                sessions.remove(tabId)
+                opening[tabId] = Reservation(session.transport, closed = true)
+                session.closed = true
+                Outcome.ok(session)
+            }
+            reservation != null -> {
+                reservation.closed = true
+                Outcome.ok(null)
+            }
+            else -> missing(tabId)
+        }
     }
 
     private fun missing(tabId: TabId) = Outcome.err(TransportError.Disconnected("No shell for tab ${tabId.value}"))
