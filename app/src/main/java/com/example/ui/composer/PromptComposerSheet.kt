@@ -32,8 +32,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,6 +45,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.Flow
+
+internal data class PromptHistoryBinding(val entries: Flow<List<String>>, val record: (String) -> Unit)
 
 data class PromptTemplate(
     val id: String,
@@ -84,20 +87,6 @@ object PromptComposerFormatter {
             promptText = "Refactor the target module for clarity and modularity while keeping all public signatures compatible."
         )
     )
-
-    private val promptHistory = mutableStateListOf<String>()
-
-    fun recordPromptInHistory(prompt: String) {
-        val trimmed = prompt.trim()
-        if (trimmed.isEmpty()) return
-        promptHistory.remove(trimmed)
-        promptHistory.add(0, trimmed)
-        while (promptHistory.size > 20) {
-            promptHistory.removeAt(promptHistory.lastIndex)
-        }
-    }
-
-    fun getHistorySnapshot(): List<String> = promptHistory.toList()
 
     /**
      * Strips embedded bracketed-paste closing sequences (`\u001b[201~`, `\u001b[200~`, and C1 `\u009b201~`)
@@ -142,7 +131,8 @@ object PromptComposerFormatter {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PromptComposerSheet(
+internal fun PromptComposerSheet(
+    promptHistory: PromptHistoryBinding,
     targetHostLabel: String,
     targetTabTitle: String,
     targetAgentLabel: String? = null,
@@ -156,7 +146,7 @@ fun PromptComposerSheet(
     var appendEnterOnSend by remember { mutableStateOf(true) }
     var remoteAttachmentPath by remember { mutableStateOf("") }
     var showAttachmentInput by remember { mutableStateOf(false) }
-    val history = remember { PromptComposerFormatter.getHistorySnapshot() }
+    val history by promptHistory.entries.collectAsState(initial = emptyList())
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -370,7 +360,7 @@ fun PromptComposerSheet(
                 Button(
                     onClick = {
                         if (promptText.isNotBlank()) {
-                            PromptComposerFormatter.recordPromptInHistory(promptText)
+                            promptHistory.record(promptText)
                             val payload = PromptComposerFormatter.formatBracketedPastePayload(
                                 rawPrompt = promptText,
                                 appendSubmitCr = appendEnterOnSend

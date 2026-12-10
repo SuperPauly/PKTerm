@@ -77,7 +77,8 @@ private data class PendingOrchestratorConfirm(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OrchestratorScreen(
+internal fun OrchestratorScreen(
+    promptHistory: com.example.ui.composer.PromptHistoryBinding,
     sessionManager: SessionManager,
     agentRepository: AgentRepository = AgentRepository.shared,
     onOpenMenu: () -> Unit,
@@ -393,6 +394,7 @@ fun OrchestratorScreen(
 
     promptTargetRecord?.let { target ->
         PromptComposerSheet(
+            promptHistory = promptHistory,
             targetHostLabel = target.hostLabel,
             targetTabTitle = target.tabTitle,
             targetAgentLabel = "${target.app} (${target.id})",

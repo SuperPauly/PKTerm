@@ -127,7 +127,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
-fun TerminalScreen(
+internal fun TerminalScreen(
+    promptHistory: com.example.ui.composer.PromptHistoryBinding,
     database: AppDatabase,
     sessionManager: SessionManager,
     voiceShell: VoiceShell,
@@ -191,6 +192,7 @@ fun TerminalScreen(
     val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
     val paletteTriggerConfig by com.example.data.shortcuts.ShortcutsYamlManager.triggerConfigFlow.collectAsState()
     val yamlShortcuts by com.example.data.shortcuts.ShortcutsYamlManager.shortcutsFlow.collectAsState()
+    val palette = remember(yamlShortcuts) { com.example.feature.palette.PaletteShell(yamlShortcuts) }
     val latestInAppAlert by TerminalNotificationManager.latestInAppAlert.collectAsState()
 
     // Synchronize OSC 9 policies, cursor style & remote macro lookup across tabs
@@ -260,54 +262,42 @@ fun TerminalScreen(
         }
     }
 
-    fun executeShortcutEntry(entry: com.example.data.shortcuts.ShortcutEntry) {
-        when (entry.type) {
-            com.example.data.shortcuts.ShortcutPayloadType.ACTION -> {
-                when (com.example.data.shortcuts.InAppActionId.fromId(entry.output)) {
-                    com.example.data.shortcuts.InAppActionId.SPLIT_TERMINAL -> {
-                        if (tabs.size >= 2) {
-                            splitPaneLayout = when (splitPaneLayout) {
-                                SplitPaneLayout.NONE -> SplitPaneLayout.HORIZONTAL
-                                SplitPaneLayout.HORIZONTAL -> SplitPaneLayout.VERTICAL
-                                SplitPaneLayout.VERTICAL -> SplitPaneLayout.NONE
-                            }
-                            if (splitPaneLayout != SplitPaneLayout.NONE && secondarySplitTabId == null) {
-                                secondarySplitTabId = tabs.firstOrNull { it.id != activeTabId }?.id
-                            }
-                        } else {
-                            val newTab = sessionManager.createTestingSession("Shell ${tabs.size + 1}")
-                            secondarySplitTabId = newTab.id
-                            splitPaneLayout = SplitPaneLayout.HORIZONTAL
-                        }
+    fun executeShortcutEntry(entry: com.example.data.shortcuts.ShortcutEntry) = com.example.feature.palette.executePaletteShortcut(
+        entry = entry,
+        actions = mapOf(
+            com.example.data.shortcuts.InAppActionId.SPLIT_TERMINAL to {
+                if (tabs.size >= 2) {
+                    splitPaneLayout = when (splitPaneLayout) {
+                        SplitPaneLayout.NONE -> SplitPaneLayout.HORIZONTAL
+                        SplitPaneLayout.HORIZONTAL -> SplitPaneLayout.VERTICAL
+                        SplitPaneLayout.VERTICAL -> SplitPaneLayout.NONE
                     }
-                    com.example.data.shortcuts.InAppActionId.SEARCH_SCROLLBACK -> {
-                        showScrollbackSearchBar = true
+                    if (splitPaneLayout != SplitPaneLayout.NONE && secondarySplitTabId == null) {
+                        secondarySplitTabId = tabs.firstOrNull { it.id != activeTabId }?.id
                     }
-                    com.example.data.shortcuts.InAppActionId.VOICE_PROMPT_COMPOSER -> {
-                        commandMenuInitialTab = 0
-                        showCommandMenuOverlay = true
-                    }
-                    com.example.data.shortcuts.InAppActionId.CLEAR_TERMINAL -> {
-                        activeTab?.buffer?.eraseScreen(2)
-                        activeTab?.buffer?.cursorRow = 0
-                        activeTab?.buffer?.cursorCol = 0
-                        activeTab?.buffer?.markAllDirty()
-                    }
-                    else -> {
-                        onExecuteGlobalShortcut?.invoke(entry)
-                    }
+                } else {
+                    secondarySplitTabId = sessionManager.createTestingSession("Shell ${tabs.size + 1}").id
+                    splitPaneLayout = SplitPaneLayout.HORIZONTAL
                 }
-            }
-            com.example.data.shortcuts.ShortcutPayloadType.ANSI -> {
-                val bytes = com.example.data.shortcuts.ShortcutsYamlManager.resolveAnsiPayloadBytes(entry.output)
-                sessionManager.sendBytesToActiveTab(bytes, normalizeNewlinesToCr = false)
-            }
-            com.example.data.shortcuts.ShortcutPayloadType.SNIPPET -> {
-                val payload = if (entry.autoExecute) "${entry.output}\r" else entry.output
-                sessionManager.sendTextToActiveTab(payload)
-            }
-        }
-    }
+            },
+            com.example.data.shortcuts.InAppActionId.SEARCH_SCROLLBACK to { showScrollbackSearchBar = true },
+            com.example.data.shortcuts.InAppActionId.VOICE_PROMPT_COMPOSER to {
+                commandMenuInitialTab = 0
+                showCommandMenuOverlay = true
+            },
+            com.example.data.shortcuts.InAppActionId.CLEAR_TERMINAL to {
+                activeTab?.buffer?.let { buffer ->
+                    buffer.eraseScreen(2)
+                    buffer.cursorRow = 0
+                    buffer.cursorCol = 0
+                    buffer.markAllDirty()
+                }
+            },
+        ),
+        onUnhandledAction = { onExecuteGlobalShortcut?.invoke(entry) },
+        sendBytes = { sessionManager.sendBytesToActiveTab(it, normalizeNewlinesToCr = false) },
+        sendText = { sessionManager.sendTextToActiveTab(it) },
+    )
 
     LaunchedEffect(initialSharedPrompt) {
         if (!initialSharedPrompt.isNullOrBlank()) {
@@ -1642,13 +1632,12 @@ fun TerminalScreen(
                                 null
                             }
                             val matchedYamlShortcut = if (composeKey != null && (isCtrlActive || isAltActive)) {
-                                com.example.data.shortcuts.ShortcutsYamlManager.findMatchingShortcutByKeyChord(
+                                palette.matchingShortcut(
                                     key = composeKey,
                                     ctrl = isCtrlActive,
                                     alt = isAltActive,
                                     shift = isShiftActive,
-                                    isTerminalOpen = true,
-                                    entries = yamlShortcuts
+                                    terminalOpen = true
                                 )
                             } else {
                                 null
@@ -1717,13 +1706,12 @@ fun TerminalScreen(
                             }
 
                             // 2. Check user & built-in shortcuts from shortcuts.yml
-                            val matchedYamlEntry = com.example.data.shortcuts.ShortcutsYamlManager.findMatchingShortcutByKeyChord(
+                            val matchedYamlEntry = palette.matchingShortcut(
                                 key = keyEvent.key,
                                 ctrl = ctrl,
                                 alt = alt,
                                 shift = shift,
-                                isTerminalOpen = true,
-                                entries = yamlShortcuts
+                                terminalOpen = true
                             )
                             if (matchedYamlEntry != null) {
                                 modifierMachine.clearAll()
@@ -2617,6 +2605,7 @@ fun TerminalScreen(
     // Phase 21 Multi-Line Prompt Composer Modal Sheet
     if (showPromptComposerSheet && activeTab != null) {
         com.example.ui.composer.PromptComposerSheet(
+            promptHistory = promptHistory,
             targetHostLabel = activeTab.host?.label?.ifBlank { activeTab.host.host } ?: activeTab.title,
             targetTabTitle = activeTab.title,
             targetAgentLabel = oscSnapshot.primaryTask7501?.let { "${it.app ?: "agent"} (${it.id})" },
