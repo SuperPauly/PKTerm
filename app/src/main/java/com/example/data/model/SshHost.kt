@@ -1,7 +1,6 @@
 package com.example.data.model
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
+import androidx.room.ColumnInfo
 import java.util.UUID
 
 enum class SshAuthType {
@@ -13,16 +12,17 @@ enum class SshAuthType {
 const val DEFAULT_TERMINAL_TYPE = "xterm-256color"
 const val KITTY_TERMINAL_TYPE = "xterm-kitty"
 
-@Entity(tableName = "ssh_hosts")
 data class SshHost(
-    @PrimaryKey
     val id: String = UUID.randomUUID().toString(),
+    @ColumnInfo(name = "name")
     val label: String,
     val host: String,
     val port: Int = 22,
     val username: String = "root",
     val authType: SshAuthType = SshAuthType.PASSWORD,
+    @ColumnInfo(name = "encryptedPassword")
     val encryptedSecret: String = "", // password or key passphrase encrypted via KeystoreManager
+    @ColumnInfo(name = "privateKeyId")
     val keyId: String? = null,
     val defaultThemeId: String = "aztec",
     val keepAliveIntervalSeconds: Int = 30,

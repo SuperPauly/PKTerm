@@ -107,8 +107,7 @@ fun SavedSessionsScreen(
     val repository = remember {
         SavedSessionRepository(
             sessionDao = database.savedSessionDao(),
-            keyDao = database.sshKeyDao(),
-            hostDao = database.sshHostDao()
+            keyDao = database.sshKeyDao()
         )
     }
     val viewModel = remember { SavedSessionsViewModel(repository) }
