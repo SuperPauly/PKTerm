@@ -291,6 +291,7 @@ internal fun TerminalScreen(
                     buffer.cursorRow = 0
                     buffer.cursorCol = 0
                     buffer.markAllDirty()
+                    Unit
                 }
             },
         ),
