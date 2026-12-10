@@ -74,6 +74,8 @@ import com.example.data.shortcuts.ShortcutPayloadType
 import com.example.data.shortcuts.ShortcutsYamlManager
 import com.example.data.shortcuts.TouchGestureTrigger
 import com.example.data.ssh.SessionManager
+import com.example.data.storage.PreferencesStore
+import com.example.feature.voice.VoiceShell
 import com.example.theme.RainglowThemes
 import com.example.ui.agents.AgentsScreen
 import com.example.ui.editor.FedCodeEditorScreen
@@ -190,12 +192,18 @@ fun VtNeoApp(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sessionManager = remember { SessionManager(scope, database, context.applicationContext) }
+    val settingsStore = remember { PreferencesStore.create(context, scope) }
+    val voiceShell = remember { VoiceShell(context, scope, settingsStore) }
 
     DisposableEffect(sessionManager) {
         AgentNotificationActionReceiver.registerSessionManager(sessionManager)
         onDispose {
             AgentNotificationActionReceiver.registerSessionManager(null)
         }
+    }
+
+    DisposableEffect(voiceShell) {
+        onDispose { voiceShell.close() }
     }
 
     var currentDestination by remember { mutableStateOf(NavDestination.SAVED_SESSIONS) }
@@ -443,6 +451,7 @@ fun VtNeoApp(
                         TerminalScreen(
                             database = database,
                             sessionManager = sessionManager,
+                            voiceShell = voiceShell,
                             onOpenMenu = { currentDestination = NavDestination.APP_MENU },
                             onOpenSettings = { currentDestination = NavDestination.SETTINGS },
                             onOpenShortcutsManager = { currentDestination = NavDestination.MACROS },
@@ -604,6 +613,7 @@ fun VtNeoApp(
 
                     NavDestination.SETTINGS -> {
                         SettingsScreen(
+                            voiceShell = voiceShell,
                             currentTheme = activeTab?.theme ?: RainglowThemes.Aztec,
                             onThemeChanged = { newTheme ->
                                 activeTab?.let { sessionManager.setTabTheme(it.id, newTheme) }
@@ -703,6 +713,7 @@ fun VtNeoApp(
 
     if (showGlobalVoiceComposer) {
         TerminalCommandMenuOverlay(
+            voiceShell = voiceShell,
             shortcutLabel = paletteTriggerConfig.formatKeyboardShortcutBadge(),
             bracketedPasteActive = activeTab?.buffer?.bracketedPasteMode == true,
             initialTab = 0,

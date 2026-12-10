@@ -24,7 +24,7 @@ import java.io.File
 
 class PreferencesStore(private val dataStore: DataStore<Preferences>) : SettingsStore {
     override fun <T> observe(spec: SettingSpec<T>): Flow<T> = dataStore.data
-        .map { prefs -> spec.decode(prefs.asMap()[stringPreferencesKey(spec.key.value)]) }
+        .map { prefs -> spec.decode(prefs.asMap().entries.firstOrNull { it.key.name == spec.key.value }?.value) }
         .distinctUntilChanged()
 
     override suspend fun <T> write(spec: SettingSpec<T>, value: T) {
@@ -43,7 +43,9 @@ class PreferencesStore(private val dataStore: DataStore<Preferences>) : Settings
     }
 
     override suspend fun reset(spec: SettingSpec<*>) {
-        dataStore.edit { it -= stringPreferencesKey(spec.key.value) }
+        dataStore.edit { prefs ->
+            prefs.asMap().keys.filter { it.name == spec.key.value }.forEach { prefs.remove(it) }
+        }
     }
 
     enum class LegacyStore(internal val fileName: String) {

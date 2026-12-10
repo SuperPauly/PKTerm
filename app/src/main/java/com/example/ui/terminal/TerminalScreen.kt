@@ -103,6 +103,7 @@ import com.example.core.terminal.TerminalSelectionRange
 import com.example.data.db.AppDatabase
 import com.example.data.model.MacroStepType
 import com.example.data.ssh.SessionManager
+import com.example.feature.voice.VoiceShell
 import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
@@ -125,9 +126,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 @Composable
+@Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
 fun TerminalScreen(
     database: AppDatabase,
     sessionManager: SessionManager,
+    voiceShell: VoiceShell,
     onOpenMenu: () -> Unit,
     onOpenSftp: () -> Unit,
     onOpenEditor: () -> Unit,
@@ -2485,6 +2488,7 @@ fun TerminalScreen(
     // Voice Dictation, Multi-Line Paste & OSC Inspector Overlay
     if (showCommandMenuOverlay) {
         TerminalCommandMenuOverlay(
+            voiceShell = voiceShell,
             shortcutLabel = shortcutLabel,
             bracketedPasteActive = activeTab?.buffer?.bracketedPasteMode == true,
             initialTab = commandMenuInitialTab,

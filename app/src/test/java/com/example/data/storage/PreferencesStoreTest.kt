@@ -74,6 +74,7 @@ class PreferencesStoreTest {
             assertEquals(Mode.AUTO, store.read(mode))
             store.write(mode, Mode.CPU)
             assertEquals(Mode.CPU, store.read(mode))
+            assertEquals(Mode.CPU, store.observe(mode).first())
         } finally {
             job.cancelAndJoin()
         }

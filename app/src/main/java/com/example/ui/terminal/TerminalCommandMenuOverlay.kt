@@ -45,20 +45,17 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +65,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.data.db.AppDatabase
+import com.example.feature.voice.VoiceShell
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
 import com.example.kitty.OscSessionSnapshot
@@ -148,7 +146,9 @@ val DEFAULT_COMMAND_PALETTE_SNIPPETS = listOf(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+@Suppress("CyclomaticComplexMethod")
 fun TerminalCommandMenuOverlay(
+    voiceShell: VoiceShell,
     shortcutLabel: String = "Ctrl+P",
     bracketedPasteActive: Boolean = false,
     initialTab: Int = 0,
@@ -161,7 +161,7 @@ fun TerminalCommandMenuOverlay(
     onSendRawBytes: (ByteArray) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val db = remember { AppDatabase.getDatabase(context) }
     val savedMacros by db.macroDao().getAllMacros().collectAsState(initial = emptyList())
@@ -174,22 +174,16 @@ fun TerminalCommandMenuOverlay(
     var executeImmediatelyOnSend by remember { mutableStateOf(true) }
     var voiceStatusMessage by remember { mutableStateOf<String?>(null) }
 
-    val coroutineScope = rememberCoroutineScope()
-    val isListening by TerminalSpeechManager.isListening.collectAsState()
-    val isSpeaking by TerminalSpeechManager.isSpeaking.collectAsState()
-
-    LaunchedEffect(Unit) {
-        TerminalSpeechManager.init(context)
-    }
+    val isListening by voiceShell.isListening.collectAsState()
+    val isSpeaking by voiceShell.isSpeaking.collectAsState()
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
             voiceStatusMessage = "Listening & streaming on-device speech..."
-            TerminalSpeechManager.startStreamingDictation(
-                scope = coroutineScope,
-                onPartialDelta = { delta ->
+            voiceShell.startDictation(
+                onPartialText = { delta ->
                     multiLineDraft += delta
                     voiceStatusMessage = "Streaming speech (Asr4All Int8)..."
                 },
@@ -204,8 +198,8 @@ fun TerminalCommandMenuOverlay(
 
     Dialog(
         onDismissRequest = {
-            TerminalSpeechManager.stopDictation()
-            TerminalSpeechManager.stopSpeaking()
+            voiceShell.stopDictation()
+            voiceShell.stopSpeaking()
             onDismiss()
         },
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -340,7 +334,7 @@ fun TerminalCommandMenuOverlay(
                             OutlinedButton(
                                 onClick = {
                                     if (isListening) {
-                                        TerminalSpeechManager.stopDictation()
+                                        voiceShell.stopDictation()
                                         voiceStatusMessage = "Dictation stopped."
                                     } else {
                                         val hasPerm = ContextCompat.checkSelfPermission(
@@ -349,9 +343,8 @@ fun TerminalCommandMenuOverlay(
                                         ) == PackageManager.PERMISSION_GRANTED
                                         if (hasPerm) {
                                             voiceStatusMessage = "Listening & streaming on-device speech..."
-                                            TerminalSpeechManager.startStreamingDictation(
-                                                scope = coroutineScope,
-                                                onPartialDelta = { delta ->
+                                            voiceShell.startDictation(
+                                                onPartialText = { delta ->
                                                     multiLineDraft += delta
                                                     voiceStatusMessage = "Streaming speech (Asr4All Int8)..."
                                                 },
@@ -391,16 +384,15 @@ fun TerminalCommandMenuOverlay(
                             OutlinedButton(
                                 onClick = {
                                     if (isSpeaking) {
-                                        TerminalSpeechManager.stopSpeaking()
+                                        voiceShell.stopSpeaking()
                                         voiceStatusMessage = "Audio stopped."
                                     } else {
                                         if (multiLineDraft.isBlank()) {
                                             voiceStatusMessage = "Draft is empty to speak."
                                         } else {
                                             voiceStatusMessage = "Streaming TTS audio (Phonon Int8)..."
-                                            TerminalSpeechManager.speakStreamingText(
+                                            voiceShell.speak(
                                                 text = multiLineDraft,
-                                                scope = coroutineScope,
                                                 onFinish = { voiceStatusMessage = "Finished TTS playback." },
                                                 onError = { err -> voiceStatusMessage = "TTS Error: ${err.message}" }
                                             )
