@@ -33,7 +33,6 @@ import com.example.core.terminal.TerminalCellCoord
 import com.example.core.terminal.TerminalGestureCore
 import com.example.core.terminal.TerminalSelectionRange
 import com.example.kitty.CursorStyle
-import com.example.kitty.KittyGraphics
 import com.example.kitty.ResolvedHyperlink
 import com.example.kitty.TerminalBuffer
 import com.example.theme.RainglowTheme
@@ -702,8 +701,9 @@ fun KittyHardwareCanvas(
             }
 
             // Render active Kitty Graphics images directly on the grid
-            val activeImages = KittyGraphics.getActiveImages()
-            for (img in activeImages) {
+            val activeImages = buffer.kittyGraphics.images()
+            for (index in activeImages.indices) {
+                val img = activeImages[index].image
                 val imgX = (img.startCol * cellWidth).toInt()
                 val imgY = (img.startRow * cellHeight).toInt()
                 val targetW = (img.cols * cellWidth).toInt()

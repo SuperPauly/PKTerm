@@ -1,10 +1,13 @@
 package com.example.kitty
 
 import androidx.compose.ui.graphics.Color
+import com.example.core.terminal.KittyGraphicsStore
 import com.example.theme.RainglowTheme
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
+
+private const val MAX_KITTY_COMMAND_CHARS = KittyGraphicsStore.DEFAULT_BUDGET_BYTES * 4L / 3 + 1024
 
 class AnsiParser(
     private val buffer: TerminalBuffer,
@@ -34,6 +37,7 @@ class AnsiParser(
     private val oscBuffer = StringBuilder(256)
     private val dcsBuffer = StringBuilder(256)
     private val kittyBuffer = StringBuilder(1024)
+    private var kittyCommandOverflow = false
 
     // Pre-allocated integer parameter array for zero-allocation CSI/SGR parsing
     private val csiParams = IntArray(32)
@@ -316,6 +320,7 @@ class AnsiParser(
             }
             '_' -> {
                 kittyBuffer.setLength(0)
+                kittyCommandOverflow = false
                 state = State.KITTY_GRAPHICS
             }
             '(', ')', '*', '+', '#' -> {
@@ -2281,16 +2286,28 @@ class AnsiParser(
     }
 
     private fun handleKittyGraphics(c: Char) {
-        if (c == '\u001b') {
-            val fullCmd = kittyBuffer.toString().removePrefix("G")
-            val img = KittyGraphics.parseGraphicsCommand(fullCmd, buffer.cursorCol, buffer.cursorRow)
-            if (img != null) {
-                buffer.markAllDirty()
+        when {
+            c == '\u001b' -> {
+                if (!kittyCommandOverflow) transmitKittyCommand()
+                kittyBuffer.setLength(0)
+                state = State.STRING_TERMINATOR
             }
-            kittyBuffer.setLength(0)
-            state = State.STRING_TERMINATOR
-        } else {
-            kittyBuffer.append(c)
+            kittyCommandOverflow -> Unit
+            kittyBuffer.length >= MAX_KITTY_COMMAND_CHARS -> {
+                kittyCommandOverflow = true
+                kittyBuffer.clear()
+                kittyBuffer.trimToSize()
+                buffer.kittyGraphics.resetPendingTransmission()
+            }
+            else -> kittyBuffer.append(c)
         }
+    }
+
+    private fun transmitKittyCommand() {
+        val previous = buffer.kittyGraphics.images()
+        buffer.kittyGraphics.transmit(kittyBuffer.toString().removePrefix("G")) { control, payload ->
+            decodeKittyImage(control, payload, buffer.cursorCol, buffer.cursorRow)
+        }
+        if (previous !== buffer.kittyGraphics.images()) buffer.markAllDirty()
     }
 }
