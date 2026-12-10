@@ -1,7 +1,6 @@
 package com.example.data.repository
 
 import com.example.data.db.SavedSessionDao
-import com.example.data.db.SshHostDao
 import com.example.data.db.SshKeyDao
 import com.example.data.model.SavedSessionEntity
 import com.example.data.model.SshKeyEntity
@@ -14,8 +13,7 @@ import java.util.UUID
  */
 class SavedSessionRepository(
     private val sessionDao: SavedSessionDao,
-    private val keyDao: SshKeyDao,
-    private val hostDao: SshHostDao? = null
+    private val keyDao: SshKeyDao
 ) {
     val allSessions: Flow<List<SavedSessionEntity>> = sessionDao.getAllSessions()
     val favoriteSessions: Flow<List<SavedSessionEntity>> = sessionDao.getFavoriteSessions()
@@ -26,27 +24,18 @@ class SavedSessionRepository(
 
     suspend fun saveSession(session: SavedSessionEntity) {
         sessionDao.insertSession(session)
-        // Also keep sshHostDao synchronized so existing SSH connections work seamlessly
-        hostDao?.let { dao ->
-            dao.insertHost(session.toSshHost())
-        }
     }
 
     suspend fun deleteSession(session: SavedSessionEntity) {
         sessionDao.deleteSession(session)
-        hostDao?.let { dao ->
-            dao.deleteHost(session.toSshHost())
-        }
     }
 
     suspend fun toggleFavorite(id: String, currentFavorite: Boolean) {
         sessionDao.updateFavorite(id, !currentFavorite)
-        hostDao?.updateFavorite(id, !currentFavorite)
     }
 
     suspend fun updateLastConnected(id: String, timestamp: Long = System.currentTimeMillis()) {
         sessionDao.updateLastConnected(id, timestamp)
-        hostDao?.updateLastConnected(id, timestamp)
     }
 
     suspend fun cloneSession(session: SavedSessionEntity): SavedSessionEntity {
@@ -57,7 +46,6 @@ class SavedSessionRepository(
             createdAt = System.currentTimeMillis()
         )
         sessionDao.insertSession(cloned)
-        hostDao?.insertHost(cloned.toSshHost())
         return cloned
     }
 
@@ -72,6 +60,5 @@ class SavedSessionRepository(
             "Prod Telemetry Node"
         )
         sessionDao.purgeMockSessions(mockHosts, mockNames)
-        hostDao?.purgeMockHosts(mockHosts, mockNames)
     }
 }
