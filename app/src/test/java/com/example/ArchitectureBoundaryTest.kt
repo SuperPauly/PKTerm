@@ -61,9 +61,7 @@ class ArchitectureBoundaryTest {
          * Explicit shrinking allowlist for pre-existing Android-coupled bootstrap files living in
          * `com.example.core` prior to the `core/contracts` and `core/runtime` split.
          */
-        internal val LEGACY_CORE_ANDROID_ALLOWLIST: Set<String> = setOf(
-            "com.example.core.AppCheckConfig.kt",
-        )
+        internal val LEGACY_CORE_ANDROID_ALLOWLIST: Set<String> = emptySet()
 
         private val pureCoreForbiddenPrefixes = listOf(
             "android.",

@@ -7,7 +7,7 @@
         errorLine1="                    .commit()"
         errorLine2="                     ~~~~~~~~">
         <location
-            file="src/main/java/com/example/core/AppCheckConfig.kt"
+             file="src/main/java/com/example/AppCheckConfig.kt"
             line="42"
             column="22"/>
     </issue>
@@ -909,7 +909,7 @@
         errorLine1="            val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, &quot;string&quot;, context.packageName)"
         errorLine2="                                          ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/example/core/AppCheckConfig.kt"
+             file="src/main/java/com/example/AppCheckConfig.kt"
             line="54"
             column="43"/>
     </issue>
@@ -1008,7 +1008,7 @@
         errorLine1="                prefs.edit()"
         errorLine2="                ~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/example/core/AppCheckConfig.kt"
+             file="src/main/java/com/example/AppCheckConfig.kt"
             line="40"
             column="17"/>
     </issue>
