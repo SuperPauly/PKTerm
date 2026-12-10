@@ -4,10 +4,14 @@ import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.core.contracts.TabId
+import com.example.core.contracts.TerminalSize
 import com.example.core.contracts.VaultError
 import com.example.core.contracts.getOrElse
+import com.example.core.runtime.MachineSessionHub
 import com.example.core.terminal.MouseEncoder
 import com.example.data.db.AppDatabase
+import com.example.data.linux.LocalAlpineTransport
 import com.example.data.model.SshHost
 import com.example.data.security.HostKeyPromptDetails
 import com.example.data.security.HostKeyVerifier
@@ -18,6 +22,7 @@ import com.example.kitty.KittyProtocol
 import com.example.kitty.TerminalBuffer
 import com.example.theme.RainglowTheme
 import com.example.theme.RainglowThemes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +31,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -46,8 +52,10 @@ class SessionTab(
     var hasUnreadOutput: Boolean by mutableStateOf(hasUnreadOutput)
 
     var sshClient: SshClientManager? = null
-    var localProcess: Process? = null
-    var localStdinSink: ((ByteArray) -> Unit)? = null
+    var localShellAttached = false
+
+    @Volatile
+    var stdinSink: (suspend (ByteArray) -> Unit)? = null
     lateinit var parser: AnsiParser
 
     fun isParserInitialized(): Boolean = ::parser.isInitialized
@@ -95,7 +103,7 @@ class SessionTab(
         keyboardStateProvider = { buffer.keyboardState },
         onDispatchBytes = { bytes ->
             lastDispatchedStdinBytes = bytes
-            val sink = localStdinSink
+            val sink = stdinSink
             if (sink != null) {
                 sink(bytes)
             } else {
@@ -180,9 +188,8 @@ class SessionTab(
     fun closeResources() {
         reconnectJob?.cancel()
         reconnectJob = null
-        localStdinSink = null
-        runCatching { localProcess?.destroy() }.let {}
-        localProcess = null
+        stdinSink = null
+        localShellAttached = false
         stdinFlow.close()
         buffer.close()
         transcriptChannel.close()
@@ -193,7 +200,8 @@ class SessionTab(
 class SessionManager(
     private val scope: CoroutineScope,
     private val database: AppDatabase? = null,
-    private val appContext: android.content.Context? = null
+    private val appContext: android.content.Context? = null,
+    private val machineSessions: MachineSessionHub = MachineSessionHub(scope),
 ) {
     private val _tabs = MutableStateFlow<List<SessionTab>>(emptyList())
     val tabs = _tabs.asStateFlow()
@@ -568,47 +576,32 @@ class SessionManager(
         return tab
     }
 
-    private fun attachDirectLocalShellToTab(
+    private suspend fun attachDirectLocalShellToTab(
         tab: SessionTab,
         linuxManager: com.example.data.linux.EmbeddedLinuxManager
     ) {
+        if (tab.userInitiatedClose) return
         runCatching {
-            val proc = kotlinx.coroutines.runBlocking {
-                linuxManager.startDirectLocalShellProcess()
+            val tabId = TabId(tab.id)
+            val transport = LocalAlpineTransport(linuxManager::startDirectLocalShellProcess, linuxManager::startCommand)
+            val shell = machineSessions.open(tabId, transport)
+                .getOrElse { error(it.message) }
+            if (tab.userInitiatedClose) {
+                machineSessions.close(tabId, shell)
+                return
             }
-            tab.localProcess = proc
+            tab.localShellAttached = true
             tab.status = SshConnectionStatus.CONNECTED
             refreshTabs()
 
-            val outStream = proc.outputStream
-            tab.localStdinSink = { rawBytes ->
-                scope.launch(Dispatchers.IO) {
-                    runCatching {
-                        // Translate PTY CR (\r) to LF (\n) for pipe-backed local shell and echo locally
-                        val normalized = ByteArray(rawBytes.size) { i ->
-                            if (rawBytes[i] == '\r'.code.toByte()) '\n'.code.toByte() else rawBytes[i]
-                        }
-                        val echoBytes = ByteArrayOutputStream()
-                        for (b in rawBytes) {
-                            when (b) {
-                                '\r'.code.toByte(), '\n'.code.toByte() -> {
-                                    echoBytes.write('\r'.code)
-                                    echoBytes.write('\n'.code)
-                                }
-                                0x7f.toByte(), 0x08.toByte() -> {
-                                    echoBytes.write(byteArrayOf(0x08, ' '.code.toByte(), 0x08))
-                                }
-                                else -> echoBytes.write(b.toInt())
-                            }
-                        }
-                        val echoed = echoBytes.toByteArray()
-                        if (echoed.isNotEmpty()) {
-                            tab.parser.processBytes(echoed, echoed.size)
-                        }
-                        outStream.write(normalized)
-                        outStream.flush()
-                    }.let {}
+            tab.stdinSink = { rawBytes ->
+                // Translate PTY CR to LF for the pipe and echo locally.
+                val normalized = ByteArray(rawBytes.size) { i ->
+                    if (rawBytes[i] == '\r'.code.toByte()) '\n'.code.toByte() else rawBytes[i]
                 }
+                val echoed = localShellEcho(rawBytes)
+                if (echoed.isNotEmpty()) tab.parser.processBytes(echoed, echoed.size)
+                machineSessions.write(tabId, normalized)
             }
 
             val welcome = "\u001b[1;32m[Alpine Linux Bash runtime verified]\u001b[0m\r\n"
@@ -616,12 +609,9 @@ class SessionManager(
             tab.parser.processBytes(welcomeBytes, welcomeBytes.size)
 
             scope.launch(Dispatchers.IO) {
-                val buf = ByteArray(4096)
-                val ins = proc.inputStream
                 try {
-                    while (true) {
-                        val n = ins.read(buf)
-                        if (n <= 0) break
+                    shell.output.collect { buf ->
+                        val n = buf.size
                         // Normalize bare \n to \r\n for terminal display
                         val normalized = ByteArrayOutputStream(n * 2)
                         for (i in 0 until n) {
@@ -635,19 +625,36 @@ class SessionManager(
                         tab.parser.processBytes(chunk, chunk.size)
                         tab.appendTranscriptAsync(chunk, chunk.size)
                     }
-                } catch (_: Exception) {
+                } catch (_: java.io.IOException) {
                 } finally {
+                    machineSessions.close(tabId, shell)
                     tab.status = SshConnectionStatus.DISCONNECTED
                     refreshTabs()
                 }
             }
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             val msg = "\u001b[31mLocal shell error: ${err.message}\u001b[0m\r\n"
             val bytes = msg.toByteArray(Charsets.UTF_8)
             tab.parser.processBytes(bytes, bytes.size)
             tab.status = SshConnectionStatus.ERROR
             refreshTabs()
         }.let {}
+    }
+
+    private fun localShellEcho(bytes: ByteArray): ByteArray {
+        val echo = ByteArrayOutputStream()
+        for (byte in bytes) {
+            when (byte) {
+                '\r'.code.toByte(), '\n'.code.toByte() -> {
+                    echo.write('\r'.code)
+                    echo.write('\n'.code)
+                }
+                0x7f.toByte(), 0x08.toByte() -> echo.write(byteArrayOf(0x08, ' '.code.toByte(), 0x08))
+                else -> echo.write(byte.toInt())
+            }
+        }
+        return echo.toByteArray()
     }
 
     private fun failVaultConnection(tab: SessionTab, error: VaultError) {
@@ -664,6 +671,8 @@ class SessionManager(
         isReconnect: Boolean = false
     ) {
         scope.launch(Dispatchers.IO) {
+            if (tab.userInitiatedClose) return@launch
+            if (isReconnect) machineSessions.close(TabId(tab.id))
             val keyEntity = host.keyId?.let { database?.sshKeyDao()?.getKeyById(it) }
             val resolvedPrivKey = privateKeyPem ?: keyEntity?.let { key ->
                 val ciphertext = key.encryptedPrivateKey.ifEmpty {
@@ -674,6 +683,7 @@ class SessionManager(
             }
             val resolvedPubKey = publicKeyOpenSsh ?: keyEntity?.publicKey
 
+            val sshOutput = Channel<ByteArray>(Channel.RENDEZVOUS)
             val client = SshClientManager(
                 hostConfig = host,
                 privateKeyPem = resolvedPrivKey,
@@ -683,15 +693,7 @@ class SessionManager(
                     requestHostKeyVerification(promptDetails)
                 },
                 onDataReceived = { data, length ->
-                    // 1. Parse ANSI stream & mutate TerminalBuffer (updates buffer.versionFlow for Canvas)
-                    tab.parser.processBytes(data, length)
-                    // 2. Enqueue transcript logging asynchronously off the hot socket thread
-                    tab.appendTranscriptAsync(data, length)
-                    // 3. Only trigger top-level tab list recomposition if background tab unread badge changed
-                    if (_activeTabId.value != tab.id && !tab.hasUnreadOutput) {
-                        tab.hasUnreadOutput = true
-                        refreshTabs()
-                    }
+                    sshOutput.send(data.copyOf(length))
                 },
                 onChannelExit = { exitStatus, exitSignal ->
                     val banner = SshExitBannerFormatter.applyChannelExitToTerminal(
@@ -703,19 +705,18 @@ class SessionManager(
                     tab.appendTranscript(banner)
                 },
                 onStatusChanged = { newStatus, errorMsg ->
+                    if (newStatus == SshConnectionStatus.DISCONNECTED || newStatus == SshConnectionStatus.ERROR) sshOutput.close()
                     // If local 127.0.0.1:2222 Dropbear child drops JSch handshake under Android seccomp/SELinux,
                     // seamlessly attach the local Alpine Linux shell instead of looping on JSch errors.
-                    if (isLocalEmbeddedLinuxHost(host) &&
-                        newStatus == SshConnectionStatus.ERROR &&
-                        tab.localProcess == null &&
-                        !tab.userInitiatedClose
-                    ) {
+                    val needsLocalShell = isLocalEmbeddedLinuxHost(host) && !tab.localShellAttached && !tab.userInitiatedClose
+                    if (newStatus == SshConnectionStatus.ERROR && needsLocalShell) {
                         tab.reconnectJob?.cancel()
                         tab.reconnectController.cancelReconnect()
                         tab.sshClient = null
                         val ctx = appContext
                         if (ctx != null) {
                             scope.launch(Dispatchers.IO) {
+                                machineSessions.close(TabId(tab.id))
                                 val linuxManager = com.example.data.linux.EmbeddedLinuxManager.getInstance(ctx)
                                 attachDirectLocalShellToTab(tab, linuxManager)
                             }
@@ -799,12 +800,38 @@ class SessionManager(
             )
 
             val initDims = tab.requestedPtyDimensions
-            client.connect(
-                initialCols = initDims?.cols ?: tab.buffer.cols,
-                initialRows = initDims?.rows ?: tab.buffer.rows,
-                initialWidthPx = initDims?.widthPx ?: (tab.buffer.cols * 8),
-                initialHeightPx = initDims?.heightPx ?: (tab.buffer.rows * 16)
-            )
+            val tabId = TabId(tab.id)
+            val shell = machineSessions.open(
+                tabId,
+                SshMachineTransport(scope, client, sshOutput.receiveAsFlow()),
+                TerminalSize(
+                    columns = initDims?.cols ?: tab.buffer.cols,
+                    rows = initDims?.rows ?: tab.buffer.rows,
+                    widthPx = initDims?.widthPx ?: (tab.buffer.cols * 8),
+                    heightPx = initDims?.heightPx ?: (tab.buffer.rows * 16)
+                )
+            ).getOrNull() ?: return@launch
+            if (tab.userInitiatedClose) {
+                machineSessions.close(tabId, shell)
+                return@launch
+            }
+            tab.stdinSink = { bytes -> machineSessions.write(tabId, bytes) }
+            try {
+                shell.output.collect { bytes ->
+                    if (!tab.userInitiatedClose) handleSshOutput(tab, bytes)
+                }
+            } finally {
+                machineSessions.close(tabId, shell)
+            }
+        }
+    }
+
+    private fun handleSshOutput(tab: SessionTab, bytes: ByteArray) {
+        tab.parser.processBytes(bytes, bytes.size)
+        tab.appendTranscriptAsync(bytes, bytes.size)
+        if (_activeTabId.value != tab.id && !tab.hasUnreadOutput) {
+            tab.hasUnreadOutput = true
+            refreshTabs()
         }
     }
 
@@ -989,7 +1016,7 @@ class SessionManager(
         val tab = _tabs.value.find { it.id == tabId } ?: return
         tab.userInitiatedClose = true
         tab.buffer.oscState.onSessionDisconnected()
-        tab.sshClient?.disconnect()
+        scope.launch { machineSessions.close(TabId(tabId)) }
         tab.closeResources()
 
         val updated = _tabs.value.filter { it.id != tabId }
