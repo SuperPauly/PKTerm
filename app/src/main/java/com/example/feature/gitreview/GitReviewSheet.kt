@@ -1,4 +1,4 @@
-package com.example.ui.review
+package com.example.feature.gitreview
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -36,9 +36,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,296 +49,61 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.ssh.SessionManager
-import com.example.data.ssh.SessionTab
-import kotlinx.coroutines.launch
-
-data class GitStatusEntry(
-    val indexStatus: Char,
-    val workTreeStatus: Char,
-    val path: String,
-    val originalPath: String? = null
-) {
-    val isUntracked: Boolean
-        get() = indexStatus == '?' && workTreeStatus == '?'
-
-    val isStaged: Boolean
-        get() = indexStatus != ' ' && indexStatus != '?'
-
-    val isModifiedInWorkTree: Boolean
-        get() = workTreeStatus != ' ' && workTreeStatus != '?'
-
-    val statusCode: String
-        get() = "${indexStatus}$workTreeStatus".trim().ifEmpty { "M" }
-}
-
-enum class DiffLineType {
-    CONTEXT,
-    ADDITION,
-    DELETION
-}
-
-data class GitDiffLine(
-    val type: DiffLineType,
-    val content: String,
-    val oldLineNumber: Int? = null,
-    val newLineNumber: Int? = null
-)
-
-data class GitDiffHunk(
-    val header: String,
-    val oldStart: Int,
-    val oldCount: Int,
-    val newStart: Int,
-    val newCount: Int,
-    val lines: List<GitDiffLine>
-)
-
-data class GitDiffFile(
-    val oldPath: String,
-    val newPath: String,
-    val hunks: List<GitDiffHunk>
-) {
-    val displayPath: String
-        get() = newPath.removePrefix("b/").ifBlank { oldPath.removePrefix("a/") }
-
-    val additionsCount: Int
-        get() = hunks.sumOf { h -> h.lines.count { it.type == DiffLineType.ADDITION } }
-
-    val deletionsCount: Int
-        get() = hunks.sumOf { h -> h.lines.count { it.type == DiffLineType.DELETION } }
-}
-
-/**
- * Pure parser for `git status --porcelain=v1` and unified `git diff` output.
- */
-object GitReviewParser {
-    private val HUNK_HEADER_REGEX =
-        Regex("""^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@(.*)$""")
-
-    /**
-     * Parses `git status --porcelain=v1` output into structured [GitStatusEntry] items.
-     */
-    fun parsePorcelainStatus(rawOutput: String): List<GitStatusEntry> {
-        if (rawOutput.isBlank()) return emptyList()
-        val entries = ArrayList<GitStatusEntry>()
-        for (rawLine in rawOutput.lineSequence()) {
-            val line = rawLine.trimEnd('\r')
-            if (line.length < 3) continue
-            val x = line[0]
-            val y = line[1]
-            if (line[2] != ' ') continue
-            val rest = line.substring(3).trim()
-            if (rest.isEmpty()) continue
-
-            if ((x == 'R' || x == 'C' || y == 'R' || y == 'C') && rest.contains(" -> ")) {
-                val parts = rest.split(" -> ", limit = 2)
-                entries.add(
-                    GitStatusEntry(
-                        indexStatus = x,
-                        workTreeStatus = y,
-                        path = parts[1].trim().removeSurrounding("\""),
-                        originalPath = parts[0].trim().removeSurrounding("\"")
-                    )
-                )
-            } else {
-                entries.add(
-                    GitStatusEntry(
-                        indexStatus = x,
-                        workTreeStatus = y,
-                        path = rest.removeSurrounding("\"")
-                    )
-                )
-            }
-        }
-        return entries
-    }
-
-    /**
-     * Parses unified `git diff` output into structured [GitDiffFile]s and [GitDiffHunk]s.
-     */
-    fun parseUnifiedDiff(rawDiff: String): List<GitDiffFile> {
-        if (rawDiff.isBlank()) return emptyList()
-        val files = ArrayList<GitDiffFile>()
-        var currentOldPath = ""
-        var currentNewPath = ""
-        var currentHunks = ArrayList<GitDiffHunk>()
-
-        var activeHunkHeader: String? = null
-        var activeOldStart = 0
-        var activeOldCount = 0
-        var activeNewStart = 0
-        var activeNewCount = 0
-        var curOldLine = 0
-        var curNewLine = 0
-        var activeLines = ArrayList<GitDiffLine>()
-
-        fun flushHunk() {
-            val hdr = activeHunkHeader ?: return
-            currentHunks.add(
-                GitDiffHunk(
-                    header = hdr,
-                    oldStart = activeOldStart,
-                    oldCount = activeOldCount,
-                    newStart = activeNewStart,
-                    newCount = activeNewCount,
-                    lines = activeLines.toList()
-                )
-            )
-            activeHunkHeader = null
-            activeLines = ArrayList()
-        }
-
-        fun flushFile() {
-            flushHunk()
-            if (currentOldPath.isNotEmpty() || currentNewPath.isNotEmpty() || currentHunks.isNotEmpty()) {
-                files.add(
-                    GitDiffFile(
-                        oldPath = currentOldPath,
-                        newPath = currentNewPath,
-                        hunks = currentHunks.toList()
-                    )
-                )
-            }
-            currentOldPath = ""
-            currentNewPath = ""
-            currentHunks = ArrayList()
-        }
-
-        for (rawLine in rawDiff.lineSequence()) {
-            val line = rawLine.trimEnd('\r')
-            when {
-                line.startsWith("diff --git ") -> {
-                    flushFile()
-                    val tokens = line.removePrefix("diff --git ").trim().split(' ')
-                    if (tokens.size >= 2) {
-                        currentOldPath = tokens[0]
-                        currentNewPath = tokens[1]
-                    }
-                }
-                line.startsWith("--- ") && activeHunkHeader == null -> {
-                    currentOldPath = line.removePrefix("--- ").trim()
-                }
-                line.startsWith("+++ ") && activeHunkHeader == null -> {
-                    currentNewPath = line.removePrefix("+++ ").trim()
-                }
-                line.startsWith("@@ ") -> {
-                    flushHunk()
-                    val match = HUNK_HEADER_REGEX.find(line)
-                    if (match != null) {
-                        activeOldStart = match.groupValues[1].toIntOrNull() ?: 1
-                        activeOldCount = match.groupValues[2].toIntOrNull() ?: 1
-                        activeNewStart = match.groupValues[3].toIntOrNull() ?: 1
-                        activeNewCount = match.groupValues[4].toIntOrNull() ?: 1
-                        activeHunkHeader = line
-                        curOldLine = activeOldStart
-                        curNewLine = activeNewStart
-                    }
-                }
-                activeHunkHeader != null -> {
-                    when {
-                        line.startsWith("+") -> {
-                            activeLines.add(
-                                GitDiffLine(
-                                    type = DiffLineType.ADDITION,
-                                    content = line.substring(1),
-                                    oldLineNumber = null,
-                                    newLineNumber = curNewLine++
-                                )
-                            )
-                        }
-                        line.startsWith("-") -> {
-                            activeLines.add(
-                                GitDiffLine(
-                                    type = DiffLineType.DELETION,
-                                    content = line.substring(1),
-                                    oldLineNumber = curOldLine++,
-                                    newLineNumber = null
-                                )
-                            )
-                        }
-                        line.startsWith(" ") -> {
-                            activeLines.add(
-                                GitDiffLine(
-                                    type = DiffLineType.CONTEXT,
-                                    content = line.substring(1),
-                                    oldLineNumber = curOldLine++,
-                                    newLineNumber = curNewLine++
-                                )
-                            )
-                        }
-                        line.startsWith("\\ No newline") -> {
-                            // Ignore marker
-                        }
-                    }
-                }
-            }
-        }
-        flushFile()
-        return files
-    }
-}
+import com.example.core.contracts.Outcome
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GitReviewSheet(
-    sessionManager: SessionManager,
-    activeTab: SessionTab,
+    shell: GitReviewShell?,
+    cwd: String?,
+    targetLabel: String,
     onOpenInCodeEditor: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
+    var reviewState by remember(shell, cwd) { mutableStateOf(GitReviewState(loading = true)) }
+    var snapshot by remember(shell, cwd) { mutableStateOf(GitReviewSnapshot()) }
+    var refreshRequest by remember { mutableIntStateOf(0) }
 
-    val cwd = activeTab.buffer.oscState.snapshot.value.currentDir1337
-        ?: activeTab.buffer.oscState.snapshot.value.currentContext3008?.cwd
-
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var statusEntries by remember { mutableStateOf<List<GitStatusEntry>>(emptyList()) }
-    var diffFiles by remember { mutableStateOf<List<GitDiffFile>>(emptyList()) }
-
-    fun refreshGitState() {
-        val host = activeTab.host
-        if (host == null) {
-            errorMessage = "Connect to an SSH host to inspect remote git status and unified diffs."
-            return
+    LaunchedEffect(shell, cwd, refreshRequest) {
+        if (shell == null) {
+            reviewState = GitReviewReducer.reduce(reviewState, GitReviewEvent.Failed("Connect to an SSH host to inspect remote git status and unified diffs."))
+            return@LaunchedEffect
         }
-        isLoading = true
-        errorMessage = null
-        scope.launch {
-            try {
-                val cdPrefix = if (!cwd.isNullOrBlank()) {
-                    val escaped = cwd.replace("'", "'\\''")
-                    "cd '$escaped' 2>/dev/null && "
-                } else {
-                    ""
-                }
-                val statusResult = sessionManager.executeRemoteCommand(
-                    host = host,
-                    command = "${cdPrefix}git status --porcelain=v1"
-                )
-                val diffResult = sessionManager.executeRemoteCommand(
-                    host = host,
-                    command = "${cdPrefix}git diff HEAD"
-                )
-                statusEntries = GitReviewParser.parsePorcelainStatus(statusResult.stdout)
-                diffFiles = GitReviewParser.parseUnifiedDiff(diffResult.stdout)
-                if (!statusResult.isSuccess && statusEntries.isEmpty()) {
-                    errorMessage = statusResult.stderr.ifBlank { "Not a git repository or git command unavailable." }
-                }
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Failed to fetch git review state."
-            } finally {
-                isLoading = false
+        reviewState = GitReviewReducer.reduce(reviewState, GitReviewEvent.Refresh)
+        val event = when (val result = shell.load(cwd)) {
+            is Outcome.Err -> GitReviewEvent.Failed(result.error)
+            is Outcome.Ok -> {
+                snapshot = result.value
+                GitReviewEvent.Loaded
             }
         }
+        reviewState = GitReviewReducer.reduce(reviewState, event)
     }
 
-    LaunchedEffect(activeTab.id, cwd) {
-        refreshGitState()
-    }
+    GitReviewContent(reviewState, snapshot, targetLabel, { refreshRequest++ }, { path ->
+        val resolvedPath = when {
+            path.isEmpty() -> cwd.orEmpty().ifEmpty { "." }
+            !cwd.isNullOrBlank() && !path.startsWith("/") -> "${cwd.trimEnd('/')}/$path"
+            else -> path
+        }
+        onOpenInCodeEditor(resolvedPath)
+    }, onDismiss)
+}
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GitReviewContent(
+    state: GitReviewState,
+    snapshot: GitReviewSnapshot,
+    targetLabel: String,
+    onRefresh: () -> Unit,
+    onOpenInCodeEditor: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val errorMessage = state.error
+    val statusEntries = snapshot.status
+    val diffFiles = snapshot.diff
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -364,24 +129,21 @@ fun GitReviewSheet(
                         color = Color.White
                     )
                     Text(
-                        text = buildString {
-                            append(activeTab.title)
-                            if (!cwd.isNullOrBlank()) append(" • $cwd")
-                        },
+                        text = targetLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF38BDF8),
                         fontFamily = FontFamily.Monospace
                     )
                 }
                 IconButton(
-                    onClick = { refreshGitState() },
+                    onClick = onRefresh,
                     modifier = Modifier.testTag("git_review_refresh_button")
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh Git Status", tint = Color.White)
                 }
             }
 
-            if (isLoading) {
+            if (state.loading) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -401,12 +163,12 @@ fun GitReviewSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = errorMessage ?: "",
+                            text = errorMessage,
                             color = Color(0xFFF87171),
                             style = MaterialTheme.typography.bodySmall
                         )
                         OutlinedButton(
-                            onClick = { onOpenInCodeEditor(cwd ?: ".") },
+                            onClick = { onOpenInCodeEditor("") },
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -487,12 +249,7 @@ fun GitReviewSheet(
                                     }
                                     Button(
                                         onClick = {
-                                            val resolvedPath = if (!cwd.isNullOrBlank() && !entry.path.startsWith("/")) {
-                                                "${cwd.trimEnd('/')}/${entry.path}"
-                                            } else {
-                                                entry.path
-                                            }
-                                            onOpenInCodeEditor(resolvedPath)
+                                            onOpenInCodeEditor(entry.path)
                                             onDismiss()
                                         },
                                         modifier = Modifier

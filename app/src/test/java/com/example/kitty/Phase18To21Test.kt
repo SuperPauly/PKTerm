@@ -11,9 +11,9 @@ import com.example.data.agents.AgentRecordSource
 import com.example.data.agents.AgentRepository
 import com.example.data.db.AppDatabase
 import com.example.data.security.BiometricKeyGate
+import com.example.feature.gitreview.DiffLineType
+import com.example.feature.gitreview.GitReviewParser
 import com.example.ui.composer.PromptComposerFormatter
-import com.example.ui.review.DiffLineType
-import com.example.ui.review.GitReviewParser
 import com.example.ui.terminal.TerminalNotificationManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
