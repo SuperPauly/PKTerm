@@ -47,7 +47,6 @@ class ArchitectureBoundaryTest {
          * Emptied as screens migrate onto feature shells/contracts in P2–P4 (#22).
          */
         internal val LEGACY_UI_INFRA_ALLOWLIST: Set<String> = setOf(
-            "com.example.ui.connections.EditHostDialog.kt",
             "com.example.ui.connections.HostListScreen.kt",
             "com.example.ui.editor.FedCodeEditorScreen.kt",
             "com.example.ui.keys.EncryptedKeystoreVaultDialog.kt",
