@@ -45,10 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,7 +57,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.db.AppDatabase
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.SshConnectionStatus
 
@@ -69,7 +64,7 @@ import com.example.data.ssh.SshConnectionStatus
 @Composable
 fun AppMenuScreen(
     sessionManager: SessionManager,
-    database: AppDatabase? = null,
+    savedKeyCount: Int,
     onReturnToTerminal: () -> Unit,
     onNavigateToSftp: () -> Unit,
     onNavigateToSavedSessions: () -> Unit,
@@ -85,8 +80,6 @@ fun AppMenuScreen(
     modifier: Modifier = Modifier
 ) {
     val activeTab = sessionManager.getActiveTab()
-    val keys by database?.sshKeyDao()?.getAllKeys()?.collectAsState(initial = emptyList())
-        ?: remember { mutableStateOf(emptyList<com.example.data.model.SshKeyEntity>()) }
 
     Scaffold(
         topBar = {
@@ -270,7 +263,7 @@ fun AppMenuScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "${keys.size} key(s) • AES-256 Hardware TEE",
+                                    text = "$savedKeyCount key(s) • AES-256 Hardware TEE",
                                     fontSize = 11.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

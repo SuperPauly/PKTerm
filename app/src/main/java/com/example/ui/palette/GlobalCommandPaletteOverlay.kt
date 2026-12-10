@@ -71,6 +71,7 @@ import com.example.data.shortcuts.PaletteCategory
 import com.example.data.shortcuts.ShortcutEntry
 import com.example.data.shortcuts.ShortcutPayloadType
 import com.example.data.shortcuts.ShortcutsYamlManager
+import com.example.feature.palette.PaletteShell
 
 /**
  * VS Code-style Global Command Palette overlay:
@@ -102,11 +103,9 @@ fun GlobalCommandPaletteOverlay(
     val dismissInteractionSource = remember { MutableInteractionSource() }
     val cardInteractionSource = remember { MutableInteractionSource() }
 
-    // Filter entries across both In-App and In-Server scopes based on context and search query
-    val filteredEntries = remember(allShortcuts, isTerminalOpen, searchQuery) {
-        allShortcuts
-            .filter { it.isVisibleInContext(isTerminalOpen) }
-            .filter { it.matchesSearch(searchQuery) }
+    val palette = remember(allShortcuts) { PaletteShell(allShortcuts) }
+    val filteredEntries = remember(palette, isTerminalOpen, searchQuery) {
+        palette.search(searchQuery, isTerminalOpen)
     }
 
     LaunchedEffect(filteredEntries.size, searchQuery) {
@@ -119,7 +118,7 @@ fun GlobalCommandPaletteOverlay(
 
     LaunchedEffect(selectedIndex) {
         if (selectedIndex in filteredEntries.indices) {
-            runCatching { listState.animateScrollToItem(selectedIndex) }.let {}
+            listState.animateScrollToItem(selectedIndex)
         }
     }
 
