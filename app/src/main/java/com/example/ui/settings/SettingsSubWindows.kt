@@ -27,6 +27,7 @@ import com.example.data.security.BiometricKeyGate
 import com.example.data.shortcuts.CommandPaletteTriggerConfig
 import com.example.data.shortcuts.ShortcutsYamlManager
 import com.example.data.shortcuts.TouchGestureTrigger
+import com.example.feature.voice.VoiceShell
 import com.example.kitty.Osc9PolicyConfig
 import com.example.kitty.OscCommandPolicy
 import com.example.speech.AccelerationMode
@@ -37,7 +38,6 @@ import com.example.ui.terminal.TerminalNotificationConfig
 import com.example.ui.terminal.TerminalNotificationManager
 import com.example.ui.terminal.TerminalOscNotification
 import com.example.ui.terminal.TerminalSoundPlayer
-import com.example.ui.terminal.TerminalSpeechManager
 
 @Composable
 fun SettingsSubmenuNavigationCard(
@@ -846,12 +846,12 @@ fun SecurityAndPrivacySubWindow(
 @Composable
 fun AudioAndSpeechSubWindow(
     context: Context,
+    voiceShell: VoiceShell,
     theme: RainglowTheme,
     notifConfig: TerminalNotificationConfig
 ) {
-    val scope = rememberCoroutineScope()
-    val speechConfig by TerminalSpeechManager.configFlow.collectAsState()
-    val isSpeaking by TerminalSpeechManager.isSpeaking.collectAsState()
+    val speechConfig by voiceShell.config.collectAsState()
+    val isSpeaking by voiceShell.isSpeaking.collectAsState()
     var testSpeechInput by remember { mutableStateOf("SSH connection established. Kitty protocol ready.") }
     var speechStatusMessage by remember { mutableStateOf<String?>(null) }
 
@@ -958,7 +958,7 @@ fun AudioAndSpeechSubWindow(
                         FilterChip(
                             selected = speechConfig.accelerationMode == mode,
                             onClick = {
-                                TerminalSpeechManager.updateConfig(
+                                voiceShell.updateConfig(
                                     speechConfig.copy(accelerationMode = mode)
                                 )
                             },
@@ -976,7 +976,7 @@ fun AudioAndSpeechSubWindow(
                         FilterChip(
                             selected = speechConfig.corePreference == corePref,
                             onClick = {
-                                TerminalSpeechManager.updateConfig(
+                                voiceShell.updateConfig(
                                     speechConfig.copy(corePreference = corePref)
                                 )
                             },
@@ -1001,13 +1001,12 @@ fun AudioAndSpeechSubWindow(
                     Button(
                         onClick = {
                             if (isSpeaking) {
-                                TerminalSpeechManager.stopSpeaking()
+                                voiceShell.stopSpeaking()
                                 speechStatusMessage = "Speech synthesis stopped."
                             } else {
                                 speechStatusMessage = "Synthesizing 24 kHz PCM stream..."
-                                TerminalSpeechManager.speakStreamingText(
+                                voiceShell.speak(
                                     text = testSpeechInput,
-                                    scope = scope,
                                     onStart = { speechStatusMessage = "Speaking via LiteRT Phonon TTS..." },
                                     onFinish = { speechStatusMessage = "Playback complete." },
                                     onError = { err -> speechStatusMessage = "TTS info: ${err.message ?: "Model fallback"}" }

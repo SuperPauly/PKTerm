@@ -40,7 +40,6 @@ class ArchitectureBoundaryTest {
             "com.example.ui.terminal.OscNotificationMonitorService.Companion",
             "com.example.ui.terminal.TerminalFontManager",
             "com.example.ui.terminal.TerminalNotificationManager",
-            "com.example.ui.terminal.TerminalSpeechManager",
         )
 
         /**

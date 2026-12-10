@@ -28,13 +28,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.shortcuts.ShortcutsYamlManager
+import com.example.feature.voice.VoiceShell
 import com.example.kitty.CursorStyle
 import com.example.theme.RainglowTheme
 import com.example.theme.RainglowThemes
 import com.example.ui.terminal.TerminalFontManager
 import com.example.ui.terminal.TerminalFontSelectionSheet
 import com.example.ui.terminal.TerminalNotificationManager
-import com.example.ui.terminal.TerminalSpeechManager
 import com.example.ui.terminal.UiScalePreset
 
 enum class SettingsSubWindow(val title: String, val subtitle: String) {
@@ -63,7 +63,9 @@ enum class SettingsSubWindow(val title: String, val subtitle: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@Suppress("CyclomaticComplexMethod")
 fun SettingsScreen(
+    voiceShell: VoiceShell,
     currentTheme: RainglowTheme,
     onThemeChanged: (RainglowTheme) -> Unit,
     onOpenShortcutManager: () -> Unit = {},
@@ -92,7 +94,6 @@ fun SettingsScreen(
         TerminalFontManager.init(context)
         TerminalNotificationManager.init(context)
         ShortcutsYamlManager.init(context)
-        TerminalSpeechManager.init(context)
     }
 
     Scaffold(
@@ -633,6 +634,7 @@ fun SettingsScreen(
                 SettingsSubWindow.AUDIO_AND_SPEECH -> {
                     AudioAndSpeechSubWindow(
                         context = context,
+                        voiceShell = voiceShell,
                         theme = currentTheme,
                         notifConfig = notifConfig
                     )
