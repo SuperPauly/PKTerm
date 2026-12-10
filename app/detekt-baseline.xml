@@ -13,7 +13,7 @@
     <ID>ComplexCondition:EmbeddedLinuxManager.kt$EmbeddedLinuxManager$bytes[i + 8] != 0x00.toByte() || bytes[i + 9] != 0x00.toByte() || bytes[i + 10] != 0x80.toByte() || bytes[i + 11] != 0x12.toByte()</ID>
     <ID>ComplexCondition:GitReviewSheet.kt$GitReviewParser$(x == 'R' || x == 'C' || y == 'R' || y == 'C') &amp;&amp; rest.contains(" -&gt; ")</ID>
     <ID>ComplexCondition:KittyHardwareCanvas.kt$showCursorNow &amp;&amp; buffer.isCursorVisible &amp;&amp; buffer.scrollOffset == 0 &amp;&amp; totalRows &gt; 0 &amp;&amp; totalCols &gt; 0</ID>
-    <ID>ComplexCondition:MainActivity.kt$paletteTriggerConfig.topBarButtonEnabled &amp;&amp; (editingFilePath != null || (currentDestination != NavDestination.TERMINAL &amp;&amp; currentDestination != NavDestination.SETTINGS &amp;&amp; currentDestination != NavDestination.SAVED_SESSIONS))</ID>
+    <ID>ComplexCondition:VtNeoApp.kt$paletteTriggerConfig.topBarButtonEnabled &amp;&amp; (editingFilePath != null || (currentDestination != NavDestination.TERMINAL &amp;&amp; currentDestination != NavDestination.SETTINGS &amp;&amp; currentDestination != NavDestination.SAVED_SESSIONS))</ID>
     <ID>ComplexCondition:SessionManager.kt$SessionManager$host.keyId != null &amp;&amp; database != null &amp;&amp; (resolvedPrivKey == null || resolvedPubKey == null)</ID>
     <ID>ComplexCondition:SessionManager.kt$SessionManager$isLocalEmbeddedLinuxHost(host) &amp;&amp; newStatus == SshConnectionStatus.ERROR &amp;&amp; tab.localProcess == null &amp;&amp; !tab.userInitiatedClose</ID>
     <ID>ComplexCondition:SessionManager.kt$SessionManager$tab.buffer.oscState.snapshot.value.waitKey9.active &amp;&amp; (text.contains('\r') || text.contains('\n') || text.contains(' ') || text.contains('\u001b'))</ID>
@@ -113,7 +113,7 @@
     <ID>CyclomaticComplexMethod:KittyProtocol.kt$KittyProtocol$fun encodeKeyEvent( unicodeKey: Int, shift: Boolean = false, alt: Boolean = false, ctrl: Boolean = false, superKey: Boolean = false, eventType: Int = EVENT_KEY_PRESS, keyboardState: KeyboardState ): ByteArray</ID>
     <ID>CyclomaticComplexMethod:MacroManagerScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun MacroManagerScreen( database: AppDatabase, sessionManager: SessionManager, onNavigateBack: () -&gt; Unit, onExecuteShortcutEntry: ((ShortcutEntry) -&gt; Unit)? = null, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:MacroManagerScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable private fun CreateOrEditShortcutDialog( initialEntry: ShortcutEntry?, onSave: (ShortcutEntry) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
-    <ID>CyclomaticComplexMethod:MainActivity.kt$@Composable fun VtNeoApp( database: AppDatabase, initialSharedText: String? = null, initialFocusTabId: String? = null )</ID>
+    <ID>CyclomaticComplexMethod:VtNeoApp.kt$@Composable fun VtNeoApp( database: AppDatabase, initialSharedText: String? = null, initialFocusTabId: String? = null )</ID>
     <ID>CyclomaticComplexMethod:NerdFontGlyphRenderer.kt$NerdFontGlyphRenderer$fun drawGlyph( canvas: Canvas, ch: Char, xLeft: Float, yTop: Float, cellWidth: Float, cellHeight: Float, fgArgb: Int )</ID>
     <ID>CyclomaticComplexMethod:OrchestratorScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun OrchestratorScreen( sessionManager: SessionManager, agentRepository: AgentRepository = AgentRepository.shared, onOpenMenu: () -&gt; Unit, onNavigateToTerminalTab: (String) -&gt; Unit, onNavigateToAgents: () -&gt; Unit = {} )</ID>
     <ID>CyclomaticComplexMethod:PortForwardingSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun PortForwardingSheet( sessionManager: SessionManager, activeTab: SessionTab, onDismiss: () -&gt; Unit )</ID>
@@ -209,7 +209,7 @@
     <ID>FunctionNaming:MacroManagerScreen.kt$@Composable private fun YamlInspectAndPasteDialog( yamlContent: String, onApplyYaml: (String) -&gt; Unit, onShareYaml: () -&gt; Unit, onResetDefaults: () -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
     <ID>FunctionNaming:MacroManagerScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun MacroManagerScreen( database: AppDatabase, sessionManager: SessionManager, onNavigateBack: () -&gt; Unit, onExecuteShortcutEntry: ((ShortcutEntry) -&gt; Unit)? = null, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:MacroManagerScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable private fun CreateOrEditShortcutDialog( initialEntry: ShortcutEntry?, onSave: (ShortcutEntry) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
-    <ID>FunctionNaming:MainActivity.kt$@Composable fun VtNeoApp( database: AppDatabase, initialSharedText: String? = null, initialFocusTabId: String? = null )</ID>
+    <ID>FunctionNaming:VtNeoApp.kt$@Composable fun VtNeoApp( database: AppDatabase, initialSharedText: String? = null, initialFocusTabId: String? = null )</ID>
     <ID>FunctionNaming:MultitabBar.kt$@Composable fun MultitabBar( tabs: List&lt;SessionTab&gt;, activeTabId: String, onSelectTab: (String) -&gt; Unit, onCloseTab: (String) -&gt; Unit, onAddTab: () -&gt; Unit, onOpenMenu: () -&gt; Unit, onOpenThemeSelector: (String) -&gt; Unit, onRenameTab: (String) -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:MultitabBar.kt$@Composable private fun TabItem( tab: SessionTab, isActive: Boolean, onSelect: () -&gt; Unit, onClose: () -&gt; Unit, onOpenTheme: () -&gt; Unit, onRename: () -&gt; Unit )</ID>
     <ID>FunctionNaming:OrchestratorScreen.kt$@Composable private fun OrchestratorTreeNodeCard( record: AgentRecord, onFocusTab: () -&gt; Unit, onSendPrompt: () -&gt; Unit, onInterrupt: () -&gt; Unit, onRestart: () -&gt; Unit, onKill: () -&gt; Unit )</ID>
@@ -345,8 +345,8 @@
     <ID>LongMethod:MacroManagerScreen.kt$@Composable private fun ShortcutEntryCard( entry: ShortcutEntry, onTrigger: () -&gt; Unit, onToggleKeybar: (Boolean) -&gt; Unit, onEdit: () -&gt; Unit, onDelete: () -&gt; Unit )</ID>
     <ID>LongMethod:MacroManagerScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun MacroManagerScreen( database: AppDatabase, sessionManager: SessionManager, onNavigateBack: () -&gt; Unit, onExecuteShortcutEntry: ((ShortcutEntry) -&gt; Unit)? = null, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:MacroManagerScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable private fun CreateOrEditShortcutDialog( initialEntry: ShortcutEntry?, onSave: (ShortcutEntry) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
-    <ID>LongMethod:MainActivity.kt$@Composable fun VtNeoApp( database: AppDatabase, initialSharedText: String? = null, initialFocusTabId: String? = null )</ID>
-    <ID>LongMethod:MainActivity.kt$fun executeGlobalShortcutEntry(entry: ShortcutEntry)</ID>
+    <ID>LongMethod:VtNeoApp.kt$@Composable fun VtNeoApp( database: AppDatabase, initialSharedText: String? = null, initialFocusTabId: String? = null )</ID>
+    <ID>LongMethod:VtNeoApp.kt$fun executeGlobalShortcutEntry(entry: ShortcutEntry)</ID>
     <ID>LongMethod:MultitabBar.kt$@Composable private fun TabItem( tab: SessionTab, isActive: Boolean, onSelect: () -&gt; Unit, onClose: () -&gt; Unit, onOpenTheme: () -&gt; Unit, onRename: () -&gt; Unit )</ID>
     <ID>LongMethod:NerdFontGlyphRenderer.kt$NerdFontGlyphRenderer$fun drawGlyph( canvas: Canvas, ch: Char, xLeft: Float, yTop: Float, cellWidth: Float, cellHeight: Float, fgArgb: Int )</ID>
     <ID>LongMethod:OrchestratorScreen.kt$@Composable private fun OrchestratorTreeNodeCard( record: AgentRecord, onFocusTab: () -&gt; Unit, onSendPrompt: () -&gt; Unit, onInterrupt: () -&gt; Unit, onRestart: () -&gt; Unit, onKill: () -&gt; Unit )</ID>
@@ -488,7 +488,7 @@
     <ID>LoopWithTooManyJumpStatements:EmbeddedLinuxManager.kt$EmbeddedLinuxManager$while</ID>
     <ID>LoopWithTooManyJumpStatements:GitReviewSheet.kt$GitReviewParser$for</ID>
     <ID>LoopWithTooManyJumpStatements:KittyHardwareCanvas.kt$for</ID>
-    <ID>LoopWithTooManyJumpStatements:MainActivity.kt$while</ID>
+    <ID>LoopWithTooManyJumpStatements:VtNeoApp.kt$while</ID>
     <ID>LoopWithTooManyJumpStatements:ScrollbackSearchBar.kt$ScrollbackSearchEngine$for</ID>
     <ID>LoopWithTooManyJumpStatements:ShortcutsYamlManager.kt$ShortcutsYamlManager$for</ID>
     <ID>LoopWithTooManyJumpStatements:ShortcutsYamlManager.kt$ShortcutsYamlManager$while</ID>
@@ -818,8 +818,8 @@
     <ID>MagicNumber:MacroManagerScreen.kt$0xFF34D399</ID>
     <ID>MagicNumber:MacroManagerScreen.kt$0xFF38BDF8</ID>
     <ID>MagicNumber:MacroManagerScreen.kt$0xFFE2E8F0</ID>
-    <ID>MagicNumber:MainActivity.kt$110f</ID>
-    <ID>MagicNumber:MainActivity.kt$3</ID>
+    <ID>MagicNumber:VtNeoApp.kt$110f</ID>
+    <ID>MagicNumber:VtNeoApp.kt$3</ID>
     <ID>MagicNumber:MainActivity.kt$MainActivity$0.5f</ID>
     <ID>MagicNumber:MainActivity.kt$MainActivity$2.5f</ID>
     <ID>MagicNumber:MainActivity.kt$MainActivity$4.5f</ID>
@@ -2203,9 +2203,9 @@
     <ID>MaxLineLength:KittyHardwareCanvas.kt$buffer.scrollOffset = (buffer.scrollOffset + action.rowsDelta).coerceIn(0, maxOffset)</ID>
     <ID>MaxLineLength:MacroManagerScreen.kt$text = "Inspect, paste, or export your shortcuts.yml file (includes the full ANSI keycodes catalog and all searchable shortcuts)."</ID>
     <ID>MaxLineLength:MacroManagerScreen.kt$val resolvedScope = if (type == ShortcutPayloadType.ACTION) PaletteCategory.IN_APP else PaletteCategory.IN_SERVER</ID>
-    <ID>MaxLineLength:MainActivity.kt$(editingFilePath != null || (currentDestination != NavDestination.TERMINAL &amp;&amp; currentDestination != NavDestination.SETTINGS &amp;&amp; currentDestination != NavDestination.SAVED_SESSIONS))</ID>
-    <ID>MaxLineLength:MainActivity.kt$currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS</ID>
-    <ID>MaxLineLength:MainActivity.kt$}</ID>
+    <ID>MaxLineLength:VtNeoApp.kt$(editingFilePath != null || (currentDestination != NavDestination.TERMINAL &amp;&amp; currentDestination != NavDestination.SETTINGS &amp;&amp; currentDestination != NavDestination.SAVED_SESSIONS))</ID>
+    <ID>MaxLineLength:VtNeoApp.kt$currentDestination = if (tabs.isNotEmpty()) NavDestination.TERMINAL else NavDestination.SAVED_SESSIONS</ID>
+    <ID>MaxLineLength:VtNeoApp.kt$}</ID>
     <ID>MaxLineLength:OrchestratorScreen.kt$text = "Blocked: $blockedCount • Working: $workingCount • Done: $doneCount • Errors: $errorCount"</ID>
     <ID>MaxLineLength:OrchestratorScreen.kt$text = "Hierarchical agent and sub-agent trees (e.g. claude -&gt; claude/sub-1) across all connected hosts appear here."</ID>
     <ID>MaxLineLength:OrchestratorScreen.kt$text = "Target Host: ${rec.hostLabel}\nTarget Tab: ${rec.tabTitle}\nTarget Agent: ${rec.app} (${rec.id})"</ID>
@@ -2353,7 +2353,7 @@
     <ID>MaximumLineLength:KeyManagementScreen.kt$ </ID>
     <ID>MaximumLineLength:KittyHardwareCanvas.kt$ </ID>
     <ID>MaximumLineLength:MacroManagerScreen.kt$ </ID>
-    <ID>MaximumLineLength:MainActivity.kt$ </ID>
+    <ID>MaximumLineLength:VtNeoApp.kt$ </ID>
     <ID>MaximumLineLength:OrchestratorScreen.kt$ </ID>
     <ID>MaximumLineLength:Phase18To21Test.kt$Phase18To21Test$ </ID>
     <ID>MaximumLineLength:Phase1PtyStdinTermTest.kt$Phase1PtyStdinTermTest$ </ID>
@@ -2391,7 +2391,7 @@
     <ID>ModifierClickableOrder:GlobalCommandPaletteOverlay.kt$clickable( interactionSource = cardInteractionSource, indication = null, onClick = {} )</ID>
     <ID>ModifierMissing:AgentsScreen.kt$AgentsScreen</ID>
     <ID>ModifierMissing:GlobalCommandPaletteOverlay.kt$GlobalCommandPaletteOverlay</ID>
-    <ID>ModifierMissing:MainActivity.kt$VtNeoApp</ID>
+    <ID>ModifierMissing:VtNeoApp.kt$VtNeoApp</ID>
     <ID>ModifierMissing:OrchestratorScreen.kt$OrchestratorScreen</ID>
     <ID>ModifierMissing:SettingsScreen.kt$ColorDot</ID>
     <ID>ModifierMissing:SettingsScreen.kt$SettingsScreen</ID>
@@ -2414,7 +2414,7 @@
     <ID>ModifierNotUsedAtRoot:SavedSessionsScreen.kt$modifier = modifier .fillMaxSize() .padding(innerPadding) .padding(16.dp)</ID>
     <ID>ModifierWithoutDefault:TerminalScreen.kt$paneModifier</ID>
     <ID>MutableStateAutoboxing:FedCodeEditorScreen.kt$mutableStateOf(0)</ID>
-    <ID>MutableStateAutoboxing:MainActivity.kt$mutableStateOf(0)</ID>
+    <ID>MutableStateAutoboxing:VtNeoApp.kt$mutableStateOf(0)</ID>
     <ID>NestedBlockDepth:AgentRepository.kt$AgentRepository.Companion$fun buildRecordsForSnapshot( tabId: String, tabTitle: String, hostId: String = "local", hostLabel: String = "Local Session", snapshot: OscSessionSnapshot ): List&lt;AgentRecord&gt;</ID>
     <ID>NestedBlockDepth:AnsiParser.kt$AnsiParser$internal fun parseCsiParams(startIndex: Int, endIndex: Int = paramBuffer.length)</ID>
     <ID>NestedBlockDepth:AnsiParser.kt$AnsiParser$private fun executeCsi(cmd: Char)</ID>
