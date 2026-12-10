@@ -89,7 +89,7 @@
     <ID>CyclomaticComplexMethod:CodeLinter.kt$CodeLinter$private fun lintPython(content: String): List&lt;LintProblem&gt;</ID>
     <ID>CyclomaticComplexMethod:CodeLinter.kt$CodeLinter$private fun lintYaml(content: String): List&lt;LintProblem&gt;</ID>
     <ID>CyclomaticComplexMethod:CopyOutputSheet.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun CopyOutputSheet( buffer: TerminalBuffer, onDismiss: () -&gt; Unit )</ID>
-    <ID>CyclomaticComplexMethod:EditHostDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun EditHostDialog( initialHost: SshHost? = null, availableKeys: List&lt;SshKeyEntity&gt;, onSave: (SshHost) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:EditHostDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun EditHostDialog( vault: SshVaultShell, initialHost: SshHost? = null, availableKeys: List&lt;SshKeyEntity&gt;, onSave: (SshHost) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:EditSessionDialog.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun EditSessionDialog( initialSession: SavedSessionEntity? = null, availableKeys: List&lt;SshKeyEntity&gt;, isTestingConnection: Boolean = false, testMessage: String? = null, onTestConnection: (host: String, port: Int) -&gt; Unit, onSave: (SavedSessionEntity) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:EmbeddedLinuxManager.kt$EmbeddedLinuxManager$private fun extractTarPreservingSymlinks( archiveFile: File, isGzipped: Boolean, destRoot: File )</ID>
     <ID>CyclomaticComplexMethod:EmbeddedLinuxManager.kt$EmbeddedLinuxManager$private fun killOrphanedDropbearProcesses()</ID>

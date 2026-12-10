@@ -1,4 +1,4 @@
-package com.example.ui.connections
+package com.example.feature.sshvault
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,13 +39,13 @@ import com.example.core.contracts.getOrElse
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
-import com.example.data.security.KeystoreManager
 import com.example.theme.RainglowThemes
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditHostDialog(
+    vault: SshVaultShell,
     initialHost: SshHost? = null,
     availableKeys: List<SshKeyEntity>,
     onSave: (SshHost) -> Unit,
@@ -56,7 +56,7 @@ fun EditHostDialog(
     var port by remember { mutableIntStateOf(initialHost?.port ?: 22) }
     var username by remember { mutableStateOf(initialHost?.username ?: "root") }
     var authType by remember { mutableStateOf(initialHost?.authType ?: SshAuthType.PASSWORD) }
-    val initialSecret = remember(initialHost) { KeystoreManager.decrypt(initialHost?.encryptedSecret.orEmpty()) }
+    val initialSecret = remember(initialHost, vault) { vault.decrypt(initialHost?.encryptedSecret.orEmpty()) }
     var passwordOrPassphrase by remember(initialSecret) {
         mutableStateOf(when (initialSecret) {
             is Outcome.Ok -> initialSecret.value
@@ -65,7 +65,10 @@ fun EditHostDialog(
     }
     var saveError by remember(initialSecret) { mutableStateOf<String?>(null) }
     val initialSecretError = (initialSecret as? Outcome.Err)?.error
-    val needsReplacement = initialSecretError != null && passwordOrPassphrase.isEmpty()
+    val vaultState = SshVaultReducer.reduce(
+        SshVaultState(requiresReplacement = initialSecretError != null),
+        SshVaultEvent.SecretEdited(hasValue = passwordOrPassphrase.isNotBlank()),
+    )
     var selectedKeyId by remember { mutableStateOf(initialHost?.keyId ?: availableKeys.firstOrNull()?.id) }
     var selectedThemeId by remember { mutableStateOf(initialHost?.defaultThemeId ?: "aztec") }
     var startupCommand by remember { mutableStateOf(initialHost?.startupCommand ?: "") }
@@ -178,7 +181,7 @@ fun EditHostDialog(
                         ) {
                             val activeKey = availableKeys.find { it.id == selectedKeyId }
                             val activeKeyName = activeKey?.let {
-                                val ksTag = if (KeystoreManager.isKeystoreEncryptedEnvelope(it.encryptedPrivateKey)) " [Keystore AES-256]" else ""
+                                val ksTag = if (vault.isEncryptedEnvelope(it.encryptedPrivateKey)) " [Keystore AES-256]" else ""
                                 "${it.name}$ksTag"
                             } ?: "Select Key"
                             OutlinedTextField(
@@ -296,7 +299,7 @@ fun EditHostDialog(
                             isTestingHost = true
                             testHostMessage = "⏳ Testing TCP & SSH handshake to $cleanHost:$port..."
                             coroutineScope.launch {
-                                val res = com.example.data.ssh.SshService.testServerReachability(cleanHost, port)
+                                val res = vault.probe(cleanHost, port)
                                 testHostMessage = res.getOrElse { err ->
                                     err.message ?: "✗ Could not reach $cleanHost:$port"
                                 }
@@ -353,10 +356,10 @@ fun EditHostDialog(
         },
         confirmButton = {
             Button(
-                enabled = !needsReplacement,
+                enabled = vaultState.canSave,
                 onClick = {
                     if (host.isNotBlank()) {
-                        val encryptedSecret = KeystoreManager.encrypt(passwordOrPassphrase).getOrElse {
+                        val encryptedSecret = vault.encrypt(passwordOrPassphrase).getOrElse {
                             saveError = it.description
                             return@Button
                         }

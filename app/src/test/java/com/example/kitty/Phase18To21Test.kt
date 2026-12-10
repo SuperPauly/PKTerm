@@ -2,15 +2,18 @@ package com.example.kitty
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteQuery
+import com.example.core.contracts.AgentId
+import com.example.core.contracts.TabId
+import com.example.core.runtime.NotificationAction
+import com.example.core.runtime.NotificationActionBridge
 import com.example.data.agents.AgentRecord
 import com.example.data.agents.AgentRecordSource
 import com.example.data.agents.AgentRepository
 import com.example.data.db.AppDatabase
 import com.example.data.security.BiometricKeyGate
+import com.example.feature.gitreview.DiffLineType
+import com.example.feature.gitreview.GitReviewParser
 import com.example.ui.composer.PromptComposerFormatter
-import com.example.ui.review.DiffLineType
-import com.example.ui.review.GitReviewParser
-import com.example.ui.terminal.AgentNotificationActionReceiver
 import com.example.ui.terminal.TerminalNotificationManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -194,8 +197,6 @@ class Phase18To21Test {
     @Before
     fun setUp() {
         TerminalNotificationManager.resetDeduplicationState()
-        AgentNotificationActionReceiver.clearAllTokens()
-        AgentNotificationActionReceiver.testDispatchListener = null
         BiometricKeyGate.lockNow()
     }
 
@@ -438,6 +439,7 @@ class Phase18To21Test {
 
     @Test
     fun phase20_blockedTransitionWhileUnfocused_buildsNeedsYouNotificationAndSuppressesDuplicates() {
+        val actions = NotificationActionBridge { _, _, _ -> false }
         val blockedRecord = AgentRecord(
             tabId = "session-42",
             tabTitle = "claude-dev",
@@ -457,6 +459,7 @@ class Phase18To21Test {
         // First transition while unfocused -> builds Needs you notification targeting session-42
         val spec = TerminalNotificationManager.buildAdeNotificationSpecForTransition(
             record = blockedRecord,
+            actions = actions,
             isTabFocused = false,
             nowMs = 5_000L
         )
@@ -474,12 +477,16 @@ class Phase18To21Test {
         // Duplicate re-report of the identical state/payload is suppressed
         val duplicateSpec = TerminalNotificationManager.buildAdeNotificationSpecForTransition(
             record = blockedRecord,
+            actions = actions,
             isTabFocused = false,
             nowMs = 5_500L
         )
         assertNull(duplicateSpec)
 
-        // Legacy OSC 9 / 777 / 99 notifications on the same tab are deduplicated while OSC 7501 is active
+        assertLegacyNotificationsSuppressed()
+    }
+
+    private fun assertLegacyNotificationsSuppressed() {
         assertTrue(
             TerminalNotificationManager.shouldSuppressLegacyOscNotification(
                 oscCode = 9,
@@ -505,52 +512,19 @@ class Phase18To21Test {
 
     @Test
     fun phase20_agentNotificationActionReceiver_dispatchesOnlyToMatchingSessionIdAndValidToken() {
-        val dispatchedEvents = mutableListOf<Triple<String, String, String>>()
-        AgentNotificationActionReceiver.testDispatchListener = { sessionId, agentId, payload ->
-            dispatchedEvents.add(Triple(sessionId, agentId, payload))
+        val dispatchedEvents = mutableListOf<Triple<TabId, AgentId, NotificationAction>>()
+        val bridge = NotificationActionBridge { tabId, agentId, action ->
+            dispatchedEvents.add(Triple(tabId, agentId, action))
         }
-
-        val token = AgentNotificationActionReceiver.issueActionToken(
-            sessionId = "session-alpha",
-            agentId = "claude",
-            nowMs = 10_000L
-        )
-
-        // 1. Mismatched sessionId with valid token must be rejected
-        assertFalse(
-            AgentNotificationActionReceiver.handleActionPayload(
-                action = AgentNotificationActionReceiver.ACTION_AGENT_APPROVE,
-                sessionId = "session-beta",
-                agentId = "claude",
-                token = token,
-                nowMs = 10_500L
-            )
-        )
+        val tab = TabId("session-alpha")
+        val agent = AgentId("claude")
+        val action = NotificationAction.Approve
+        val token = bridge.issue(tab, agent, nowMs = 10_000L)
+        assertFalse(bridge.dispatch(TabId("session-beta"), agent, token, action, nowMs = 10_500L))
         assertTrue(dispatchedEvents.isEmpty())
-
-        // 2. Exact matching sessionId + agentId + token dispatches "y\r"
-        assertTrue(
-            AgentNotificationActionReceiver.handleActionPayload(
-                action = AgentNotificationActionReceiver.ACTION_AGENT_APPROVE,
-                sessionId = "session-alpha",
-                agentId = "claude",
-                token = token,
-                nowMs = 11_000L
-            )
-        )
-        assertEquals(1, dispatchedEvents.size)
-        assertEquals(Triple("session-alpha", "claude", "y\r"), dispatchedEvents.single())
-
-        // 3. Replaying the already-consumed token must be rejected
-        assertFalse(
-            AgentNotificationActionReceiver.handleActionPayload(
-                action = AgentNotificationActionReceiver.ACTION_AGENT_APPROVE,
-                sessionId = "session-alpha",
-                agentId = "claude",
-                token = token,
-                nowMs = 11_500L
-            )
-        )
+        assertTrue(bridge.dispatch(tab, agent, token, action, nowMs = 11_000L))
+        assertEquals(Triple(tab, agent, action), dispatchedEvents.single())
+        assertFalse(bridge.dispatch(tab, agent, token, action, nowMs = 11_500L))
         assertEquals(1, dispatchedEvents.size)
     }
 

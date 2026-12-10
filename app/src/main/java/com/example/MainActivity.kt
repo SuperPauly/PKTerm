@@ -75,7 +75,6 @@ import com.example.data.shortcuts.InAppActionId
 import com.example.data.shortcuts.ShortcutEntry
 import com.example.data.shortcuts.ShortcutsYamlManager
 import com.example.data.shortcuts.TouchGestureTrigger
-import com.example.data.ssh.SessionManager
 import com.example.data.storage.PreferencesStore
 import com.example.feature.palette.PaletteShell
 import com.example.feature.settings.SettingsShell
@@ -91,7 +90,6 @@ import com.example.ui.palette.GlobalCommandPaletteOverlay
 import com.example.ui.sessions.SavedSessionsScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.sftp.SftpExplorerScreen
-import com.example.ui.terminal.AgentNotificationActionReceiver
 import com.example.ui.terminal.TerminalCommandMenuOverlay
 import com.example.ui.terminal.TerminalFontManager
 import com.example.ui.terminal.TerminalNotificationManager
@@ -209,17 +207,10 @@ internal fun VtNeoApp(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sessionManager = remember { SessionManager(scope, database, context.applicationContext) }
+    val sessionManager = (context.applicationContext as PkTermApplication).sessionManager
     val settingsStore = remember { PreferencesStore.create(context, scope) }
     val voiceShell = remember { VoiceShell(context, scope, settingsStore) }
     val settingsShell = remember { SettingsShell(context, scope, settingsStore) }
-
-    DisposableEffect(sessionManager) {
-        AgentNotificationActionReceiver.registerSessionManager(sessionManager)
-        onDispose {
-            AgentNotificationActionReceiver.registerSessionManager(null)
-        }
-    }
 
     DisposableEffect(voiceShell) {
         onDispose { voiceShell.close() }

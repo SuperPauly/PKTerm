@@ -525,6 +525,13 @@ class EmbeddedLinuxManager(context: Context) {
         return builder.start()
     }
 
+    internal fun startCommand(request: com.example.core.contracts.ExecRequest): Process {
+        val command = buildProotCommand("/bin/sh", "-c", request.command, workingDirectory = request.workingDirectory ?: "/root")
+        val builder = ProcessBuilder(command).directory(rootfsDir)
+        configureProotEnvironment(builder.environment())
+        return builder.start()
+    }
+
     /**
      * Waits until `127.0.0.1:$port` accepts TCP connections AND responds with an `SSH-2.0-` banner.
      */
@@ -611,7 +618,7 @@ class EmbeddedLinuxManager(context: Context) {
         return proc != null && proc.isAlive
     }
 
-    private fun buildProotCommand(vararg guestCommand: String): List<String> = buildList {
+    private fun buildProotCommand(vararg guestCommand: String, workingDirectory: String = "/root"): List<String> = buildList {
         add(prootBin.absolutePath)
         add("--link2symlink")
         add("-0")
@@ -628,7 +635,7 @@ class EmbeddedLinuxManager(context: Context) {
             add("${busyboxBin.absolutePath}:/bin/busybox")
         }
         add("-w")
-        add("/root")
+        add(workingDirectory)
         addAll(guestCommand)
     }
 
