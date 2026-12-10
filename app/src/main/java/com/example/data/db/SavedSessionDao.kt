@@ -15,19 +15,19 @@ import kotlinx.coroutines.flow.Flow
  */
 @Dao
 interface SavedSessionDao {
-    @Query("SELECT * FROM saved_sessions ORDER BY isFavorite DESC, lastConnectedAt DESC, name ASC")
+    @Query("SELECT * FROM machine_profiles ORDER BY isFavorite DESC, lastConnectedAt DESC, name ASC")
     fun getAllSessions(): Flow<List<SavedSessionEntity>>
 
-    @Query("SELECT * FROM saved_sessions WHERE id = :id")
+    @Query("SELECT * FROM machine_profiles WHERE id = :id")
     suspend fun getSessionById(id: String): SavedSessionEntity?
 
-    @Query("SELECT * FROM saved_sessions WHERE isFavorite = 1 ORDER BY lastConnectedAt DESC")
+    @Query("SELECT * FROM machine_profiles WHERE isFavorite = 1 ORDER BY lastConnectedAt DESC")
     fun getFavoriteSessions(): Flow<List<SavedSessionEntity>>
 
-    @Query("SELECT * FROM saved_sessions WHERE groupTag = :group ORDER BY name ASC")
+    @Query("SELECT * FROM machine_profiles WHERE groupTag = :group ORDER BY name ASC")
     fun getSessionsByGroup(group: String): Flow<List<SavedSessionEntity>>
 
-    @Query("SELECT DISTINCT groupTag FROM saved_sessions WHERE groupTag != '' ORDER BY groupTag ASC")
+    @Query("SELECT DISTINCT groupTag FROM machine_profiles WHERE groupTag != '' ORDER BY groupTag ASC")
     fun getAllGroups(): Flow<List<String>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -39,20 +39,20 @@ interface SavedSessionDao {
     @Delete
     suspend fun deleteSession(session: SavedSessionEntity)
 
-    @Query("UPDATE saved_sessions SET lastConnectedAt = :timestamp WHERE id = :id")
+    @Query("UPDATE machine_profiles SET lastConnectedAt = :timestamp WHERE id = :id")
     suspend fun updateLastConnected(id: String, timestamp: Long)
 
-    @Query("UPDATE saved_sessions SET isFavorite = :isFavorite WHERE id = :id")
+    @Query("UPDATE machine_profiles SET isFavorite = :isFavorite WHERE id = :id")
     suspend fun updateFavorite(id: String, isFavorite: Boolean)
 
-    @Query("SELECT COUNT(*) FROM saved_sessions")
+    @Query("SELECT COUNT(*) FROM machine_profiles")
     suspend fun getCount(): Int
 
     @Query(
-        "SELECT * FROM saved_sessions WHERE name LIKE '%' || :query || '%' OR host LIKE '%' || :query || '%' OR username LIKE '%' || :query || '%' ORDER BY name ASC"
+        "SELECT * FROM machine_profiles WHERE name LIKE '%' || :query || '%' OR host LIKE '%' || :query || '%' OR username LIKE '%' || :query || '%' ORDER BY name ASC"
     )
     fun searchSessions(query: String): Flow<List<SavedSessionEntity>>
 
-    @Query("DELETE FROM saved_sessions WHERE host IN (:hosts) OR name IN (:names)")
+    @Query("DELETE FROM machine_profiles WHERE host IN (:hosts) OR name IN (:names)")
     suspend fun purgeMockSessions(hosts: List<String>, names: List<String>)
 }
