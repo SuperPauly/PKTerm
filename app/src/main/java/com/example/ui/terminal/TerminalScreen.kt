@@ -2590,13 +2590,14 @@ fun TerminalScreen(
 
     // Phase 21 Git Review Surface Modal Sheet
     if (showGitReviewSheet && activeTab != null) {
-        com.example.ui.review.GitReviewSheet(
-            sessionManager = sessionManager,
-            activeTab = activeTab,
+        com.example.feature.gitreview.GitReviewSheet(
+            shell = null,
+            cwd = null,
+            targetLabel = activeTab.title,
             onOpenInCodeEditor = { filePath ->
                 onOpenEditorWithPath(filePath)
             },
-            onDismiss = { showGitReviewSheet = false }
+            onDismiss = { showGitReviewSheet = false },
         )
     }
 
