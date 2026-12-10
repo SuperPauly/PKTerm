@@ -34,7 +34,6 @@ class ArchitectureBoundaryTest {
             "com.example.data.security.BiometricKeyGate",
             "com.example.data.shortcuts.ShortcutsYamlManager",
             "com.example.data.ssh.SshKeepAliveService.Companion",
-            "com.example.ui.terminal.AgentNotificationActionReceiver.Companion",
             "com.example.ui.terminal.OscNotificationMonitorService.Companion",
             "com.example.ui.terminal.TerminalFontManager",
             "com.example.ui.terminal.TerminalNotificationManager",
