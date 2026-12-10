@@ -103,6 +103,7 @@ import com.example.core.terminal.TerminalSelectionRange
 import com.example.data.db.AppDatabase
 import com.example.data.model.MacroStepType
 import com.example.data.ssh.SessionManager
+import com.example.feature.terminal.ScrollbackSearchBar
 import com.example.feature.voice.VoiceShell
 import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
