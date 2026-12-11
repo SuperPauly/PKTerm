@@ -51,7 +51,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -114,6 +113,7 @@ import com.example.feature.terminal.TerminalModifierLatches
 import com.example.feature.terminal.TerminalMultilinePasteDialog
 import com.example.feature.terminal.TerminalOsc52ReadBanner
 import com.example.feature.terminal.TerminalPaneContent
+import com.example.feature.terminal.TerminalRenameDialog
 import com.example.feature.terminal.TerminalScrollbackSearch
 import com.example.feature.terminal.TerminalScrollbackSearchState
 import com.example.feature.terminal.cycleSplitPane
@@ -121,6 +121,7 @@ import com.example.feature.terminal.decodeTerminalImeInput
 import com.example.feature.terminal.matchesTerminalImeShortcut
 import com.example.feature.terminal.matchesTerminalKeybarShortcut
 import com.example.feature.terminal.multilinePastePreview
+import com.example.feature.terminal.terminalRenamedTitle
 import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
@@ -1790,12 +1791,7 @@ internal fun TerminalContent(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Button(
-                                        onClick = {
-                                            val newTab = sessionManager.duplicateTab(activeTab.id)
-                                                ?: sessionManager.createTestingSession("${activeTab.title} (2)", activeTab.theme)
-                                            secondarySplitTabId = newTab.id
-                                            sessionManager.selectTab(activeTab.id)
-                                        },
+                                        onClick = { secondarySplitTabId = terminalShell.openSecondSplitTab(sessionManager, activeTab) },
                                         modifier = Modifier.testTag("split_pane_open_second_tab_button")
                                     ) {
                                         Text("Open Second Split Tab", fontSize = 11.sp)
@@ -2295,35 +2291,14 @@ internal fun TerminalContent(
 
     // Rename Tab Dialog
     if (showRenameDialog && activeTab != null) {
-        AlertDialog(
-            onDismissRequest = { showRenameDialog = false },
-            title = { Text("Rename Tab") },
-            text = {
-                OutlinedTextField(
-                    value = renameInputText,
-                    onValueChange = { renameInputText = it },
-                    label = { Text("Tab Title") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+        TerminalRenameDialog(
+            title = renameInputText,
+            onTitleChange = { renameInputText = it },
+            onSave = {
+                terminalRenamedTitle(renameInputText)?.let { sessionManager.renameTab(activeTab.id, it) }
+                showRenameDialog = false
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (renameInputText.isNotBlank()) {
-                            sessionManager.renameTab(activeTab.id, renameInputText.trim())
-                        }
-                        showRenameDialog = false
-                    }
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) {
-                    Text("Cancel")
-                }
-            }
+            onCancel = { showRenameDialog = false },
         )
     }
 

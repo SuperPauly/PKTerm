@@ -17,6 +17,14 @@ class TerminalShell {
         }
     }
 
+    /** Duplicates the active tab (or opens a fresh session) for the empty split pane and returns its id. */
+    internal fun openSecondSplitTab(sessions: SessionManager, active: SessionTab): String {
+        val tab = sessions.duplicateTab(active.id)
+            ?: sessions.createTestingSession("${active.title} (2)", active.theme)
+        sessions.selectTab(active.id)
+        return tab.id
+    }
+
     internal fun reconnectBanner(
         sessions: SessionManager,
         tab: SessionTab,
