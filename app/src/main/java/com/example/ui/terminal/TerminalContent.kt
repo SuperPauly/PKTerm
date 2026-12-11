@@ -205,12 +205,12 @@ internal fun TerminalContent(
     LaunchedEffect(Unit) {
         TerminalFontManager.init(context)
         TerminalNotificationManager.init(context)
-        com.example.data.shortcuts.ShortcutsYamlManager.init(context)
+        (context.applicationContext as com.example.PkTermApplication).shortcutsStore.init(context)
     }
     val typographyConfig by TerminalFontManager.configFlow.collectAsState()
     val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
-    val paletteTriggerConfig by com.example.data.shortcuts.ShortcutsYamlManager.triggerConfigFlow.collectAsState()
-    val yamlShortcuts by com.example.data.shortcuts.ShortcutsYamlManager.shortcutsFlow.collectAsState()
+    val paletteTriggerConfig by (context.applicationContext as com.example.PkTermApplication).shortcutsStore.triggerConfigFlow.collectAsState()
+    val yamlShortcuts by (context.applicationContext as com.example.PkTermApplication).shortcutsStore.shortcutsFlow.collectAsState()
     val palette = remember(yamlShortcuts) { com.example.feature.palette.PaletteShell(yamlShortcuts) }
     val latestInAppAlert by TerminalNotificationManager.latestInAppAlert.collectAsState()
 

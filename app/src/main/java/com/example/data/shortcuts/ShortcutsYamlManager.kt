@@ -5,9 +5,6 @@ import android.util.AtomicFile
 import android.util.Log
 import androidx.compose.ui.input.key.Key
 import androidx.core.util.writeText
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.util.UUID
 
@@ -965,38 +962,9 @@ object ShortcutsYamlManager {
         )
     )
 
-    private val _shortcutsFlow = MutableStateFlow<List<ShortcutEntry>>(defaultShortcuts)
-    val shortcutsFlow: StateFlow<List<ShortcutEntry>> = _shortcutsFlow.asStateFlow()
-
-    private val _triggerConfigFlow = MutableStateFlow(CommandPaletteTriggerConfig())
-    val triggerConfigFlow: StateFlow<CommandPaletteTriggerConfig> = _triggerConfigFlow.asStateFlow()
-
-    @Volatile
-    private var initialized = false
-
-    fun init(context: Context?) {
-        if (context == null) return
-        _triggerConfigFlow.value = loadTriggerConfig(context)
-        val file = getShortcutsYamlFile(context)
-        if (!file.exists()) {
-            persistShortcuts(context, defaultShortcuts)
-            _shortcutsFlow.value = defaultShortcuts
-        } else {
-            val parsed = runCatching {
-                parseFromYaml(file.readText(Charsets.UTF_8))
-            }.getOrNull()?.takeIf { it.isNotEmpty() } ?: defaultShortcuts
-            val migrated = parsed.filterNot(::isLegacyTmuxSplitRight)
-            if (migrated.size != parsed.size) {
-                persistShortcuts(context, migrated)
-            }
-            _shortcutsFlow.value = migrated
-        }
-        initialized = true
-    }
-
     fun getShortcutsYamlFile(context: Context): File = File(context.filesDir, SHORTCUTS_YAML_FILENAME)
 
-    private fun isLegacyTmuxSplitRight(entry: ShortcutEntry): Boolean =
+    internal fun isLegacyTmuxSplitRight(entry: ShortcutEntry): Boolean =
         entry.id == "tmux_split_right" &&
             entry.name == "Split Right" &&
             entry.description == "Create side-by-side tmux pane" &&
@@ -1007,39 +975,7 @@ object ShortcutsYamlManager {
             !entry.pinToKeybar &&
             entry.terminalOnly
 
-    fun updateTriggerConfig(
-        context: Context?,
-        keyboardShortcutEnabled: Boolean? = null,
-        requiresCtrl: Boolean? = null,
-        requiresAlt: Boolean? = null,
-        requiresShift: Boolean? = null,
-        shortcutKey: String? = null,
-        touchGestureEnabled: Boolean? = null,
-        touchGestureType: TouchGestureTrigger? = null,
-        floatingButtonEnabled: Boolean? = null,
-        topBarButtonEnabled: Boolean? = null,
-        keybarButtonEnabled: Boolean? = null
-    ) {
-        val current = _triggerConfigFlow.value
-        val updated = current.copy(
-            keyboardShortcutEnabled = keyboardShortcutEnabled ?: current.keyboardShortcutEnabled,
-            requiresCtrl = requiresCtrl ?: current.requiresCtrl,
-            requiresAlt = requiresAlt ?: current.requiresAlt,
-            requiresShift = requiresShift ?: current.requiresShift,
-            shortcutKey = shortcutKey?.trim()?.uppercase()?.ifEmpty { "P" } ?: current.shortcutKey,
-            touchGestureEnabled = touchGestureEnabled ?: current.touchGestureEnabled,
-            touchGestureType = touchGestureType ?: current.touchGestureType,
-            floatingButtonEnabled = floatingButtonEnabled ?: current.floatingButtonEnabled,
-            topBarButtonEnabled = topBarButtonEnabled ?: current.topBarButtonEnabled,
-            keybarButtonEnabled = keybarButtonEnabled ?: current.keybarButtonEnabled
-        )
-        _triggerConfigFlow.value = updated
-        if (context != null) {
-            saveTriggerConfig(context, updated)
-        }
-    }
-
-    private fun loadTriggerConfig(context: Context): CommandPaletteTriggerConfig {
+    internal fun loadTriggerConfig(context: Context): CommandPaletteTriggerConfig {
         val prefs = context.getSharedPreferences(TRIGGER_PREFS_NAME, Context.MODE_PRIVATE)
         return CommandPaletteTriggerConfig(
             keyboardShortcutEnabled = prefs.getBoolean("kb_enabled", true),
@@ -1057,7 +993,7 @@ object ShortcutsYamlManager {
         )
     }
 
-    private fun saveTriggerConfig(context: Context, config: CommandPaletteTriggerConfig) {
+    internal fun saveTriggerConfig(context: Context, config: CommandPaletteTriggerConfig) {
         context.getSharedPreferences(TRIGGER_PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean("kb_enabled", config.keyboardShortcutEnabled)
@@ -1073,66 +1009,7 @@ object ShortcutsYamlManager {
             .apply()
     }
 
-    /**
-     * Adds or updates a single shortcut entry and persists `shortcuts.yml`.
-     */
-    fun upsertShortcut(context: Context?, entry: ShortcutEntry) {
-        val current = _shortcutsFlow.value.toMutableList()
-        val existingIdx = current.indexOfFirst { it.id == entry.id }
-        if (existingIdx >= 0) {
-            current[existingIdx] = entry
-        } else {
-            current.add(0, entry)
-        }
-        _shortcutsFlow.value = current
-        persistShortcuts(context, current)
-    }
-
-    /**
-     * Deletes a shortcut entry by ID and persists `shortcuts.yml`.
-     */
-    fun deleteShortcut(context: Context?, id: String) {
-        val updated = _shortcutsFlow.value.filterNot { it.id == id }
-        _shortcutsFlow.value = updated
-        persistShortcuts(context, updated)
-    }
-
-    /**
-     * Toggles whether a shortcut is pinned to the terminal keybar above the keyboard.
-     */
-    fun setPinnedToKeybar(context: Context?, id: String, pinned: Boolean) {
-        val updated = _shortcutsFlow.value.map {
-            if (it.id == id) it.copy(pinToKeybar = pinned) else it
-        }
-        _shortcutsFlow.value = updated
-        persistShortcuts(context, updated)
-    }
-
-    /**
-     * Resets `shortcuts.yml` back to the built-in default catalog.
-     */
-    fun resetToDefaults(context: Context?) {
-        _shortcutsFlow.value = defaultShortcuts
-        persistShortcuts(context, defaultShortcuts)
-    }
-
-    /**
-     * Imports a YAML string into `shortcuts.yml`, returning the number of imported entries.
-     */
-    fun importYamlString(context: Context?, yamlContent: String): Result<Int> = runCatching {
-        val parsed = parseFromYaml(yamlContent)
-        require(parsed.isNotEmpty()) { "No valid shortcut entries found in YAML." }
-        _shortcutsFlow.value = parsed
-        persistShortcuts(context, parsed)
-        parsed.size
-    }
-
-    /**
-     * Exports the current `shortcuts.yml` content including the full ANSI keycode reference dictionary.
-     */
-    fun exportYamlString(): String = serializeToYaml(_shortcutsFlow.value)
-
-    private fun persistShortcuts(context: Context?, entries: List<ShortcutEntry>) {
+    internal fun persistShortcuts(context: Context?, entries: List<ShortcutEntry>) {
         if (context == null) return
         val file = getShortcutsYamlFile(context)
         val yaml = serializeToYaml(entries)
@@ -1265,18 +1142,15 @@ object ShortcutsYamlManager {
         alt: Boolean,
         shift: Boolean,
         isTerminalOpen: Boolean,
-        entries: List<ShortcutEntry> = _shortcutsFlow.value
+        entries: List<ShortcutEntry> = emptyList()
     ): ShortcutEntry? {
         if (!ctrl && !alt) return null
-        for (entry in entries) {
-            if (!entry.isVisibleInContext(isTerminalOpen)) continue
+        return entries.firstOrNull { entry ->
             val chord = entry.shortcut.trim()
-            if (chord.isEmpty()) continue
-            if (matchesShortcutChordString(chord, key, ctrl, alt, shift)) {
-                return entry
-            }
+            entry.isVisibleInContext(isTerminalOpen) &&
+                chord.isNotEmpty() &&
+                matchesShortcutChordString(chord, key, ctrl, alt, shift)
         }
-        return null
     }
 
     fun matchesShortcutChordString(

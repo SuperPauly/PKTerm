@@ -1079,12 +1079,5 @@ class EmbeddedLinuxManager(context: Context) {
         const val ROOTFS_TAR_FALLBACK_ASSET_NAME = "alpine-minirootfs.tar"
         const val ALPINE_MINIROOTFS_CDN_URL =
             "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/alpine-minirootfs-3.20.3-aarch64.tar.gz"
-
-        @Volatile
-        private var instance: EmbeddedLinuxManager? = null
-
-        fun getInstance(context: Context): EmbeddedLinuxManager = instance ?: synchronized(this) {
-            instance ?: EmbeddedLinuxManager(context.applicationContext).also { instance = it }
-        }
     }
 }
