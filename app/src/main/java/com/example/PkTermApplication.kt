@@ -9,6 +9,8 @@ import com.example.core.runtime.buildAppContributions
 import com.example.data.agents.AgentRepository
 import com.example.data.db.AppDatabase
 import com.example.data.ssh.SessionManager
+import com.example.feature.gitreview.GitReviewPlugin
+import com.example.feature.sshvault.SshVaultPlugin
 import com.example.feature.terminal.TerminalPlugin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,10 +20,11 @@ class PkTermApplication : Application() {
     private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val machineSessions = MachineSessionHub(sessionScope)
 
-    val registry: AppRegistry = buildAppContributions(listOf(TerminalPlugin))
+    val registry: AppRegistry = buildAppContributions(listOf(TerminalPlugin, GitReviewPlugin, SshVaultPlugin))
 
+    val database: AppDatabase by lazy { AppDatabase.create(this) }
     val sessionManager: SessionManager by lazy {
-        SessionManager(sessionScope, AppDatabase.getDatabase(this), this, machineSessions)
+        SessionManager(sessionScope, database, this, machineSessions)
     }
 
     val notificationActions = NotificationActionBridge { tab, agent, action ->

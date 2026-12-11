@@ -34,9 +34,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun promptHistoryStore(): PromptHistoryDao
 
     companion object {
-        @Volatile
-        private var INSTANCE: AppDatabase? = null
-
         private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean {
             db.query("PRAGMA table_info(`$table`)").use { cursor ->
                 val nameIndex = cursor.getColumnIndex("name")
@@ -181,16 +178,12 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        fun getDatabase(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
-            val instance = Room.databaseBuilder(
-                context.applicationContext,
-                AppDatabase::class.java,
-                "vtneo_database"
-            )
-                .addMigrations(*ALL_MIGRATIONS)
-                .build()
-            INSTANCE = instance
-            instance
-        }
+        fun create(context: Context): AppDatabase = Room.databaseBuilder(
+            context.applicationContext,
+            AppDatabase::class.java,
+            "vtneo_database"
+        )
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
     }
 }

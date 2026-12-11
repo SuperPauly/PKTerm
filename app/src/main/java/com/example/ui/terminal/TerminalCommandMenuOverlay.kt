@@ -64,7 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
-import com.example.data.db.AppDatabase
+import com.example.PkTermApplication
 import com.example.feature.voice.VoiceShell
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
@@ -163,7 +163,7 @@ fun TerminalCommandMenuOverlay(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboardManager = LocalClipboardManager.current
-    val db = remember { AppDatabase.getDatabase(context) }
+    val db = (context.applicationContext as PkTermApplication).database
     val savedMacros by db.macroDao().getAllMacros().collectAsState(initial = emptyList())
 
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }

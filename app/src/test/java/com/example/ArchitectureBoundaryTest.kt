@@ -29,7 +29,6 @@ class ArchitectureBoundaryTest {
          * Remove each entry as its phase migrates state into scoped containers/runtime (P1–P4).
          */
         internal val LEGACY_MUTABLE_SINGLETON_ALLOWLIST: Set<String> = setOf(
-            "com.example.data.db.AppDatabase.Companion",
             "com.example.data.linux.EmbeddedLinuxManager.Companion",
             "com.example.data.security.BiometricKeyGate",
             "com.example.data.shortcuts.ShortcutsYamlManager",
