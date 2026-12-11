@@ -9,7 +9,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import com.example.data.db.AppDatabase
 import com.example.data.security.BiometricKeyGate
 import com.example.ui.terminal.TerminalFontManager
 import com.example.ui.terminal.TerminalNotificationManager
@@ -22,7 +21,7 @@ class MainActivity : ComponentActivity() {
         configureAppCheck(this, intent)
         enableEdgeToEdge()
 
-        val database = AppDatabase.getDatabase(applicationContext)
+        val database = (application as PkTermApplication).database
         TerminalFontManager.init(applicationContext)
         TerminalNotificationManager.init(applicationContext)
 

@@ -271,7 +271,7 @@ class ExampleRobolectricTest {
     @Test
     fun `verify database starts completely clean with zero mock connections`() = kotlinx.coroutines.runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val database = com.example.data.db.AppDatabase.getDatabase(context)
+        val database = ApplicationProvider.getApplicationContext<PkTermApplication>().database
 
         val repository = com.example.data.repository.SavedSessionRepository(
             sessionDao = database.savedSessionDao(),
@@ -288,7 +288,7 @@ class ExampleRobolectricTest {
     @Test
     fun `verify encrypted client key generation and Keystore AES-256 storage`() = kotlinx.coroutines.runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val database = com.example.data.db.AppDatabase.getDatabase(context)
+        val database = ApplicationProvider.getApplicationContext<PkTermApplication>().database
         val vault = testVault()
 
         // Generate RSA-2048 client keypair
@@ -336,7 +336,7 @@ class ExampleRobolectricTest {
     @Test
     fun `verify both saved sessions and ssh hosts tables are strictly clean of connections`() = kotlinx.coroutines.runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val database = com.example.data.db.AppDatabase.getDatabase(context)
+        val database = ApplicationProvider.getApplicationContext<PkTermApplication>().database
 
         val repository = com.example.data.repository.SavedSessionRepository(
             sessionDao = database.savedSessionDao(),
@@ -355,7 +355,7 @@ class ExampleRobolectricTest {
     @Test
     fun `verify key import with passphrase encryption and decryption roundtrip`() = kotlinx.coroutines.runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val database = com.example.data.db.AppDatabase.getDatabase(context)
+        val database = ApplicationProvider.getApplicationContext<PkTermApplication>().database
 
         val samplePem = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABlwAAAAdzc2gtcn\n-----END OPENSSH PRIVATE KEY-----"
         val samplePub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExamplePublicKeyForImport client@android"
