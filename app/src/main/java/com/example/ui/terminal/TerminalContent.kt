@@ -1431,28 +1431,16 @@ internal fun TerminalContent(
 
         // Persistent In-Terminal Mobile Reconnection Manager Status Banner
         val reconnectionState by sessionManager.reconnectionManager.state.collectAsState()
-        activeTab?.reconnectController?.snapshot?.let { recon ->
-            if (recon.phase == com.example.data.ssh.ReconnectPhase.SCHEDULED_RETRY ||
-                recon.phase == com.example.data.ssh.ReconnectPhase.WAITING_FOR_NETWORK ||
-                recon.phase == com.example.data.ssh.ReconnectPhase.RECONNECTING
-            ) {
-                val restoreCtx = sessionManager.reconnectionManager.getTabRestoreContext(activeTab.id)
-                val transportBadge = reconnectionState.activeTransport.label
-                val statusText = when (recon.phase) {
-                    com.example.data.ssh.ReconnectPhase.WAITING_FOR_NETWORK ->
-                        "Reconnection Manager ($transportBadge): Waiting for mobile signal (Attempt #${recon.attempt})..."
-                    com.example.data.ssh.ReconnectPhase.RECONNECTING ->
-                        "Reconnection Manager ($transportBadge): Restoring ${activeTab.host?.host.orEmpty()} (Attempt #${recon.attempt})..."
-                    else ->
-                        "Reconnection Manager ($transportBadge): Restoring session in ${recon.remainingSeconds}s (Attempt #${recon.attempt})..."
-                }
-                com.example.feature.terminal.TerminalReconnectBanner(
-                    statusText = statusText,
-                    workingDirectory = restoreCtx?.lastWorkingDirectory,
-                    onReconnect = { sessionManager.triggerImmediateReconnect(activeTab.id) },
-                    onCancel = { sessionManager.cancelTabReconnect(activeTab.id) },
-                )
-            }
+        val reconnectBanner = activeTab?.let {
+            terminalShell.reconnectBanner(sessionManager, it, reconnectionState.activeTransport.label)
+        }
+        if (reconnectBanner != null) {
+            com.example.feature.terminal.TerminalReconnectBanner(
+                statusText = reconnectBanner.statusText,
+                workingDirectory = reconnectBanner.workingDirectory,
+                onReconnect = reconnectBanner.onReconnect,
+                onCancel = reconnectBanner.onCancel,
+            )
         }
 
         // Terminal Rendering Canvas with Medium-Hold & Swipe Left/Right navigation + Phase 14 Stationary Context Menu
