@@ -1,7 +1,9 @@
 package com.example
 
 import android.Manifest
+import android.database.sqlite.SQLiteException
 import android.os.Build
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,7 +55,6 @@ import androidx.compose.ui.unit.sp
 import com.example.data.db.AppDatabase
 import com.example.data.shortcuts.InAppActionId
 import com.example.data.shortcuts.ShortcutEntry
-import com.example.data.shortcuts.ShortcutPayloadType
 import com.example.data.shortcuts.ShortcutsYamlManager
 import com.example.data.shortcuts.TouchGestureTrigger
 import com.example.data.storage.PreferencesStore
@@ -86,7 +87,15 @@ fun VtNeoApp(
     val promptHistory = remember(database, scope) {
         com.example.ui.composer.PromptHistoryBinding(
             entries = database.promptHistoryStore().history(),
-            record = { prompt -> scope.launch { database.promptHistoryStore().record(prompt) } },
+            record = { prompt ->
+                scope.launch {
+                    try {
+                        database.promptHistoryStore().record(prompt)
+                    } catch (error: SQLiteException) {
+                        Log.w("PromptHistory", "Could not save prompt history", error)
+                    }
+                }
+            },
         )
     }
     val settingsStore = remember { PreferencesStore.create(context, scope) }
@@ -109,6 +118,7 @@ fun VtNeoApp(
     var pendingSharedPrompt by remember { mutableStateOf(initialSharedText) }
     var showGlobalCommandPalette by remember { mutableStateOf(false) }
     var showGlobalVoiceComposer by remember { mutableStateOf(false) }
+    var pendingTerminalShortcut by remember { mutableStateOf<ShortcutEntry?>(null) }
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -123,94 +133,60 @@ fun VtNeoApp(
     val savedKeyCount by database.sshKeyDao().getAllKeys().collectAsState(initial = emptyList())
     val paletteTriggerConfig by ShortcutsYamlManager.triggerConfigFlow.collectAsState()
     val yamlShortcuts by ShortcutsYamlManager.shortcutsFlow.collectAsState()
+    val palette = remember(yamlShortcuts) { com.example.feature.palette.PaletteShell(yamlShortcuts) }
     val activeTab = sessionManager.getActiveTab()
 
     val isTerminalCurrentlyOpen = remember(currentDestination, editingFilePath, tabs) {
         editingFilePath == null && currentDestination == NavDestination.TERMINAL && tabs.isNotEmpty()
     }
 
-    fun executeGlobalShortcutEntry(entry: ShortcutEntry) {
-        when (entry.type) {
-            ShortcutPayloadType.ACTION -> {
-                when (InAppActionId.fromId(entry.output)) {
-                    InAppActionId.NEW_TERMINAL -> {
-                        val newTab = sessionManager.connectLocalEmbeddedLinux()
-                        sessionManager.selectTab(newTab.id)
-                        editingFilePath = null
-                        currentDestination = NavDestination.TERMINAL
-                    }
-                    InAppActionId.OPEN_SETTINGS -> {
-                        editingFilePath = null
-                        currentDestination = NavDestination.SETTINGS
-                    }
-                    InAppActionId.OPEN_EDITOR -> {
-                        editingFilePath = "/root/server.py"
-                    }
-                    InAppActionId.OPEN_SHORTCUTS -> {
-                        editingFilePath = null
-                        currentDestination = NavDestination.MACROS
-                    }
-                    InAppActionId.OPEN_SFTP -> {
-                        editingFilePath = null
-                        currentDestination = NavDestination.SFTP
-                    }
-                    InAppActionId.OPEN_SAVED_SESSIONS -> {
-                        editingFilePath = null
-                        currentDestination = NavDestination.SAVED_SESSIONS
-                    }
-                    InAppActionId.OPEN_KEYS -> {
-                        editingFilePath = null
-                        keysPreviousDestination = currentDestination
-                        keyManagerStartWithGenerate = false
-                        keyManagerStartWithImport = false
-                        keyManagerInitialTab = 0
-                        currentDestination = NavDestination.KEYS
-                    }
-                    InAppActionId.OPEN_ORCHESTRATOR -> {
-                        editingFilePath = null
-                        currentDestination = NavDestination.ORCHESTRATOR
-                    }
-                    InAppActionId.OPEN_AGENTS -> {
-                        editingFilePath = null
-                        currentDestination = NavDestination.AGENTS
-                    }
-                    InAppActionId.OPEN_APP_MENU -> {
-                        editingFilePath = null
-                        currentDestination = NavDestination.APP_MENU
-                    }
-                    InAppActionId.VOICE_PROMPT_COMPOSER -> {
-                        showGlobalVoiceComposer = true
-                    }
-                    InAppActionId.CLEAR_TERMINAL -> {
-                        activeTab?.buffer?.eraseScreen(2)
-                        activeTab?.buffer?.cursorRow = 0
-                        activeTab?.buffer?.cursorCol = 0
-                        activeTab?.buffer?.markAllDirty()
-                    }
-                    InAppActionId.SPLIT_TERMINAL, InAppActionId.SEARCH_SCROLLBACK, null -> {
-                        if (tabs.isEmpty()) {
-                            val newTab = sessionManager.createTestingSession("Shell 1")
-                            sessionManager.selectTab(newTab.id)
-                        }
-                        editingFilePath = null
-                        currentDestination = NavDestination.TERMINAL
-                    }
-                }
-            }
-            ShortcutPayloadType.ANSI -> {
-                if (isTerminalCurrentlyOpen) {
-                    val bytes = ShortcutsYamlManager.resolveAnsiPayloadBytes(entry.output)
-                    sessionManager.sendBytesToActiveTab(bytes, normalizeNewlinesToCr = false)
-                }
-            }
-            ShortcutPayloadType.SNIPPET -> {
-                if (isTerminalCurrentlyOpen) {
-                    val payload = if (entry.autoExecute) "${entry.output}\r" else entry.output
-                    sessionManager.sendTextToActiveTab(payload)
-                }
-            }
-        }
+    fun openDestination(destination: NavDestination) {
+        editingFilePath = null
+        currentDestination = destination
     }
+
+    fun executeGlobalShortcutEntry(entry: ShortcutEntry) = com.example.feature.palette.executePaletteShortcut(
+        entry = entry,
+        actions = mapOf(
+            InAppActionId.NEW_TERMINAL to {
+                sessionManager.selectTab(sessionManager.connectLocalEmbeddedLinux().id)
+                openDestination(NavDestination.TERMINAL)
+            },
+            InAppActionId.OPEN_SETTINGS to { openDestination(NavDestination.SETTINGS) },
+            InAppActionId.OPEN_EDITOR to { editingFilePath = "/root/server.py" },
+            InAppActionId.OPEN_SHORTCUTS to { openDestination(NavDestination.MACROS) },
+            InAppActionId.OPEN_SFTP to { openDestination(NavDestination.SFTP) },
+            InAppActionId.OPEN_SAVED_SESSIONS to { openDestination(NavDestination.SAVED_SESSIONS) },
+            InAppActionId.OPEN_KEYS to {
+                keysPreviousDestination = currentDestination
+                keyManagerStartWithGenerate = false
+                keyManagerStartWithImport = false
+                keyManagerInitialTab = 0
+                openDestination(NavDestination.KEYS)
+            },
+            InAppActionId.OPEN_ORCHESTRATOR to { openDestination(NavDestination.ORCHESTRATOR) },
+            InAppActionId.OPEN_AGENTS to { openDestination(NavDestination.AGENTS) },
+            InAppActionId.OPEN_APP_MENU to { openDestination(NavDestination.APP_MENU) },
+            InAppActionId.SPLIT_TERMINAL to { if (isTerminalCurrentlyOpen) pendingTerminalShortcut = entry },
+            InAppActionId.SEARCH_SCROLLBACK to { if (isTerminalCurrentlyOpen) pendingTerminalShortcut = entry },
+            InAppActionId.VOICE_PROMPT_COMPOSER to { showGlobalVoiceComposer = true },
+            InAppActionId.CLEAR_TERMINAL to {
+                val buffer = activeTab?.buffer
+                if (buffer != null) {
+                    buffer.eraseScreen(2)
+                    buffer.cursorRow = 0
+                    buffer.cursorCol = 0
+                    buffer.markAllDirty()
+                }
+            },
+        ),
+        onUnhandledAction = {
+            if (tabs.isEmpty()) sessionManager.selectTab(sessionManager.createTestingSession("Shell 1").id)
+            openDestination(NavDestination.TERMINAL)
+        },
+        sendBytes = { if (isTerminalCurrentlyOpen) sessionManager.sendBytesToActiveTab(it, normalizeNewlinesToCr = false) },
+        sendText = { if (isTerminalCurrentlyOpen) sessionManager.sendTextToActiveTab(it) },
+    )
 
     LaunchedEffect(initialFocusTabId, tabs) {
         if (!initialFocusTabId.isNullOrBlank() && tabs.any { it.id == initialFocusTabId }) {
@@ -288,13 +264,12 @@ fun VtNeoApp(
                         return@onPreviewKeyEvent true
                     }
 
-                    val matchedEntry = ShortcutsYamlManager.findMatchingShortcutByKeyChord(
+                    val matchedEntry = palette.matchingShortcut(
                         key = keyEvent.key,
                         ctrl = ctrl,
                         alt = alt,
                         shift = shift,
-                        isTerminalOpen = isTerminalCurrentlyOpen,
-                        entries = yamlShortcuts
+                        terminalOpen = isTerminalCurrentlyOpen,
                     )
                     if (matchedEntry != null) {
                         executeGlobalShortcutEntry(matchedEntry)
@@ -364,7 +339,9 @@ fun VtNeoApp(
                             onNavigateToSavedSessions = { currentDestination = NavDestination.SAVED_SESSIONS },
                             initialSharedPrompt = pendingSharedPrompt,
                             onConsumeSharedPrompt = { pendingSharedPrompt = null },
-                            promptHistory = promptHistory
+                            promptHistory = promptHistory,
+                            pendingShortcut = pendingTerminalShortcut,
+                            onConsumeShortcut = { pendingTerminalShortcut = null },
                         )
                     }
 
