@@ -58,6 +58,7 @@ import com.example.data.shortcuts.ShortcutEntry
 import com.example.data.shortcuts.ShortcutsYamlManager
 import com.example.data.shortcuts.TouchGestureTrigger
 import com.example.data.storage.PreferencesStore
+import com.example.feature.palette.GlobalCommandPaletteOverlay
 import com.example.feature.settings.SettingsShell
 import com.example.feature.terminal.TerminalScreen
 import com.example.feature.voice.VoiceShell
@@ -67,7 +68,6 @@ import com.example.ui.editor.FedCodeEditorScreen
 import com.example.ui.keys.KeyManagementScreen
 import com.example.ui.menu.AppMenuScreen
 import com.example.ui.orchestrator.OrchestratorScreen
-import com.example.ui.palette.GlobalCommandPaletteOverlay
 import com.example.ui.sessions.SavedSessionsScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.sftp.SftpExplorerScreen
@@ -565,6 +565,9 @@ fun VtNeoApp(
             if (showGlobalCommandPalette) {
                 GlobalCommandPaletteOverlay(
                     isTerminalOpen = isTerminalCurrentlyOpen,
+                    searchEntries = remember(palette, isTerminalCurrentlyOpen) {
+                        { query -> palette.search(query, isTerminalCurrentlyOpen) }
+                    },
                     onExecuteEntry = { entry ->
                         showGlobalCommandPalette = false
                         executeGlobalShortcutEntry(entry)
