@@ -106,11 +106,14 @@ import com.example.data.ssh.SessionManager
 import com.example.data.ssh.executeReviewCommand
 import com.example.feature.gitreview.GitReviewShell
 import com.example.feature.terminal.SplitPaneLayout
+import com.example.feature.terminal.SplitPaneSelection
 import com.example.feature.terminal.TERMINAL_IME_SENTINEL
 import com.example.feature.terminal.TerminalImeInput
+import com.example.feature.terminal.TerminalModifierLatches
 import com.example.feature.terminal.TerminalPaneContent
 import com.example.feature.terminal.TerminalScrollbackSearch
 import com.example.feature.terminal.TerminalScrollbackSearchState
+import com.example.feature.terminal.cycleSplitPane
 import com.example.feature.terminal.decodeTerminalImeInput
 import com.example.feature.terminal.matchesTerminalImeShortcut
 import com.example.feature.terminal.matchesTerminalKeybarShortcut
@@ -125,8 +128,6 @@ import com.example.ui.components.KeyType
 import com.example.ui.components.KeybarDefaults
 import com.example.ui.components.KeybarItem
 import com.example.ui.components.KittyHardwareCanvas
-import com.example.ui.components.ModifierLatchState
-import com.example.ui.components.ModifierStateMachine
 import com.example.ui.components.QuickKeysBar
 import com.example.ui.components.TerminalPasteHelper
 import com.example.ui.components.TerminalSelectionController
@@ -170,19 +171,16 @@ internal fun TerminalContent(
 
     val allMacros by macros.collectAsState(initial = emptyList())
 
-    val modifierMachine = remember { ModifierStateMachine() }
-    var ctrlLatchState by remember { mutableStateOf(ModifierLatchState.OFF) }
-    var altLatchState by remember { mutableStateOf(ModifierLatchState.OFF) }
-    var shiftLatchState by remember { mutableStateOf(ModifierLatchState.OFF) }
+    val latches = remember { TerminalModifierLatches() }
+    val modifierMachine = latches.machine
+    val ctrlLatchState = latches.ctrl
+    val altLatchState = latches.alt
+    val shiftLatchState = latches.shift
     val isCtrlActive = ctrlLatchState.isActive
     val isAltActive = altLatchState.isActive
     val isShiftActive = shiftLatchState.isActive
 
-    fun syncModifierStates() {
-        ctrlLatchState = modifierMachine.ctrlState
-        altLatchState = modifierMachine.altState
-        shiftLatchState = modifierMachine.shiftState
-    }
+    fun syncModifierStates() = latches.sync()
 
     fun consumeLatchedModifiers() {
         modifierMachine.consumeAfterKeyPress()
@@ -272,23 +270,17 @@ internal fun TerminalContent(
         }
     }
 
+    fun cycleSplit(createSession: (() -> String)? = null) {
+        val next = cycleSplitPane(SplitPaneSelection(splitPaneLayout, secondarySplitTabId), tabs.map { it.id }, activeTabId, createSession)
+        splitPaneLayout = next.layout
+        secondarySplitTabId = next.secondaryTabId
+    }
+
     fun executeShortcutEntry(entry: com.example.data.shortcuts.ShortcutEntry) = com.example.feature.palette.executePaletteShortcut(
         entry = entry,
         actions = mapOf(
             com.example.data.shortcuts.InAppActionId.SPLIT_TERMINAL to {
-                if (tabs.size >= 2) {
-                    splitPaneLayout = when (splitPaneLayout) {
-                        SplitPaneLayout.NONE -> SplitPaneLayout.HORIZONTAL
-                        SplitPaneLayout.HORIZONTAL -> SplitPaneLayout.VERTICAL
-                        SplitPaneLayout.VERTICAL -> SplitPaneLayout.NONE
-                    }
-                    if (splitPaneLayout != SplitPaneLayout.NONE && secondarySplitTabId == null) {
-                        secondarySplitTabId = tabs.firstOrNull { it.id != activeTabId }?.id
-                    }
-                } else {
-                    secondarySplitTabId = sessionManager.createTestingSession("Shell ${tabs.size + 1}").id
-                    splitPaneLayout = SplitPaneLayout.HORIZONTAL
-                }
+                cycleSplit { sessionManager.createTestingSession("Shell ${tabs.size + 1}").id }
             },
             com.example.data.shortcuts.InAppActionId.SEARCH_SCROLLBACK to { showScrollbackSearchBar = true },
             com.example.data.shortcuts.InAppActionId.VOICE_PROMPT_COMPOSER to {
@@ -733,15 +725,7 @@ internal fun TerminalContent(
                 // Phase 22 Split Pane Toggle Button (Side-by-Side / Stacked / Off)
                 Surface(
                     onClick = {
-                        splitPaneLayout = when (splitPaneLayout) {
-                            SplitPaneLayout.NONE -> SplitPaneLayout.HORIZONTAL
-                            SplitPaneLayout.HORIZONTAL -> SplitPaneLayout.VERTICAL
-                            SplitPaneLayout.VERTICAL -> SplitPaneLayout.NONE
-                        }
-                        if (splitPaneLayout != SplitPaneLayout.NONE && secondarySplitTabId == null) {
-                            val otherTab = tabs.firstOrNull { it.id != activeTabId }
-                            secondarySplitTabId = otherTab?.id
-                        }
+                        cycleSplit()
                     },
                     color = if (splitPaneLayout != SplitPaneLayout.NONE) {
                         Color(
