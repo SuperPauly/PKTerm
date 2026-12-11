@@ -1,44 +1,20 @@
 package com.example.ui.terminal
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Lan
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,7 +50,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -99,19 +74,30 @@ import com.example.feature.terminal.TerminalActionBar
 import com.example.feature.terminal.TerminalActionBarCallbacks
 import com.example.feature.terminal.TerminalActionBarState
 import com.example.feature.terminal.TerminalCanvasFont
+import com.example.feature.terminal.TerminalContextMenu
+import com.example.feature.terminal.TerminalContextMenuActions
+import com.example.feature.terminal.TerminalEmptyState
 import com.example.feature.terminal.TerminalHyperlinkDialog
 import com.example.feature.terminal.TerminalImeInput
+import com.example.feature.terminal.TerminalInAppAlertBanner
 import com.example.feature.terminal.TerminalModifierLatches
 import com.example.feature.terminal.TerminalMultilinePasteDialog
 import com.example.feature.terminal.TerminalOsc52ReadBanner
+import com.example.feature.terminal.TerminalOsc88ResumeBanner
+import com.example.feature.terminal.TerminalOsc9MacroBanner
+import com.example.feature.terminal.TerminalOsc9ProgressBar
+import com.example.feature.terminal.TerminalOsc9SleepBanner
+import com.example.feature.terminal.TerminalOsc9WaitKeyBanner
 import com.example.feature.terminal.TerminalPaneContent
 import com.example.feature.terminal.TerminalPlatform
 import com.example.feature.terminal.TerminalPrimaryCanvas
+import com.example.feature.terminal.TerminalPromptNavPill
 import com.example.feature.terminal.TerminalQuickCopyMenu
 import com.example.feature.terminal.TerminalRenameDialog
 import com.example.feature.terminal.TerminalScrollbackSearch
 import com.example.feature.terminal.TerminalScrollbackSearchState
 import com.example.feature.terminal.TerminalSecondaryPane
+import com.example.feature.terminal.TerminalSelectionPill
 import com.example.feature.terminal.controlCodeFor
 import com.example.feature.terminal.copyText
 import com.example.feature.terminal.cycleSplitPane
@@ -124,7 +110,6 @@ import com.example.feature.terminal.resolveSecondaryTabId
 import com.example.feature.terminal.terminalRenamedTitle
 import com.example.feature.terminal.toPillModel
 import com.example.kitty.KittyProtocol
-import com.example.kitty.Osc9ProgressMode
 import com.example.kitty.OscSessionSnapshot
 import com.example.kitty.ResolvedHyperlink
 import com.example.ui.components.CustomizeKeybarSheet
@@ -469,31 +454,7 @@ internal fun TerminalContent(
         }
 
         // OSC 9;4 Progress Indicator Bar
-        if (oscSnapshot.progress9.mode != Osc9ProgressMode.HIDDEN) {
-            val progressColor = when (oscSnapshot.progress9.mode) {
-                Osc9ProgressMode.ERROR -> Color(0xFFEF4444)
-                Osc9ProgressMode.PAUSED -> Color(0xFFF59E0B)
-                else -> Color(0xFF38BDF8)
-            }
-            if (oscSnapshot.progress9.mode == Osc9ProgressMode.INDETERMINATE) {
-                LinearProgressIndicator(
-                    color = progressColor,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .testTag("osc9_progress_bar")
-                )
-            } else {
-                LinearProgressIndicator(
-                    progress = { (oscSnapshot.progress9.progress / 100f).coerceIn(0f, 1f) },
-                    color = progressColor,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .testTag("osc9_progress_bar")
-                )
-            }
-        }
+        TerminalOsc9ProgressBar(oscSnapshot.progress9)
 
         // Security Confirmation Prompt for Remote Clipboard Read (OSC 52 ; c ; ?)
         oscSnapshot.pendingOsc52Read?.let { readReq ->
@@ -507,252 +468,58 @@ internal fun TerminalContent(
         }
 
         // Terminal Resume Protocol (OSC 88) Confirmation Banner
-        val resumeSpec = oscSnapshot.resumeSpec88
-        if (resumeSpec != null && !resumeSpec.userDismissedPrompt && !resumeSpec.isExpired() && notificationConfig.osc88ResumePromptEnabled) {
-            Surface(
-                color = Color(0xFF064E3B),
-                border = BorderStroke(1.dp, Color(0xFF10B981)),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                    .testTag("osc88_resume_prompt_banner")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Session Resume Armed (OSC 88): ${resumeSpec.label ?: resumeSpec.id}",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = Color.White
-                        )
-                        Text(
-                            text = resumeSpec.command,
-                            fontSize = 11.sp,
-                            color = Color(0xFFA7F3D0)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(
-                            onClick = { sessionManager.dismissOsc88ResumePrompt() },
-                            modifier = Modifier.testTag("osc88_dismiss_button")
-                        ) {
-                            Text("Later", fontSize = 11.sp, color = Color(0xFFA7F3D0))
-                        }
-                        Button(
-                            onClick = { sessionManager.executeOsc88Resume() },
-                            modifier = Modifier.testTag("osc88_run_button")
-                        ) {
-                            Text("Resume", fontSize = 11.sp)
-                        }
-                    }
-                }
-            }
+        oscSnapshot.resumeSpec88?.takeIf {
+            !it.userDismissedPrompt && !it.isExpired() && notificationConfig.osc88ResumePromptEnabled
+        }?.let { spec ->
+            TerminalOsc88ResumeBanner(
+                label = "${spec.label ?: spec.id}",
+                command = spec.command,
+                onLater = { sessionManager.dismissOsc88ResumePrompt() },
+                onResume = { sessionManager.executeOsc88Resume() }
+            )
         }
 
         // ConEmu OSC 9;1 Sleep Indicator Banner (when honored by policy)
-        val sleep9 = oscSnapshot.sleep9
-        if (sleep9 != null && sleep9.durationMs > 0) {
-            Surface(
-                color = Color(0xFF1E293B),
-                border = BorderStroke(1.dp, Color(0xFF38BDF8)),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                    .testTag("osc9_sleep_banner")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Paused (${sleep9.durationMs} ms) — OSC 9;1",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFBAE6FD)
-                    )
-                    TextButton(
-                        onClick = { activeTab?.buffer?.oscState?.clearSleep9() },
-                        modifier = Modifier.testTag("osc9_sleep_skip_button")
-                    ) {
-                        Text("Skip", fontSize = 11.sp, color = Color(0xFF38BDF8))
-                    }
-                }
-            }
+        oscSnapshot.sleep9?.takeIf { it.durationMs > 0 }?.let { sleep ->
+            TerminalOsc9SleepBanner(sleep) { activeTab?.buffer?.oscState?.clearSleep9() }
         }
 
         // ConEmu OSC 9;5 Wait for Key Non-Blocking Banner
-        val waitKey9 = oscSnapshot.waitKey9
-        if (waitKey9.active) {
-            Surface(
-                color = Color(0xFF451A03),
-                border = BorderStroke(1.dp, Color(0xFFF59E0B)),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                    .testTag("osc9_wait_key_banner")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Waiting for Key (OSC 9;5)",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = Color.White
-                        )
-                        Text(
-                            text = waitKey9.message,
-                            fontSize = 11.sp,
-                            color = Color(0xFFFDE68A)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(
-                            onClick = { activeTab?.buffer?.oscState?.clearWaitKey9() },
-                            modifier = Modifier.testTag("osc9_wait_key_dismiss_button")
-                        ) {
-                            Text("Dismiss", fontSize = 11.sp, color = Color(0xFFFDE68A))
-                        }
-                        Button(
-                            onClick = {
-                                activeTab?.buffer?.oscState?.clearWaitKey9()
-                                sessionManager.sendKeyToActiveTab(KittyProtocol.KEY_ENTER)
-                            },
-                            modifier = Modifier.testTag("osc9_wait_key_continue_button")
-                        ) {
-                            Text("Continue", fontSize = 11.sp)
-                        }
-                    }
+        if (oscSnapshot.waitKey9.active) {
+            TerminalOsc9WaitKeyBanner(
+                message = oscSnapshot.waitKey9.message,
+                onDismiss = { activeTab?.buffer?.oscState?.clearWaitKey9() },
+                onContinue = {
+                    activeTab?.buffer?.oscState?.clearWaitKey9()
+                    sessionManager.sendKeyToActiveTab(KittyProtocol.KEY_ENTER)
                 }
-            }
+            )
         }
 
         // ConEmu OSC 9;6 Remote Macro Confirmation Banner
         oscSnapshot.pendingMacro9_6?.let { macroReq ->
-            Surface(
-                color = Color(0xFF1E1B4B),
-                border = BorderStroke(1.dp, Color(0xFF38BDF8)),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                    .testTag("osc9_macro_prompt_banner")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Remote Macro Request (OSC 9;6)",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "Run saved macro \"${macroReq.macroName}\"?",
-                            fontSize = 11.sp,
-                            color = Color(0xFFBAE6FD)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(
-                            onClick = { activeTab?.buffer?.oscState?.consumeMacro9_6() },
-                            modifier = Modifier.testTag("osc9_macro_deny_button")
-                        ) {
-                            Text("Ignore", fontSize = 11.sp, color = Color(0xFFF87171))
-                        }
-                        Button(
-                            onClick = {
-                                val req = activeTab?.buffer?.oscState?.consumeMacro9_6()
-                                val targetMacroId = req?.macroId
-                                    ?: allMacros.find { it.allowRemoteTrigger && it.name.equals(macroReq.macroName, ignoreCase = true) }?.id
-                                if (targetMacroId != null) {
-                                    executeMacro(targetMacroId)
-                                }
-                            },
-                            modifier = Modifier.testTag("osc9_macro_run_button")
-                        ) {
-                            Text("Run Macro", fontSize = 11.sp)
-                        }
+            TerminalOsc9MacroBanner(
+                macroName = macroReq.macroName,
+                onIgnore = { activeTab?.buffer?.oscState?.consumeMacro9_6() },
+                onRun = {
+                    val req = activeTab?.buffer?.oscState?.consumeMacro9_6()
+                    val targetMacroId = req?.macroId
+                        ?: allMacros.find { it.allowRemoteTrigger && it.name.equals(macroReq.macroName, ignoreCase = true) }?.id
+                    if (targetMacroId != null) {
+                        executeMacro(targetMacroId)
                     }
                 }
-            }
+            )
         }
 
         // In-App OSC Notification Popup Banner (OSC 9, 99, 777, 52, 7501, 133)
         latestInAppAlert?.let { alert ->
-            Surface(
-                color = Color(0xFF0F172A),
-                border = BorderStroke(1.dp, Color(0xFF38BDF8)),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                    .testTag("in_app_osc_notification_banner")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                color = Color(0xFF0284C7),
-                                shape = RoundedCornerShape(4.dp)
-                            ) {
-                                Text(
-                                    text = "OSC ${alert.oscCode}",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = alert.title,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = Color.White
-                            )
-                        }
-                        if (alert.message.isNotEmpty()) {
-                            Text(
-                                text = alert.message,
-                                fontSize = 11.sp,
-                                color = Color(0xFFBAE6FD)
-                            )
-                        }
-                    }
-                    TextButton(onClick = { TerminalNotificationManager.dismissInAppAlert() }) {
-                        Text("Dismiss", fontSize = 11.sp, color = Color(0xFF38BDF8))
-                    }
-                }
-            }
+            TerminalInAppAlertBanner(
+                oscCode = alert.oscCode.toString(),
+                title = alert.title,
+                message = alert.message,
+                onDismiss = { TerminalNotificationManager.dismissInAppAlert() }
+            )
         }
 
         // Persistent In-Terminal Mobile Reconnection Manager Status Banner
@@ -1073,27 +840,13 @@ internal fun TerminalContent(
                 )
 
                 // Phase 14 Stationary Long-Press Context Menu Popup
-                DropdownMenu(
+                TerminalContextMenu(
                     expanded = showContextMenuPopup,
-                    onDismissRequest = { showContextMenuPopup = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Copy output...", fontWeight = FontWeight.SemiBold) },
-                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                        onClick = {
-                            showContextMenuPopup = false
-                            showCopyOutputSheet = true
-                        },
-                        modifier = Modifier.testTag("context_menu_copy_output")
-                    )
-                    DropdownMenuItem(
-                        text = {
-                            val isBracketed = activeTab.buffer.bracketedPasteMode
-                            Text(if (isBracketed) "Paste (Bracketed 2004)" else "Paste")
-                        },
-                        leadingIcon = { Icon(Icons.Default.ContentPaste, contentDescription = null) },
-                        onClick = {
-                            showContextMenuPopup = false
+                    bracketedPaste = activeTab.buffer.bracketedPasteMode,
+                    onDismiss = { showContextMenuPopup = false },
+                    actions = TerminalContextMenuActions(
+                        onCopyOutput = { showCopyOutputSheet = true },
+                        onPaste = {
                             when (val outcome = resolveClipboardPaste(platform.readClipboardText(), activeTab.buffer.bracketedPasteMode)) {
                                 PasteOutcome.None -> Unit
                                 is PasteOutcome.Confirm -> pendingMultilinePasteText = outcome.text
@@ -1101,215 +854,39 @@ internal fun TerminalContent(
                                     sessionManager.sendBytesToActiveTab(outcome.payload, normalizeNewlinesToCr = false)
                             }
                         },
-                        modifier = Modifier.testTag("context_menu_paste")
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Select on screen") },
-                        leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null) },
-                        onClick = {
-                            showContextMenuPopup = false
+                        onSelectOnScreen = {
                             val targetRow = activeTab.buffer.cursorRow.coerceIn(
                                 0,
                                 (activeTab.buffer.rows - 1).coerceAtLeast(0)
                             )
                             selectionRange = TerminalSelectionController.selectLineAt(activeTab.buffer, targetRow)
                         },
-                        modifier = Modifier.testTag("context_menu_select_on_screen")
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Search scrollback") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        onClick = {
-                            showContextMenuPopup = false
-                            showScrollbackSearchBar = true
-                        },
-                        modifier = Modifier.testTag("context_menu_search_scrollback")
-                    )
-                }
+                        onSearchScrollback = { showScrollbackSearchBar = true },
+                    ),
+                )
 
-                // Phase 15 On-Canvas Selection Action Pill (Copy / Share / Clear)
                 selectionRange?.let { activeSel ->
-                    Surface(
-                        color = Color(0xEE181B24),
-                        shape = RoundedCornerShape(20.dp),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 12.dp)
-                            .testTag("canvas_selection_action_bar")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    val selectedText = TerminalSelectionController.extractSelectedText(
-                                        activeTab.buffer,
-                                        activeSel
-                                    )
-                                    if (selectedText.isNotEmpty()) {
-                                        platform.setClipboardText("VT-Neo Selection", selectedText)
-                                        platform.showToast("Copied selection")
-                                    }
-                                    selectionRange = null
-                                },
-                                modifier = Modifier.testTag("selection_bar_copy_button")
-                            ) {
-                                Icon(
-                                    Icons.Default.ContentCopy,
-                                    contentDescription = "Copy selection",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Copy", fontSize = 12.sp)
-                            }
-                            TextButton(
-                                onClick = {
-                                    val selectedText = TerminalSelectionController.extractSelectedText(
-                                        activeTab.buffer,
-                                        activeSel
-                                    )
-                                    if (selectedText.isNotEmpty()) {
-                                        platform.shareText(selectedText, "Share terminal selection")
-                                    }
-                                    selectionRange = null
-                                },
-                                modifier = Modifier.testTag("selection_bar_share_button")
-                            ) {
-                                Icon(
-                                    Icons.Default.Share,
-                                    contentDescription = "Share selection",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Share", fontSize = 12.sp)
-                            }
-                            IconButton(
-                                onClick = { selectionRange = null },
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .testTag("selection_bar_clear_button")
-                            ) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Clear selection",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
+                    TerminalSelectionPill(
+                        buffer = activeTab.buffer,
+                        selection = activeSel,
+                        platform = platform,
+                        onClear = { selectionRange = null },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
+                    )
                 }
 
-                // Phase 15 Floating Prompt Navigation (↑ / ↓ OSC 133 marks) and "Jump to bottom" pill
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 14.dp, bottom = 12.dp)
-                ) {
-                    if (oscSnapshot.commandBlocks.isNotEmpty()) {
-                        Surface(
-                            color = Color(0xDD181B24),
-                            shape = RoundedCornerShape(16.dp),
-                            shadowElevation = 4.dp
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = {
-                                        val currentTopAbs = (activeTab.buffer.totalScrolledRows - activeTab.buffer.scrollOffset).coerceAtLeast(
-                                            0L
-                                        )
-                                        val prevMark = oscSnapshot.commandBlocks
-                                            .map { it.promptStartRow }
-                                            .filter { it < currentTopAbs }
-                                            .maxOrNull()
-                                            ?: oscSnapshot.commandBlocks.first().promptStartRow
-                                        activeTab.buffer.scrollToAbsoluteRow(prevMark.toInt())
-                                    },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("jump_prev_prompt_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.KeyboardArrowUp,
-                                        contentDescription = "Previous Command Prompt (OSC 133)",
-                                        tint = Color(0xFF38BDF8),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        val currentTopAbs = (activeTab.buffer.totalScrolledRows - activeTab.buffer.scrollOffset).coerceAtLeast(
-                                            0L
-                                        )
-                                        val nextMark = oscSnapshot.commandBlocks
-                                            .map { it.promptStartRow }
-                                            .filter { it > currentTopAbs }
-                                            .minOrNull()
-                                        if (nextMark != null) {
-                                            activeTab.buffer.scrollToAbsoluteRow(nextMark.toInt())
-                                        } else {
-                                            activeTab.buffer.scrollOffset = 0
-                                            activeTab.buffer.markAllDirty()
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("jump_next_prompt_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Next Command Prompt (OSC 133)",
-                                        tint = Color(0xFF38BDF8),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
+                if (oscSnapshot.commandBlocks.isNotEmpty()) {
+                    TerminalPromptNavPill(
+                        buffer = activeTab.buffer,
+                        promptMarks = oscSnapshot.commandBlocks.map { it.promptStartRow },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp),
+                    )
                 }
             } else {
-                Box(
+                TerminalEmptyState(
+                    onOpenSavedSessions = onNavigateToSavedSessions,
                     modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(24.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Terminal,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = "No Active SSH Session",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Connect to a remote server or VPS to open an interactive terminal session.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = onNavigateToSavedSessions,
-                            modifier = Modifier.testTag("connect_server_empty_state_button")
-                        ) {
-                            Icon(Icons.Default.Lan, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Open Saved Sessions")
-                        }
-                    }
-                }
+                )
             }
         }
 
