@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,7 +148,9 @@ internal fun TerminalScreen(
     onNavigateToSavedSessions: () -> Unit = {},
     initialSharedPrompt: String? = null,
     onConsumeSharedPrompt: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pendingShortcut: com.example.data.shortcuts.ShortcutEntry? = null,
+    onConsumeShortcut: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -300,6 +303,14 @@ internal fun TerminalScreen(
         sendBytes = { sessionManager.sendBytesToActiveTab(it, normalizeNewlinesToCr = false) },
         sendText = { sessionManager.sendTextToActiveTab(it) },
     )
+
+    val consumeShortcut by rememberUpdatedState(onConsumeShortcut)
+    LaunchedEffect(pendingShortcut) {
+        if (pendingShortcut != null) {
+            consumeShortcut()
+            executeShortcutEntry(pendingShortcut)
+        }
+    }
 
     LaunchedEffect(initialSharedPrompt) {
         if (!initialSharedPrompt.isNullOrBlank()) {
