@@ -19,3 +19,14 @@ internal fun cycleSplitPane(
         ?: if (layout != SplitPaneLayout.NONE) tabIds.firstOrNull { it != activeTabId } else null
     return SplitPaneSelection(layout, secondary)
 }
+
+/** Picks the tab shown in the second pane: the chosen one if usable, else the first non-active tab; null when split is off. */
+internal fun resolveSecondaryTabId(
+    layout: SplitPaneLayout,
+    tabIds: List<String>,
+    activeTabId: String?,
+    chosenId: String?,
+): String? {
+    if (layout == SplitPaneLayout.NONE) return null
+    return tabIds.firstOrNull { it == chosenId && it != activeTabId } ?: tabIds.firstOrNull { it != activeTabId }
+}
