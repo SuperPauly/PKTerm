@@ -53,7 +53,6 @@ class ArchitectureBoundaryTest {
             "com.example.ui.sessions.EditSessionDialog.kt",
             "com.example.ui.sessions.SavedSessionsScreen.kt",
             "com.example.ui.sftp.SftpExplorerScreen.kt",
-            "com.example.ui.terminal.TerminalScreen.kt",
         )
 
         /**
@@ -364,6 +363,13 @@ class ArchitectureBoundaryTest {
     }
     private val speechKitMainScope by lazy {
         Konsist.scopeFromDirectory("lib/speech-kit/src/main/java")
+    }
+
+    @Test
+    fun `terminal destination delegates Room access to app wiring`() {
+        val source = File(repoRoot, "app/src/main/java/com/example/ui/terminal/TerminalScreen.kt").readText()
+        assertFalse("Terminal UI must not take AppDatabase", source.contains("AppDatabase"))
+        assertFalse("Terminal UI must not query the macro DAO", source.contains("macroDao()"))
     }
 
     @Test

@@ -320,7 +320,9 @@ fun VtNeoApp(
                     NavDestination.TERMINAL -> {
                         // Full terminal screen with customisable keybar and no bottom bar
                         TerminalScreen(
-                            database = database,
+                            macros = remember(database) { database.macroDao().getAllMacros() },
+                            findMacro = remember(database) { database.macroDao()::getMacroById },
+                            savedSessions = remember(database) { database.savedSessionDao().getAllSessions() },
                             sessionManager = sessionManager,
                             voiceShell = voiceShell,
                             onOpenMenu = { currentDestination = NavDestination.APP_MENU },

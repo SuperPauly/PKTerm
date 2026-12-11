@@ -78,7 +78,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.db.AppDatabase
+import com.example.data.model.SavedSessionEntity
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.SessionTab
 import com.example.data.ssh.SshConnectionStatus
@@ -94,7 +94,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun TabbedSessionManager(
     sessionManager: SessionManager,
-    database: AppDatabase? = null,
+    savedSessions: kotlinx.coroutines.flow.Flow<List<SavedSessionEntity>>,
     onOpenMenu: () -> Unit,
     onOpenSettings: () -> Unit = {},
     onNavigateToSavedSessions: () -> Unit,
@@ -114,13 +114,7 @@ fun TabbedSessionManager(
         activeTabId = activeTabId,
         onSelectTab = { sessionManager.selectTab(it) },
         onCloseTab = { sessionManager.closeTab(it) },
-        onAddTab = {
-            if (database != null) {
-                showQuickConnectSheet = true
-            } else {
-                onNavigateToSavedSessions()
-            }
-        },
+        onAddTab = { showQuickConnectSheet = true },
         onOpenOverview = { showOverviewSheet = true },
         onOpenMenu = onOpenMenu,
         onOpenSettings = onOpenSettings,
@@ -163,9 +157,9 @@ fun TabbedSessionManager(
     }
 
     // Quick Connect / Saved Session Selector Sheet
-    if (showQuickConnectSheet && database != null) {
+    if (showQuickConnectSheet) {
         QuickConnectSheet(
-            database = database,
+            profiles = savedSessions,
             sessionManager = sessionManager,
             onConnected = { showQuickConnectSheet = false },
             onDismiss = { showQuickConnectSheet = false },
@@ -916,7 +910,7 @@ private fun SessionOverviewCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickConnectSheet(
-    database: AppDatabase,
+    profiles: kotlinx.coroutines.flow.Flow<List<SavedSessionEntity>>,
     sessionManager: SessionManager,
     onConnected: () -> Unit,
     onDismiss: () -> Unit,
@@ -924,7 +918,7 @@ fun QuickConnectSheet(
 ) {
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val savedSessions by database.savedSessionDao().getAllSessions().collectAsState(initial = emptyList())
+    val savedSessions by profiles.collectAsState(initial = emptyList())
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

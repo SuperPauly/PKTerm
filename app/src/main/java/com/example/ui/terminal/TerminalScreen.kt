@@ -101,8 +101,9 @@ import com.example.core.terminal.HoldSwipeDestination
 import com.example.core.terminal.LongPressCore
 import com.example.core.terminal.TerminalCellCoord
 import com.example.core.terminal.TerminalSelectionRange
-import com.example.data.db.AppDatabase
+import com.example.data.model.MacroEntity
 import com.example.data.model.MacroStepType
+import com.example.data.model.SavedSessionEntity
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.executeReviewCommand
 import com.example.feature.gitreview.GitReviewShell
@@ -126,6 +127,7 @@ import com.example.ui.components.TerminalPasteHelper
 import com.example.ui.components.TerminalSelectionController
 import com.example.ui.components.ThemeSelectorSheet
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -133,7 +135,9 @@ import kotlinx.coroutines.launch
 @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
 internal fun TerminalScreen(
     promptHistory: com.example.ui.composer.PromptHistoryBinding,
-    database: AppDatabase,
+    macros: Flow<List<MacroEntity>>,
+    findMacro: suspend (String) -> MacroEntity?,
+    savedSessions: Flow<List<SavedSessionEntity>>,
     sessionManager: SessionManager,
     voiceShell: VoiceShell,
     onOpenMenu: () -> Unit,
@@ -159,7 +163,7 @@ internal fun TerminalScreen(
     val activeTabId by sessionManager.activeTabId.collectAsState()
     val activeTab = sessionManager.getActiveTab()
 
-    val allMacros by database.macroDao().getAllMacros().collectAsState(initial = emptyList())
+    val allMacros by macros.collectAsState(initial = emptyList())
 
     val modifierMachine = remember { ModifierStateMachine() }
     var ctrlLatchState by remember { mutableStateOf(ModifierLatchState.OFF) }
@@ -355,7 +359,7 @@ internal fun TerminalScreen(
 
     fun executeMacro(macroId: String) {
         scope.launch {
-            val macro = database.macroDao().getMacroById(macroId) ?: allMacros.find { it.id == macroId }
+            val macro = findMacro(macroId) ?: allMacros.find { it.id == macroId }
             if (macro != null) {
                 val steps = macro.parseSteps()
                 for (step in steps) {
@@ -416,7 +420,7 @@ internal fun TerminalScreen(
         // Compose TabbedSessionManager enabling seamless multi-tab SSH connections
         TabbedSessionManager(
             sessionManager = sessionManager,
-            database = database,
+            savedSessions = savedSessions,
             onOpenMenu = onOpenMenu,
             onOpenSettings = onOpenSettings,
             onNavigateToSavedSessions = onNavigateToSavedSessions
