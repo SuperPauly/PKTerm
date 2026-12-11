@@ -32,8 +32,8 @@
     <ID>ComplexCondition:TerminalOscState.kt$TerminalOscState$(redraw || promptKind == "r") &amp;&amp; last != null &amp;&amp; !last.finished &amp;&amp; last.commandStartRow == null &amp;&amp; last.outputStartRow == null</ID>
     <ID>ComplexCondition:TerminalOscState.kt$TerminalOscState$t1 !in 0..65534 || t2 !in 0..65534 || t3 !in 0..65534 || t4 !in 0..65534</ID>
     <ID>ComplexCondition:TerminalOscState.kt$TerminalOscState.Companion$path.startsWith("/") || path.startsWith("~") || path.startsWith("./") || path.startsWith("../") || path == "." || path == ".."</ID>
-    <ID>ComplexCondition:TerminalScreen.kt$paletteTriggerConfig.keyboardShortcutEnabled &amp;&amp; (!paletteTriggerConfig.requiresCtrl || isCtrlActive) &amp;&amp; unicodeKey.toChar().uppercaseChar() == shortcutChar</ID>
-    <ID>ComplexCondition:TerminalScreen.kt$resumeSpec != null &amp;&amp; !resumeSpec.userDismissedPrompt &amp;&amp; !resumeSpec.isExpired() &amp;&amp; notificationConfig.osc88ResumePromptEnabled</ID>
+    <ID>ComplexCondition:TerminalContent.kt$paletteTriggerConfig.keyboardShortcutEnabled &amp;&amp; (!paletteTriggerConfig.requiresCtrl || isCtrlActive) &amp;&amp; unicodeKey.toChar().uppercaseChar() == shortcutChar</ID>
+    <ID>ComplexCondition:TerminalContent.kt$resumeSpec != null &amp;&amp; !resumeSpec.userDismissedPrompt &amp;&amp; !resumeSpec.isExpired() &amp;&amp; notificationConfig.osc88ResumePromptEnabled</ID>
     <ID>ComposableParamOrder:AgentsScreen.kt$AgentsScreen</ID>
     <ID>ComposableParamOrder:AppMenuScreen.kt$AppMenuScreen</ID>
     <ID>ComposableParamOrder:CustomizeKeybarSheet.kt$CustomizeKeybarSheet</ID>
@@ -53,7 +53,7 @@
     <ID>ComposableParamOrder:TabbedSessionManager.kt$TabbedSessionBar</ID>
     <ID>ComposableParamOrder:TabbedSessionManager.kt$TabbedSessionManager</ID>
     <ID>ComposableParamOrder:TerminalCommandMenuOverlay.kt$TerminalCommandMenuOverlay</ID>
-    <ID>ComposableParamOrder:TerminalScreen.kt$TerminalScreen</ID>
+    <ID>ComposableParamOrder:TerminalContent.kt$TerminalScreen</ID>
     <ID>ConstructorParameterNaming:TerminalOscState.kt$Osc9PolicyConfig$val comment9_11: OscCommandPolicy = OscCommandPolicy.ALLOW</ID>
     <ID>ConstructorParameterNaming:TerminalOscState.kt$Osc9PolicyConfig$val cwd9_9: OscCommandPolicy = OscCommandPolicy.ALLOW</ID>
     <ID>ConstructorParameterNaming:TerminalOscState.kt$Osc9PolicyConfig$val envVar9_8: OscCommandPolicy = OscCommandPolicy.IGNORE</ID>
@@ -162,7 +162,7 @@
     <ID>CyclomaticComplexMethod:TerminalOscState.kt$TerminalOscState.Companion$fun decodeOsc7501Base64(raw: String, maxB64Len: Int, maxDecodedChars: Int): String?</ID>
     <ID>CyclomaticComplexMethod:TerminalOscState.kt$TerminalOscState.Companion$fun isValidOsc7501Id(id: String): Boolean</ID>
     <ID>CyclomaticComplexMethod:TerminalOscState.kt$TerminalOscState.Companion$fun parseQuotedSemicolonArgs(input: String): List&lt;String&gt;</ID>
-    <ID>CyclomaticComplexMethod:TerminalScreen.kt$@Composable fun TerminalScreen( database: AppDatabase, sessionManager: SessionManager, onOpenMenu: () -&gt; Unit, onOpenSftp: () -&gt; Unit, onOpenEditor: () -&gt; Unit, onOpenEditorWithPath: (String) -&gt; Unit = { onOpenEditor() }, onOpenAgents: () -&gt; Unit = {}, onOpenSettings: () -&gt; Unit = {}, onOpenShortcutsManager: () -&gt; Unit = {}, onOpenCommandPalette: (() -&gt; Unit)? = null, onExecuteGlobalShortcut: ((com.example.data.shortcuts.ShortcutEntry) -&gt; Unit)? = null, onNavigateToSavedSessions: () -&gt; Unit = {}, initialSharedPrompt: String? = null, onConsumeSharedPrompt: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
+    <ID>CyclomaticComplexMethod:TerminalContent.kt$@Composable fun TerminalScreen( database: AppDatabase, sessionManager: SessionManager, onOpenMenu: () -&gt; Unit, onOpenSftp: () -&gt; Unit, onOpenEditor: () -&gt; Unit, onOpenEditorWithPath: (String) -&gt; Unit = { onOpenEditor() }, onOpenAgents: () -&gt; Unit = {}, onOpenSettings: () -&gt; Unit = {}, onOpenShortcutsManager: () -&gt; Unit = {}, onOpenCommandPalette: (() -&gt; Unit)? = null, onExecuteGlobalShortcut: ((com.example.data.shortcuts.ShortcutEntry) -&gt; Unit)? = null, onNavigateToSavedSessions: () -&gt; Unit = {}, initialSharedPrompt: String? = null, onConsumeSharedPrompt: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:TerminalSelectionHelper.kt$TerminalSelectionHelper$fun findWordBoundary( rowText: String, col: Int, isWideSpacer: ((Int) -&gt; Boolean)? = null ): IntRange</ID>
     <ID>CyclomaticComplexMethod:TerminalStdinFlow.kt$TerminalStdinFlow.Companion$fun encodeTextWithModifiersAndCr( text: String, ctrl: Boolean = false, alt: Boolean = false, keyboardState: KittyProtocol.KeyboardState = KittyProtocol.KeyboardState() ): ByteArray</ID>
     <ID>CyclomaticComplexMethod:TerminalTextExtractor.kt$TerminalTextExtractor$private fun extractRowRange( buffer: TerminalBuffer, startAbsRow: Long, endAbsRow: Long, options: ExtractionOptions ): String</ID>
@@ -263,9 +263,9 @@
     <ID>FunctionNaming:TerminalOscState.kt$TerminalOscState$fun recordBlockedCommand9_7(rawCommand: String): Osc9BlockedCommand</ID>
     <ID>FunctionNaming:TerminalOscState.kt$TerminalOscState$fun requestMacro9_6(macroName: String, macroId: String? = null): Osc9MacroRequest?</ID>
     <ID>FunctionNaming:TerminalOscState.kt$TerminalOscState$fun setXtermEmulationMode9_10(mode: Int)</ID>
-    <ID>FunctionNaming:TerminalScreen.kt$@Composable fun RenderPrimaryCanvas(paneModifier: Modifier)</ID>
-    <ID>FunctionNaming:TerminalScreen.kt$@Composable fun RenderSecondarySplitPane(paneModifier: Modifier)</ID>
-    <ID>FunctionNaming:TerminalScreen.kt$@Composable fun TerminalScreen( database: AppDatabase, sessionManager: SessionManager, onOpenMenu: () -&gt; Unit, onOpenSftp: () -&gt; Unit, onOpenEditor: () -&gt; Unit, onOpenEditorWithPath: (String) -&gt; Unit = { onOpenEditor() }, onOpenAgents: () -&gt; Unit = {}, onOpenSettings: () -&gt; Unit = {}, onOpenShortcutsManager: () -&gt; Unit = {}, onOpenCommandPalette: (() -&gt; Unit)? = null, onExecuteGlobalShortcut: ((com.example.data.shortcuts.ShortcutEntry) -&gt; Unit)? = null, onNavigateToSavedSessions: () -&gt; Unit = {}, initialSharedPrompt: String? = null, onConsumeSharedPrompt: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
+    <ID>FunctionNaming:TerminalContent.kt$@Composable fun RenderPrimaryCanvas(paneModifier: Modifier)</ID>
+    <ID>FunctionNaming:TerminalContent.kt$@Composable fun RenderSecondarySplitPane(paneModifier: Modifier)</ID>
+    <ID>FunctionNaming:TerminalContent.kt$@Composable fun TerminalScreen( database: AppDatabase, sessionManager: SessionManager, onOpenMenu: () -&gt; Unit, onOpenSftp: () -&gt; Unit, onOpenEditor: () -&gt; Unit, onOpenEditorWithPath: (String) -&gt; Unit = { onOpenEditor() }, onOpenAgents: () -&gt; Unit = {}, onOpenSettings: () -&gt; Unit = {}, onOpenShortcutsManager: () -&gt; Unit = {}, onOpenCommandPalette: (() -&gt; Unit)? = null, onExecuteGlobalShortcut: ((com.example.data.shortcuts.ShortcutEntry) -&gt; Unit)? = null, onNavigateToSavedSessions: () -&gt; Unit = {}, initialSharedPrompt: String? = null, onConsumeSharedPrompt: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
     <ID>FunctionNaming:Theme.kt$@Composable fun MyApplicationTheme( darkTheme: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean = false, // Use our handcrafted sleek dark tokens by default content: @Composable () -&gt; Unit, )</ID>
     <ID>FunctionNaming:ThemeSelectorSheet.kt$@Composable private fun ThemeCard( theme: RainglowTheme, isSelected: Boolean, onClick: () -&gt; Unit )</ID>
     <ID>FunctionNaming:ThemeSelectorSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ThemeSelectorSheet( currentTheme: RainglowTheme, onSelectTheme: (RainglowTheme) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
@@ -281,8 +281,8 @@
     <ID>ImplicitDefaultLocale:TerminalFontSelectionSheet.kt$String.format("%.1f", typographyConfig.fontSizeSp)</ID>
     <ID>ImplicitDefaultLocale:TerminalFontSelectionSheet.kt$String.format("%.2f", typographyConfig.lineSpacingMultiplier)</ID>
     <ID>ImplicitDefaultLocale:TerminalTextExtractor.kt$DecMode2034Formatter$String.format("\\u%04x", ch.code)</ID>
-    <ID>LambdaParameterInRestartableEffect:TerminalScreen.kt$onConsumeSharedPrompt</ID>
-    <ID>LambdaParameterInRestartableEffect:TerminalScreen.kt$onNavigateToSavedSessions</ID>
+    <ID>LambdaParameterInRestartableEffect:TerminalContent.kt$onConsumeSharedPrompt</ID>
+    <ID>LambdaParameterInRestartableEffect:TerminalContent.kt$onNavigateToSavedSessions</ID>
     <ID>LargeClass:AnsiParser.kt$AnsiParser</ID>
     <ID>LargeClass:EmbeddedLinuxManager.kt$EmbeddedLinuxManager</ID>
     <ID>LargeClass:RainglowThemes.kt$RainglowThemes</ID>
@@ -409,8 +409,8 @@
     <ID>LongMethod:TerminalNotificationManager.kt$TerminalNotificationManager$fun postAdeNotification( context: Context, spec: AdeNotificationSpec, config: TerminalNotificationConfig = getConfig(context) ): Int?</ID>
     <ID>LongMethod:TerminalNotificationManager.kt$TerminalNotificationManager$fun postSystemNotification( context: Context, notification: TerminalOscNotification, config: TerminalNotificationConfig )</ID>
     <ID>LongMethod:TerminalOscState.kt$TerminalOscState$fun update7501Task( id: String, stateStr: String, kind: String?, progress: Int?, app: String?, title: String?, message: String?, nowMs: Long = System.currentTimeMillis() ): Pair&lt;Osc7501TaskStatus?, Boolean&gt;</ID>
-    <ID>LongMethod:TerminalScreen.kt$@Composable fun RenderSecondarySplitPane(paneModifier: Modifier)</ID>
-    <ID>LongMethod:TerminalScreen.kt$@Composable fun TerminalScreen( database: AppDatabase, sessionManager: SessionManager, onOpenMenu: () -&gt; Unit, onOpenSftp: () -&gt; Unit, onOpenEditor: () -&gt; Unit, onOpenEditorWithPath: (String) -&gt; Unit = { onOpenEditor() }, onOpenAgents: () -&gt; Unit = {}, onOpenSettings: () -&gt; Unit = {}, onOpenShortcutsManager: () -&gt; Unit = {}, onOpenCommandPalette: (() -&gt; Unit)? = null, onExecuteGlobalShortcut: ((com.example.data.shortcuts.ShortcutEntry) -&gt; Unit)? = null, onNavigateToSavedSessions: () -&gt; Unit = {}, initialSharedPrompt: String? = null, onConsumeSharedPrompt: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
+    <ID>LongMethod:TerminalContent.kt$@Composable fun RenderSecondarySplitPane(paneModifier: Modifier)</ID>
+    <ID>LongMethod:TerminalContent.kt$@Composable fun TerminalScreen( database: AppDatabase, sessionManager: SessionManager, onOpenMenu: () -&gt; Unit, onOpenSftp: () -&gt; Unit, onOpenEditor: () -&gt; Unit, onOpenEditorWithPath: (String) -&gt; Unit = { onOpenEditor() }, onOpenAgents: () -&gt; Unit = {}, onOpenSettings: () -&gt; Unit = {}, onOpenShortcutsManager: () -&gt; Unit = {}, onOpenCommandPalette: (() -&gt; Unit)? = null, onExecuteGlobalShortcut: ((com.example.data.shortcuts.ShortcutEntry) -&gt; Unit)? = null, onNavigateToSavedSessions: () -&gt; Unit = {}, initialSharedPrompt: String? = null, onConsumeSharedPrompt: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:TerminalSelectionHelper.kt$TerminalSelectionHelper$fun findWordBoundary( rowText: String, col: Int, isWideSpacer: ((Int) -&gt; Boolean)? = null ): IntRange</ID>
     <ID>LongMethod:TerminalStdinFlow.kt$TerminalStdinFlow.Companion$fun encodeTextWithModifiersAndCr( text: String, ctrl: Boolean = false, alt: Boolean = false, keyboardState: KittyProtocol.KeyboardState = KittyProtocol.KeyboardState() ): ByteArray</ID>
     <ID>LongMethod:ThemeSelectorSheet.kt$@Composable private fun ThemeCard( theme: RainglowTheme, isSelected: Boolean, onClick: () -&gt; Unit )</ID>
@@ -481,7 +481,7 @@
     <ID>LongParameterList:TerminalNotificationManager.kt$TerminalNotificationManager$( context: Context?, popupEnabled: Boolean? = null, vibrateEnabled: Boolean? = null, soundEnabled: Boolean? = null, osc9Enabled: Boolean? = null, osc99Enabled: Boolean? = null, osc777Enabled: Boolean? = null, osc7501Notifications: Boolean? = null, osc133Notifications: Boolean? = null, osc8HyperlinksEnabled: Boolean? = null, osc52ClipboardWriteEnabled: Boolean? = null, osc52ReadPromptEnabled: Boolean? = null, osc88ResumePromptEnabled: Boolean? = null, osc52MaxBytes: Int? = null, displayMode: NotificationDisplayMode? = null, speakerBellEnabled: Boolean? = null, vibrateOnBell: Boolean? = null, bellFrequencyHz: Int? = null, commandMenuRequiresCtrl: Boolean? = null, commandMenuShortcutKey: String? = null, osc9PolicyConfig: Osc9PolicyConfig? = null, decMode2034Policy: OscCommandPolicy? = null, decMode2034MaxLines: Int? = null, flagSecureEnabled: Boolean? = null, biometricKeyGateEnabled: Boolean? = null )</ID>
     <ID>LongParameterList:TerminalOscState.kt$TerminalOscState$( id: String, done: Boolean, payloadType: String, encodedBase64: Boolean, urgency: Int?, actions: Set&lt;String&gt;?, occasion: String?, rawPayload: String )</ID>
     <ID>LongParameterList:TerminalOscState.kt$TerminalOscState$( id: String, stateStr: String, kind: String?, progress: Int?, app: String?, title: String?, message: String?, nowMs: Long = System.currentTimeMillis() )</ID>
-    <ID>LongParameterList:TerminalScreen.kt$( database: AppDatabase, sessionManager: SessionManager, onOpenMenu: () -&gt; Unit, onOpenSftp: () -&gt; Unit, onOpenEditor: () -&gt; Unit, onOpenEditorWithPath: (String) -&gt; Unit = { onOpenEditor() }, onOpenAgents: () -&gt; Unit = {}, onOpenSettings: () -&gt; Unit = {}, onOpenShortcutsManager: () -&gt; Unit = {}, onOpenCommandPalette: (() -&gt; Unit)? = null, onExecuteGlobalShortcut: ((com.example.data.shortcuts.ShortcutEntry) -&gt; Unit)? = null, onNavigateToSavedSessions: () -&gt; Unit = {}, initialSharedPrompt: String? = null, onConsumeSharedPrompt: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
+    <ID>LongParameterList:TerminalContent.kt$( database: AppDatabase, sessionManager: SessionManager, onOpenMenu: () -&gt; Unit, onOpenSftp: () -&gt; Unit, onOpenEditor: () -&gt; Unit, onOpenEditorWithPath: (String) -&gt; Unit = { onOpenEditor() }, onOpenAgents: () -&gt; Unit = {}, onOpenSettings: () -&gt; Unit = {}, onOpenShortcutsManager: () -&gt; Unit = {}, onOpenCommandPalette: (() -&gt; Unit)? = null, onExecuteGlobalShortcut: ((com.example.data.shortcuts.ShortcutEntry) -&gt; Unit)? = null, onNavigateToSavedSessions: () -&gt; Unit = {}, initialSharedPrompt: String? = null, onConsumeSharedPrompt: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
     <ID>LoopWithTooManyJumpStatements:AnsiParser.kt$AnsiParser$for</ID>
     <ID>LoopWithTooManyJumpStatements:CodeLinter.kt$CodeLinter$while</ID>
     <ID>LoopWithTooManyJumpStatements:EmbeddedLinuxManager.kt$EmbeddedLinuxManager$for</ID>
@@ -1996,35 +1996,35 @@
     <ID>MagicNumber:TerminalOscState.kt$TerminalOscState.Companion$4</ID>
     <ID>MagicNumber:TerminalOscState.kt$TerminalOscState.Companion$7</ID>
     <ID>MagicNumber:TerminalOscState.kt$TerminalOscState.Companion$9</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xDD181B24</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xEE0284C7</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xEE181B24</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFF0284C7</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFF064E3B</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFF0F172A</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFF10B981</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFF1E1B4B</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFF1E293B</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFF38BDF8</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFF3B1D0A</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFF451A03</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFF6366F1</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFF818CF8</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFFA7F3D0</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFFA855F7</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFFBAE6FD</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFFDDD6FE</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFFE53935</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFFEF4444</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFFF59E0B</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFFF87171</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFFFCA5A5</ID>
-    <ID>MagicNumber:TerminalScreen.kt$0xFFFDE68A</ID>
-    <ID>MagicNumber:TerminalScreen.kt$15</ID>
-    <ID>MagicNumber:TerminalScreen.kt$360</ID>
-    <ID>MagicNumber:TerminalScreen.kt$38</ID>
-    <ID>MagicNumber:TerminalScreen.kt$64</ID>
-    <ID>MagicNumber:TerminalScreen.kt$96</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xDD181B24</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xEE0284C7</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xEE181B24</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFF0284C7</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFF064E3B</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFF0F172A</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFF10B981</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFF1E1B4B</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFF1E293B</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFF38BDF8</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFF3B1D0A</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFF451A03</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFF6366F1</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFF818CF8</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFFA7F3D0</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFFA855F7</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFFBAE6FD</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFFDDD6FE</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFFE53935</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFFEF4444</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFFF59E0B</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFFF87171</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFFFCA5A5</ID>
+    <ID>MagicNumber:TerminalContent.kt$0xFFFDE68A</ID>
+    <ID>MagicNumber:TerminalContent.kt$15</ID>
+    <ID>MagicNumber:TerminalContent.kt$360</ID>
+    <ID>MagicNumber:TerminalContent.kt$38</ID>
+    <ID>MagicNumber:TerminalContent.kt$64</ID>
+    <ID>MagicNumber:TerminalContent.kt$96</ID>
     <ID>MagicNumber:TerminalSoundPlayer.kt$TerminalSoundPlayer$0.005</ID>
     <ID>MagicNumber:TerminalSoundPlayer.kt$TerminalSoundPlayer$0.25</ID>
     <ID>MagicNumber:TerminalSoundPlayer.kt$TerminalSoundPlayer$0.35</ID>
@@ -2313,21 +2313,21 @@
     <ID>MaxLineLength:TerminalOscState.kt$TerminalOscState.Companion$* Resolves inherited `app` from the nearest ancestor record in [tasks] (`id/sub/child` -&gt; `id/sub` -&gt; `id` -&gt; `""`).</ID>
     <ID>MaxLineLength:TerminalOscState.kt$TerminalOscState.Companion$if</ID>
     <ID>MaxLineLength:TerminalOscState.kt$TerminalOscState.Companion$while</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$"Reconnection Manager ($transportBadge): Restoring ${activeTab.host?.host.orEmpty()} (Attempt #${recon.attempt})..."</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$"Reconnection Manager ($transportBadge): Restoring session in ${recon.remainingSeconds}s (Attempt #${recon.attempt})..."</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$"Reconnection Manager ($transportBadge): Waiting for mobile signal (Attempt #${recon.attempt})..."</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$// Guard focusRequester so it only runs when BasicTextField is attached in composition and no modal sheet or palette is active</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$// Native Hardware-Accelerated Canvas with Phase 15 Selection, Mouse Mode, Scrollbar Thumb, and Phase 22 Split Panes</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$// Single-line sentinel input bridge for Android soft and hardware keyboards (supports non-Latin IME composition)</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$?:</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$end = TerminalCellCoord(col = (match.endColExclusive - 1).coerceAtLeast(match.startCol), row = screenRow)</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$if</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$text = "Bracketed Paste Mode (?2004) is currently OFF. Pasting $lineCount lines directly will execute each line immediately in the remote shell."</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$text = "Remote program requested to read your Android clipboard (${readReq.selectionTarget})."</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$tint = if (activeTab?.isLoggingEnabled == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$tint = if (showScrollbackSearchBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$val</ID>
-    <ID>MaxLineLength:TerminalScreen.kt$val ctrlCode = if (key in 'a'..'z') key.code - 96 else if (key in 'A'..'Z') key.code - 64 else key.code</ID>
+    <ID>MaxLineLength:TerminalContent.kt$"Reconnection Manager ($transportBadge): Restoring ${activeTab.host?.host.orEmpty()} (Attempt #${recon.attempt})..."</ID>
+    <ID>MaxLineLength:TerminalContent.kt$"Reconnection Manager ($transportBadge): Restoring session in ${recon.remainingSeconds}s (Attempt #${recon.attempt})..."</ID>
+    <ID>MaxLineLength:TerminalContent.kt$"Reconnection Manager ($transportBadge): Waiting for mobile signal (Attempt #${recon.attempt})..."</ID>
+    <ID>MaxLineLength:TerminalContent.kt$// Guard focusRequester so it only runs when BasicTextField is attached in composition and no modal sheet or palette is active</ID>
+    <ID>MaxLineLength:TerminalContent.kt$// Native Hardware-Accelerated Canvas with Phase 15 Selection, Mouse Mode, Scrollbar Thumb, and Phase 22 Split Panes</ID>
+    <ID>MaxLineLength:TerminalContent.kt$// Single-line sentinel input bridge for Android soft and hardware keyboards (supports non-Latin IME composition)</ID>
+    <ID>MaxLineLength:TerminalContent.kt$?:</ID>
+    <ID>MaxLineLength:TerminalContent.kt$end = TerminalCellCoord(col = (match.endColExclusive - 1).coerceAtLeast(match.startCol), row = screenRow)</ID>
+    <ID>MaxLineLength:TerminalContent.kt$if</ID>
+    <ID>MaxLineLength:TerminalContent.kt$text = "Bracketed Paste Mode (?2004) is currently OFF. Pasting $lineCount lines directly will execute each line immediately in the remote shell."</ID>
+    <ID>MaxLineLength:TerminalContent.kt$text = "Remote program requested to read your Android clipboard (${readReq.selectionTarget})."</ID>
+    <ID>MaxLineLength:TerminalContent.kt$tint = if (activeTab?.isLoggingEnabled == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant</ID>
+    <ID>MaxLineLength:TerminalContent.kt$tint = if (showScrollbackSearchBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant</ID>
+    <ID>MaxLineLength:TerminalContent.kt$val</ID>
+    <ID>MaxLineLength:TerminalContent.kt$val ctrlCode = if (key in 'a'..'z') key.code - 96 else if (key in 'A'..'Z') key.code - 64 else key.code</ID>
     <ID>MaxLineLength:TerminalSelectionHelper.kt$TerminalSelectionHelper$return ch.isLetterOrDigit() || ch == '_' || ch == '-' || ch == '.' || ch == '/' || ch == '~' || ch == '$' || ch == '@'</ID>
     <ID>MaxLineLength:TerminalSoundPlayer.kt$TerminalSoundPlayer$pcm[i] = (sample * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()</ID>
     <ID>MaxLineLength:TerminalStdinFlow.kt$TerminalStdinFlow$*</ID>
@@ -2385,7 +2385,7 @@
     <ID>MaximumLineLength:TerminalOscState.kt$Osc3008ContextEntry$ </ID>
     <ID>MaximumLineLength:TerminalOscState.kt$TerminalOscState$ </ID>
     <ID>MaximumLineLength:TerminalOscState.kt$TerminalOscState.Companion$ </ID>
-    <ID>MaximumLineLength:TerminalScreen.kt$ </ID>
+    <ID>MaximumLineLength:TerminalContent.kt$ </ID>
     <ID>MaximumLineLength:TerminalSelectionHelper.kt$TerminalSelectionHelper$ </ID>
     <ID>MaximumLineLength:TerminalSoundPlayer.kt$TerminalSoundPlayer$ </ID>
     <ID>ModifierClickableOrder:GlobalCommandPaletteOverlay.kt$clickable( interactionSource = cardInteractionSource, indication = null, onClick = {} )</ID>
@@ -2405,14 +2405,14 @@
     <ID>ModifierMissing:SettingsSubWindows.kt$PaletteAndShortcutsSubWindow</ID>
     <ID>ModifierMissing:SettingsSubWindows.kt$SecurityAndPrivacySubWindow</ID>
     <ID>ModifierMissing:SettingsSubWindows.kt$SettingsSubmenuNavigationCard</ID>
-    <ID>ModifierNaming:TerminalScreen.kt$paneModifier</ID>
+    <ID>ModifierNaming:TerminalContent.kt$paneModifier</ID>
     <ID>ModifierNotUsedAtRoot:AppMenuScreen.kt$modifier = modifier .fillMaxSize() .padding(innerPadding) .pointerInput(Unit) { // Swiping right returns to terminal detectHorizontalDragGestures { _, dragAmount -&gt; if (dragAmount &gt; 30) { onReturnToTerminal() } } } .verticalScroll(rememberScrollState()) .padding(horizontal = 16.dp, vertical = 12.dp)</ID>
     <ID>ModifierNotUsedAtRoot:FedCodeEditorScreen.kt$modifier = modifier .fillMaxSize() .padding(innerPadding) .background(MaterialTheme.colorScheme.surface)</ID>
     <ID>ModifierNotUsedAtRoot:HostListScreen.kt$modifier = modifier .fillMaxSize() .padding(innerPadding) .padding(16.dp)</ID>
     <ID>ModifierNotUsedAtRoot:KeyManagementScreen.kt$modifier = modifier .fillMaxSize() .padding(innerPadding) .padding(16.dp)</ID>
     <ID>ModifierNotUsedAtRoot:MacroManagerScreen.kt$modifier = modifier .fillMaxSize() .padding(innerPadding) .padding(horizontal = 12.dp, vertical = 6.dp)</ID>
     <ID>ModifierNotUsedAtRoot:SavedSessionsScreen.kt$modifier = modifier .fillMaxSize() .padding(innerPadding) .padding(16.dp)</ID>
-    <ID>ModifierWithoutDefault:TerminalScreen.kt$paneModifier</ID>
+    <ID>ModifierWithoutDefault:TerminalContent.kt$paneModifier</ID>
     <ID>MutableStateAutoboxing:FedCodeEditorScreen.kt$mutableStateOf(0)</ID>
     <ID>MutableStateAutoboxing:VtNeoApp.kt$mutableStateOf(0)</ID>
     <ID>NestedBlockDepth:AgentRepository.kt$AgentRepository.Companion$fun buildRecordsForSnapshot( tabId: String, tabTitle: String, hostId: String = "local", hostLabel: String = "Local Session", snapshot: OscSessionSnapshot ): List&lt;AgentRecord&gt;</ID>
@@ -2443,7 +2443,7 @@
     <ID>NestedBlockDepth:TerminalBuffer.kt$TerminalBuffer$private fun reflowPrimaryAndScrollback( oldCols: Int, oldRows: Int, newCols: Int, newRows: Int )</ID>
     <ID>NestedBlockDepth:TerminalFontManager.kt$TerminalFontManager$fun importFontFromUri(context: Context, uri: Uri): Result&lt;TerminalFont&gt;</ID>
     <ID>NestedBlockDepth:TerminalOscState.kt$TerminalOscState.Companion$fun parseOsc9Payload(rawPayload: String): ParsedOsc9</ID>
-    <ID>NestedBlockDepth:TerminalScreen.kt$@Composable fun TerminalScreen( database: AppDatabase, sessionManager: SessionManager, onOpenMenu: () -&gt; Unit, onOpenSftp: () -&gt; Unit, onOpenEditor: () -&gt; Unit, onOpenEditorWithPath: (String) -&gt; Unit = { onOpenEditor() }, onOpenAgents: () -&gt; Unit = {}, onOpenSettings: () -&gt; Unit = {}, onOpenShortcutsManager: () -&gt; Unit = {}, onOpenCommandPalette: (() -&gt; Unit)? = null, onExecuteGlobalShortcut: ((com.example.data.shortcuts.ShortcutEntry) -&gt; Unit)? = null, onNavigateToSavedSessions: () -&gt; Unit = {}, initialSharedPrompt: String? = null, onConsumeSharedPrompt: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
+    <ID>NestedBlockDepth:TerminalContent.kt$@Composable fun TerminalScreen( database: AppDatabase, sessionManager: SessionManager, onOpenMenu: () -&gt; Unit, onOpenSftp: () -&gt; Unit, onOpenEditor: () -&gt; Unit, onOpenEditorWithPath: (String) -&gt; Unit = { onOpenEditor() }, onOpenAgents: () -&gt; Unit = {}, onOpenSettings: () -&gt; Unit = {}, onOpenShortcutsManager: () -&gt; Unit = {}, onOpenCommandPalette: (() -&gt; Unit)? = null, onExecuteGlobalShortcut: ((com.example.data.shortcuts.ShortcutEntry) -&gt; Unit)? = null, onNavigateToSavedSessions: () -&gt; Unit = {}, initialSharedPrompt: String? = null, onConsumeSharedPrompt: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
     <ID>NestedBlockDepth:TerminalSelectionHelper.kt$TerminalSelectionHelper$fun extractSelectionText(buffer: TerminalBuffer, selection: TerminalSelection): String</ID>
     <ID>NestedBlockDepth:TranscriptManager.kt$TranscriptManager$fun stripAnsi(raw: String): String</ID>
     <ID>NoWildcardImports:SettingsScreen.kt$import androidx.compose.foundation.layout.*</ID>
@@ -2606,7 +2606,7 @@
     <ID>UnusedParameter:NerdFontGlyphRenderer.kt$NerdFontGlyphRenderer$strokeW: Float</ID>
     <ID>UnusedParameter:SavedSessionsScreen.kt$onOpenKnownHosts: () -&gt; Unit</ID>
     <ID>UnusedParameter:SettingsSubWindows.kt$theme: RainglowTheme</ID>
-    <ID>UnusedParameter:TerminalScreen.kt$onOpenSftp: () -&gt; Unit</ID>
+    <ID>UnusedParameter:TerminalContent.kt$onOpenSftp: () -&gt; Unit</ID>
     <ID>UnusedPrivateMember:EmbeddedLinuxManager.kt$EmbeddedLinuxManager$private fun isLocalPortOpen(port: Int, timeoutMs: Int): Boolean</ID>
     <ID>UnusedPrivateProperty:AnsiParser.kt$AnsiParser$val screen = if (buffer.isAlternateBuffer) null else buffer</ID>
     <ID>UnusedPrivateProperty:CodeLinter.kt$CodeLinter$var hasQuotesOpen = false</ID>

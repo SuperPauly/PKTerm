@@ -59,6 +59,7 @@ import com.example.data.shortcuts.ShortcutsYamlManager
 import com.example.data.shortcuts.TouchGestureTrigger
 import com.example.data.storage.PreferencesStore
 import com.example.feature.settings.SettingsShell
+import com.example.feature.terminal.TerminalScreen
 import com.example.feature.voice.VoiceShell
 import com.example.theme.RainglowThemes
 import com.example.ui.agents.AgentsScreen
@@ -72,7 +73,6 @@ import com.example.ui.settings.SettingsScreen
 import com.example.ui.sftp.SftpExplorerScreen
 import com.example.ui.terminal.TerminalCommandMenuOverlay
 import com.example.ui.terminal.TerminalNotificationManager
-import com.example.ui.terminal.TerminalScreen
 import kotlinx.coroutines.launch
 
 @Composable

@@ -136,7 +136,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
-internal fun TerminalScreen(
+internal fun TerminalContent(
     promptHistory: com.example.ui.composer.PromptHistoryBinding,
     macros: Flow<List<MacroEntity>>,
     findMacro: suspend (String) -> MacroEntity?,
@@ -146,6 +146,7 @@ internal fun TerminalScreen(
     onOpenMenu: () -> Unit,
     onOpenSftp: () -> Unit,
     onOpenEditor: () -> Unit,
+    modifier: Modifier = Modifier,
     onOpenEditorWithPath: (String) -> Unit = { onOpenEditor() },
     onOpenAgents: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -155,7 +156,6 @@ internal fun TerminalScreen(
     onNavigateToSavedSessions: () -> Unit = {},
     initialSharedPrompt: String? = null,
     onConsumeSharedPrompt: () -> Unit = {},
-    modifier: Modifier = Modifier,
     pendingShortcut: com.example.data.shortcuts.ShortcutEntry? = null,
     onConsumeShortcut: () -> Unit = {},
 ) {
@@ -2444,7 +2444,7 @@ internal fun TerminalScreen(
         )
     }
 
-    // Fallback Global Command Palette when TerminalScreen is hosted standalone
+    // Fallback Global Command Palette when TerminalContent is hosted standalone
     if (showLocalCommandPalette) {
         com.example.ui.palette.GlobalCommandPaletteOverlay(
             isTerminalOpen = tabs.isNotEmpty(),

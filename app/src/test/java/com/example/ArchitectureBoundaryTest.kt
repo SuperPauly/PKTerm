@@ -367,9 +367,13 @@ class ArchitectureBoundaryTest {
 
     @Test
     fun `terminal destination delegates Room access to app wiring`() {
-        val source = File(repoRoot, "app/src/main/java/com/example/ui/terminal/TerminalScreen.kt").readText()
+        val source = File(repoRoot, "app/src/main/java/com/example/ui/terminal/TerminalContent.kt").readText()
         assertFalse("Terminal UI must not take AppDatabase", source.contains("AppDatabase"))
         assertFalse("Terminal UI must not query the macro DAO", source.contains("macroDao()"))
+        assertFalse(
+            "Legacy TerminalScreen entry point must be retired",
+            File(repoRoot, "app/src/main/java/com/example/ui/terminal/TerminalScreen.kt").exists(),
+        )
     }
 
     @Test
