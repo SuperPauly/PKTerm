@@ -341,6 +341,7 @@ fun HostListScreen(
                 encryptSecret = com.example.data.security.KeystoreManager::encrypt,
                 probeServer = { host, port -> com.example.data.ssh.SshService.testServerReachability(host, port) },
                 isEncryptedEnvelope = com.example.data.security.KeystoreManager::isKeystoreEncryptedEnvelope,
+                vaultStatus = com.example.data.security.KeystoreManager.getVaultStatus(),
             )
         }
         com.example.feature.sshvault.EditHostDialog(

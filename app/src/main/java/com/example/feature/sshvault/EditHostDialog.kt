@@ -87,6 +87,8 @@ fun EditHostDialog(
         com.example.ui.keys.KeystoreKeySelectorDialog(
             availableKeys = availableKeys,
             selectedKeyId = selectedKeyId,
+            vaultStatus = vault.vaultStatus,
+            isEncryptedEnvelope = vault.isEncryptedEnvelope,
             onSelectKey = { chosenKey ->
                 selectedKeyId = chosenKey.id
                 authType = SshAuthType.PRIVATE_KEY

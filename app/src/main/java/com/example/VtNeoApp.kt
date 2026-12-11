@@ -468,7 +468,8 @@ fun VtNeoApp(
 
                     NavDestination.SERVERS, NavDestination.KEYS -> {
                         KeyManagementScreen(
-                            database = database,
+                            store = remember(database) { com.example.data.repository.SshInventoryStore(database) },
+                            vault = remember { com.example.data.security.KeystoreSecretVault() },
                             sessionManager = sessionManager,
                             onHostConnected = { currentDestination = NavDestination.TERMINAL },
                             onNavigateBack = {

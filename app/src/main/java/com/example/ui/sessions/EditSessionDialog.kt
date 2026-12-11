@@ -416,6 +416,8 @@ fun EditSessionDialog(
                             com.example.ui.keys.KeystoreKeySelectorDialog(
                                 availableKeys = availableKeys,
                                 selectedKeyId = selectedKeyId,
+                                vaultStatus = remember(vault) { vault.status() },
+                                isEncryptedEnvelope = vault::isEncryptedEnvelope,
                                 onSelectKey = { chosen ->
                                     selectedKeyId = chosen.id
                                 },
