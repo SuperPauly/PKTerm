@@ -99,12 +99,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.ssh.LocalFileItem
-import com.example.data.ssh.LocalFileManager
+import com.example.data.ssh.LocalStorage
 import com.example.data.ssh.SessionManager
-import com.example.data.ssh.SftpClientManager
+import com.example.data.ssh.SftpFiles
 import com.example.data.ssh.SftpItem
+import com.example.data.ssh.localParentPath
+import com.example.data.ssh.localPathName
 import kotlinx.coroutines.launch
-import java.io.File
 import kotlin.math.roundToInt
 
 enum class ExplorerPaneMode {
@@ -130,6 +131,7 @@ data class DraggedFile(
 @Composable
 fun SftpExplorerScreen(
     sessionManager: SessionManager,
+    localStorage: LocalStorage,
     onNavigateBack: () -> Unit,
     onOpenFileInEditor: (filePath: String) -> Unit,
     modifier: Modifier = Modifier
@@ -142,16 +144,16 @@ fun SftpExplorerScreen(
     var paneMode by remember { mutableStateOf(ExplorerPaneMode.SPLIT) }
 
     // --- LOCAL STORAGE STATE ---
-    val localRootDir = remember { LocalFileManager.getRootDirectory(context) }
+    val localRootDir = remember { localStorage.rootPath }
     var currentLocalDir by remember { mutableStateOf(localRootDir) }
     var localFiles by remember { mutableStateOf<List<LocalFileItem>>(emptyList()) }
     var isLocalLoading by remember { mutableStateOf(false) }
 
-    fun refreshLocalDirectory(dir: File) {
+    fun refreshLocalDirectory(dir: String) {
         isLocalLoading = true
         scope.launch {
             try {
-                localFiles = LocalFileManager.listDirectory(dir)
+                localFiles = localStorage.list(dir)
             } finally {
                 isLocalLoading = false
             }
@@ -169,7 +171,7 @@ fun SftpExplorerScreen(
     var showHiddenFiles by remember { mutableStateOf(false) }
 
     val sftpManager = remember(activeTab?.id) {
-        SftpClientManager { activeTab?.sshClient?.getSession() }
+        SftpFiles { activeTab?.sshClient?.getSession() }
     }
 
     fun refreshRemoteDirectory(path: String) {
@@ -220,20 +222,8 @@ fun SftpExplorerScreen(
                     Toast.makeText(context, "No active SSH session connected", Toast.LENGTH_SHORT).show()
                     return@launch
                 }
-                val localFile = File(localItem.path)
-                val targetRemotePath = if (targetRemoteDir.endsWith(
-                        "/"
-                    )
-                ) {
-                    "$targetRemoteDir${localItem.name}"
-                } else {
-                    "$targetRemoteDir/${localItem.name}"
-                }
-
-                localFile.inputStream().use { stream ->
-                    sftpManager.uploadFile(stream, targetRemotePath, localFile.length()) { progress ->
-                        transferProgress = progress
-                    }
+                sftpManager.uploadLocal(localItem.path, targetRemoteDir, localItem.name) { progress ->
+                    transferProgress = progress
                 }
                 Toast.makeText(context, "Uploaded ${localItem.name} to Remote server!", Toast.LENGTH_SHORT).show()
                 refreshRemoteDirectory(targetRemoteDir)
@@ -246,10 +236,10 @@ fun SftpExplorerScreen(
     }
 
     // Transfer Remote File -> Local Storage (Download)
-    fun transferRemoteToLocal(remoteItem: SftpItem, targetLocalDirectory: File) {
+    fun transferRemoteToLocal(remoteItem: SftpItem, targetLocalDirectory: String) {
         scope.launch {
             isTransferring = true
-            transferMessage = "Transferring '${remoteItem.name}' ➔ Local (${targetLocalDirectory.name})..."
+            transferMessage = "Transferring '${remoteItem.name}' ➔ Local (${localPathName(targetLocalDirectory)})..."
             transferProgress = 0f
             try {
                 val session = activeTab?.sshClient?.getSession()
@@ -257,11 +247,8 @@ fun SftpExplorerScreen(
                     Toast.makeText(context, "No active SSH session connected", Toast.LENGTH_SHORT).show()
                     return@launch
                 }
-                val destFile = File(targetLocalDirectory, remoteItem.name)
-                destFile.outputStream().use { os ->
-                    sftpManager.downloadFile(remoteItem.path, os) { progress ->
-                        transferProgress = progress
-                    }
+                sftpManager.downloadToLocal(remoteItem.path, targetLocalDirectory, remoteItem.name) { progress ->
+                    transferProgress = progress
                 }
                 Toast.makeText(context, "Downloaded ${remoteItem.name} to Local Storage!", Toast.LENGTH_SHORT).show()
                 refreshLocalDirectory(targetLocalDirectory)
@@ -291,12 +278,7 @@ fun SftpExplorerScreen(
             scope.launch {
                 try {
                     val name = uri.lastPathSegment?.substringAfterLast('/') ?: "imported_file"
-                    val dest = File(currentLocalDir, name)
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        dest.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
-                    }
+                    localStorage.importFrom(context.contentResolver, uri, currentLocalDir, name)
                     Toast.makeText(context, "Imported $name to local storage", Toast.LENGTH_SHORT).show()
                     refreshLocalDirectory(currentLocalDir)
                 } catch (e: Exception) {
@@ -323,10 +305,8 @@ fun SftpExplorerScreen(
                         Toast.makeText(context, "No active SSH session connected", Toast.LENGTH_SHORT).show()
                         return@launch
                     }
-                    context.contentResolver.openOutputStream(uri)?.use { os ->
-                        sftpManager.downloadFile(item.path, os) { progress ->
-                            transferProgress = progress
-                        }
+                    sftpManager.downloadToUri(context.contentResolver, uri, item.path) { progress ->
+                        transferProgress = progress
                     }
                     Toast.makeText(context, "Downloaded ${item.name}", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
@@ -496,7 +476,7 @@ fun SftpExplorerScreen(
                                         onNavigateDir = { currentLocalDir = it },
                                         onItemClick = { item ->
                                             if (item.isDirectory) {
-                                                currentLocalDir = File(item.path)
+                                                currentLocalDir = item.path
                                             } else {
                                                 selectedLocalItemForActions = item
                                             }
@@ -598,7 +578,7 @@ fun SftpExplorerScreen(
                                         onNavigateDir = { currentLocalDir = it },
                                         onItemClick = { item ->
                                             if (item.isDirectory) {
-                                                currentLocalDir = File(item.path)
+                                                currentLocalDir = item.path
                                             } else {
                                                 selectedLocalItemForActions = item
                                             }
@@ -725,7 +705,7 @@ fun SftpExplorerScreen(
                                 onNavigateDir = { currentLocalDir = it },
                                 onItemClick = { item ->
                                     if (item.isDirectory) {
-                                        currentLocalDir = File(item.path)
+                                        currentLocalDir = item.path
                                     } else {
                                         selectedLocalItemForActions = item
                                     }
@@ -865,7 +845,7 @@ fun SftpExplorerScreen(
                 // Quick Transfer to Local
                 ActionSheetButton(
                     icon = Icons.Default.CloudDownload,
-                    label = "Transfer to Local Storage (${currentLocalDir.name})",
+                    label = "Transfer to Local Storage (${localPathName(currentLocalDir)})",
                     color = MaterialTheme.colorScheme.primary,
                     onClick = {
                         val target = item
@@ -1001,7 +981,7 @@ fun SftpExplorerScreen(
                     onClick = {
                         val target = item
                         selectedLocalItemForActions = null
-                        LocalFileManager.delete(File(target.path))
+                        localStorage.delete(target.path)
                         Toast.makeText(context, "Deleted ${target.name}", Toast.LENGTH_SHORT).show()
                         refreshLocalDirectory(currentLocalDir)
                     }
@@ -1131,7 +1111,7 @@ fun SftpExplorerScreen(
                 Button(
                     onClick = {
                         if (folderName.isNotBlank()) {
-                            LocalFileManager.createDirectory(currentLocalDir, folderName)
+                            localStorage.createDirectory(currentLocalDir, folderName)
                             refreshLocalDirectory(currentLocalDir)
                         }
                         showNewLocalFolderDialog = false
@@ -1163,7 +1143,7 @@ fun SftpExplorerScreen(
                 Button(
                     onClick = {
                         if (fileName.isNotBlank()) {
-                            LocalFileManager.createFile(currentLocalDir, fileName, "# Local file\n")
+                            localStorage.createFile(currentLocalDir, fileName, "# Local file\n")
                             refreshLocalDirectory(currentLocalDir)
                         }
                         showNewLocalFileDialog = false
@@ -1182,11 +1162,11 @@ fun SftpExplorerScreen(
 // -------------------------------------------------------------
 @Composable
 private fun LocalExplorerPane(
-    currentDir: File,
+    currentDir: String,
     files: List<LocalFileItem>,
     isLoading: Boolean,
     isDropTargetHovered: Boolean,
-    onNavigateDir: (File) -> Unit,
+    onNavigateDir: (String) -> Unit,
     onItemClick: (LocalFileItem) -> Unit,
     onMoreClick: (LocalFileItem) -> Unit,
     onTransferToRemote: (LocalFileItem) -> Unit,
@@ -1260,7 +1240,7 @@ private fun LocalExplorerPane(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Drop here to download into '${currentDir.name}'",
+                        text = "Drop here to download into '${localPathName(currentDir)}'",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1284,7 +1264,7 @@ private fun LocalExplorerPane(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = currentDir.name.ifEmpty { "Root" },
+                        text = localPathName(currentDir).ifEmpty { "Root" },
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
@@ -1297,7 +1277,7 @@ private fun LocalExplorerPane(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val parent = currentDir.parentFile
+                    val parent = localParentPath(currentDir)
                     if (parent != null) {
                         PaneChip(".. Parent") { onNavigateDir(parent) }
                     }

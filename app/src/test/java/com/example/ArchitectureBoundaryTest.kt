@@ -47,7 +47,6 @@ class ArchitectureBoundaryTest {
             "com.example.ui.keys.EncryptedKeystoreVaultDialog.kt",
             "com.example.ui.keys.KeyExportImportDialogs.kt",
             "com.example.ui.keys.KeyManagementScreen.kt",
-            "com.example.ui.sftp.SftpExplorerScreen.kt",
         )
 
         /**

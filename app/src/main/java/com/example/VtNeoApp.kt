@@ -431,6 +431,7 @@ fun VtNeoApp(
                     NavDestination.SFTP -> {
                         SftpExplorerScreen(
                             sessionManager = sessionManager,
+                            localStorage = remember { com.example.data.ssh.LocalStorage.forContext(context) },
                             onNavigateBack = { currentDestination = NavDestination.APP_MENU },
                             onOpenFileInEditor = { filePath ->
                                 editingFilePath = filePath
