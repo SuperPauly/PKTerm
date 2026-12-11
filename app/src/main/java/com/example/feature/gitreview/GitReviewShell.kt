@@ -7,14 +7,19 @@ import com.example.core.contracts.Outcome
 class GitReviewShell(private val machine: MachinePorts) {
     suspend fun load(directory: String?): Outcome<GitReviewSnapshot, String> {
         val cwd = directory?.takeUnless(String::isBlank)
-        return when (val status = read("git status --porcelain=v1", cwd)) {
+        val root = when (val result = read("git rev-parse --show-toplevel", cwd)) {
+            is Outcome.Err -> return result
+            is Outcome.Ok -> result.value.trim()
+        }
+        return when (val status = read("git status --porcelain=v1", root)) {
             is Outcome.Err -> status
-            is Outcome.Ok -> when (val diff = read("git diff HEAD", cwd)) {
+            is Outcome.Ok -> when (val diff = read("git diff HEAD", root)) {
                 is Outcome.Err -> diff
                 is Outcome.Ok -> Outcome.Ok(
                     GitReviewSnapshot(
                         GitReviewParser.parsePorcelainStatus(status.value),
                         GitReviewParser.parseUnifiedDiff(diff.value),
+                        root,
                     ),
                 )
             }
