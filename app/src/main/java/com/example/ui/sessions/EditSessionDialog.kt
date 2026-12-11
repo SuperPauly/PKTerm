@@ -58,11 +58,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.contracts.Outcome
+import com.example.core.contracts.SecretVault
 import com.example.core.contracts.getOrElse
 import com.example.data.model.SavedSessionEntity
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshKeyEntity
-import com.example.data.security.KeystoreManager
 import com.example.theme.RainglowThemes
 
 private val AVAILABLE_ACCENT_COLORS = listOf(
@@ -79,6 +79,7 @@ private val AVAILABLE_ACCENT_COLORS = listOf(
 @Composable
 fun EditSessionDialog(
     initialSession: SavedSessionEntity? = null,
+    vault: SecretVault,
     availableKeys: List<SshKeyEntity>,
     isTestingConnection: Boolean = false,
     testMessage: String? = null,
@@ -95,7 +96,7 @@ fun EditSessionDialog(
     var authType by remember { mutableStateOf(initialSession?.authType ?: SshAuthType.PASSWORD) }
 
     val initialSecret = remember(initialSession) {
-        KeystoreManager.decrypt(initialSession?.encryptedPassword.orEmpty())
+        vault.decrypt(initialSession?.encryptedPassword.orEmpty())
     }
     var passwordOrPassphrase by remember(initialSecret) {
         mutableStateOf(when (initialSecret) {
@@ -552,7 +553,7 @@ fun EditSessionDialog(
                 enabled = !needsReplacement,
                 onClick = {
                     if (host.isNotBlank()) {
-                        val encryptedSecret = KeystoreManager.encrypt(passwordOrPassphrase).getOrElse {
+                        val encryptedSecret = vault.encrypt(passwordOrPassphrase).getOrElse {
                             saveError = it.description
                             return@Button
                         }

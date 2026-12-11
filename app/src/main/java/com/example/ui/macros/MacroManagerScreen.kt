@@ -83,7 +83,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.db.AppDatabase
 import com.example.data.shortcuts.AnsiKeycodeEntry
 import com.example.data.shortcuts.InAppActionId
 import com.example.data.shortcuts.PaletteCategory
@@ -97,7 +96,6 @@ import java.util.UUID
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MacroManagerScreen(
-    database: AppDatabase,
     sessionManager: SessionManager,
     onNavigateBack: () -> Unit,
     onExecuteShortcutEntry: ((ShortcutEntry) -> Unit)? = null,

@@ -252,7 +252,7 @@ fun KeyManagementScreen(
             if (selectedSectionTab == 1) {
                 val application = context.applicationContext as com.example.PkTermApplication
                 com.example.ui.connections.HostListScreen(
-                    database = database,
+                    store = remember(database) { com.example.data.repository.SshInventoryStore(database) },
                     sessionManager = sessionManager ?: application.sessionManager,
                     onHostConnected = { onHostConnected?.invoke() },
                     onOpenSftpForHost = { onOpenSftpForHost?.invoke() },

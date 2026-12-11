@@ -61,8 +61,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ssh.RemoteTextFiles
 import com.example.data.ssh.SessionManager
-import com.example.data.ssh.SftpClientManager
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,7 +80,7 @@ fun FedCodeEditorScreen(
     val fileName = remember(filePath) { filePath.substringAfterLast('/') }
     val fileExtension = remember(fileName) { fileName.substringAfterLast('.', "").lowercase() }
     val sftpManager = remember(activeTab?.id) {
-        SftpClientManager { activeTab?.sshClient?.getSession() }
+        RemoteTextFiles { activeTab?.sshClient?.getSession() }
     }
 
     var editorContent by remember { mutableStateOf(TextFieldValue()) }
