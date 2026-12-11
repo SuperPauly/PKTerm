@@ -66,10 +66,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.db.AppDatabase
 import com.example.data.model.KnownHostEntity
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
+import com.example.data.repository.SshInventoryStore
 import com.example.data.ssh.SessionManager
 import com.example.theme.RainglowThemes
 import kotlinx.coroutines.launch
@@ -79,16 +79,16 @@ import java.util.Locale
 
 @Composable
 fun HostListScreen(
-    database: AppDatabase,
+    store: SshInventoryStore,
     sessionManager: SessionManager,
     onHostConnected: () -> Unit,
     onOpenSftpForHost: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    val hosts by database.sshHostDao().getAllHosts().collectAsState(initial = emptyList())
-    val keys by database.sshKeyDao().getAllKeys().collectAsState(initial = emptyList())
-    val knownHosts by database.knownHostDao().getAllKnownHosts().collectAsState(initial = emptyList())
+    val hosts by store.hosts.collectAsState(initial = emptyList())
+    val keys by store.keys.collectAsState(initial = emptyList())
+    val knownHosts by store.knownHosts.collectAsState(initial = emptyList())
 
     var searchQuery by remember { mutableStateOf("") }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -302,7 +302,7 @@ fun HostListScreen(
                             knownHost = knownHost,
                             onConnect = {
                                 scope.launch {
-                                    database.sshHostDao().updateLastConnected(host.id, System.currentTimeMillis())
+                                    store.updateLastConnected(host.id, System.currentTimeMillis())
                                     sessionManager.connectToHost(host = host)
                                     onHostConnected()
                                 }
@@ -315,7 +315,7 @@ fun HostListScreen(
                             },
                             onToggleFavorite = {
                                 scope.launch {
-                                    database.sshHostDao().updateFavorite(host.id, !host.isFavorite)
+                                    store.updateFavorite(host.id, !host.isFavorite)
                                 }
                             },
                             onEdit = {
@@ -324,7 +324,7 @@ fun HostListScreen(
                             },
                             onDelete = {
                                 scope.launch {
-                                    database.sshHostDao().deleteHost(host)
+                                    store.deleteHost(host)
                                 }
                             }
                         )
@@ -349,7 +349,7 @@ fun HostListScreen(
             availableKeys = keys,
             onSave = { updatedHost ->
                 scope.launch {
-                    database.sshHostDao().insertHost(updatedHost)
+                    store.insertHost(updatedHost)
                     showEditDialog = false
                 }
             },
@@ -362,7 +362,7 @@ fun HostListScreen(
             knownHosts = knownHosts,
             onRevokeHost = { entity ->
                 scope.launch {
-                    database.knownHostDao().deleteKnownHost(entity)
+                    store.deleteKnownHost(entity)
                 }
             },
             onDismiss = { showKnownHostsDialog = false }

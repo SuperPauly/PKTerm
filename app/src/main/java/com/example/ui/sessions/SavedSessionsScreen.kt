@@ -72,7 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.db.AppDatabase
+import com.example.core.contracts.SecretVault
 import com.example.data.model.SavedSessionEntity
 import com.example.data.model.SshAuthType
 import com.example.data.repository.SavedSessionRepository
@@ -87,7 +87,8 @@ import java.util.Locale
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SavedSessionsScreen(
-    database: AppDatabase,
+    repository: SavedSessionRepository,
+    vault: SecretVault,
     sessionManager: SessionManager,
     onSessionConnected: () -> Unit,
     onOpenSftp: () -> Unit,
@@ -103,12 +104,6 @@ fun SavedSessionsScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
         TerminalNotificationManager.ensureNotificationChannels(context)
-    }
-    val repository = remember {
-        SavedSessionRepository(
-            sessionDao = database.savedSessionDao(),
-            keyDao = database.sshKeyDao()
-        )
     }
     val viewModel = remember { SavedSessionsViewModel(repository) }
     val uiState by viewModel.uiState.collectAsState()
@@ -607,6 +602,7 @@ fun SavedSessionsScreen(
     // Edit/Create Session Dialog
     if (uiState.showEditDialog) {
         EditSessionDialog(
+            vault = vault,
             initialSession = uiState.editingSession,
             availableKeys = uiState.availableKeys,
             isTestingConnection = uiState.isTestingConnection,

@@ -431,6 +431,7 @@ fun VtNeoApp(
                     NavDestination.SFTP -> {
                         SftpExplorerScreen(
                             sessionManager = sessionManager,
+                            localStorage = remember { com.example.data.ssh.LocalStorage.forContext(context) },
                             onNavigateBack = { currentDestination = NavDestination.APP_MENU },
                             onOpenFileInEditor = { filePath ->
                                 editingFilePath = filePath
@@ -440,7 +441,10 @@ fun VtNeoApp(
 
                     NavDestination.SAVED_SESSIONS -> {
                         SavedSessionsScreen(
-                            database = database,
+                            repository = remember(database) {
+                                com.example.data.repository.SavedSessionRepository(sessionDao = database.savedSessionDao(), keyDao = database.sshKeyDao())
+                            },
+                            vault = remember { com.example.data.security.KeystoreSecretVault() },
                             sessionManager = sessionManager,
                             onSessionConnected = { currentDestination = NavDestination.TERMINAL },
                             onOpenSftp = { currentDestination = NavDestination.SFTP },
@@ -481,7 +485,6 @@ fun VtNeoApp(
 
                     NavDestination.MACROS -> {
                         com.example.ui.macros.MacroManagerScreen(
-                            database = database,
                             sessionManager = sessionManager,
                             onNavigateBack = { currentDestination = NavDestination.APP_MENU },
                             onExecuteShortcutEntry = { entry -> executeGlobalShortcutEntry(entry) }
