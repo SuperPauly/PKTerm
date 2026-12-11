@@ -1,7 +1,9 @@
 package com.example.feature.terminal
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import com.example.core.contracts.VoiceControls
 import com.example.data.model.MacroEntity
 import com.example.data.model.SavedSessionEntity
@@ -33,7 +35,10 @@ internal fun TerminalScreen(
     pendingShortcut: com.example.data.shortcuts.ShortcutEntry? = null,
     onConsumeShortcut: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val platform = remember(context) { AndroidTerminalPlatform(context) }
     TerminalContent(
+        platform = platform,
         promptHistory = promptHistory,
         macros = macros,
         findMacro = findMacro,
