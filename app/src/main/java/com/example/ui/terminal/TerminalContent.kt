@@ -12,11 +12,9 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -97,17 +95,28 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.contracts.VoiceControls
 import com.example.core.terminal.HoldSwipeDestination
 import com.example.core.terminal.LongPressCore
-import com.example.core.terminal.TerminalCellCoord
 import com.example.core.terminal.TerminalSelectionRange
-import com.example.data.db.AppDatabase
+import com.example.data.model.MacroEntity
 import com.example.data.model.MacroStepType
+import com.example.data.model.SavedSessionEntity
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.executeReviewCommand
 import com.example.feature.gitreview.GitReviewShell
-import com.example.feature.terminal.ScrollbackSearchBar
-import com.example.feature.voice.VoiceShell
+import com.example.feature.terminal.SplitPaneLayout
+import com.example.feature.terminal.SplitPaneSelection
+import com.example.feature.terminal.TERMINAL_IME_SENTINEL
+import com.example.feature.terminal.TerminalImeInput
+import com.example.feature.terminal.TerminalModifierLatches
+import com.example.feature.terminal.TerminalPaneContent
+import com.example.feature.terminal.TerminalScrollbackSearch
+import com.example.feature.terminal.TerminalScrollbackSearchState
+import com.example.feature.terminal.cycleSplitPane
+import com.example.feature.terminal.decodeTerminalImeInput
+import com.example.feature.terminal.matchesTerminalImeShortcut
+import com.example.feature.terminal.matchesTerminalKeybarShortcut
 import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
@@ -119,26 +128,28 @@ import com.example.ui.components.KeyType
 import com.example.ui.components.KeybarDefaults
 import com.example.ui.components.KeybarItem
 import com.example.ui.components.KittyHardwareCanvas
-import com.example.ui.components.ModifierLatchState
-import com.example.ui.components.ModifierStateMachine
 import com.example.ui.components.QuickKeysBar
 import com.example.ui.components.TerminalPasteHelper
 import com.example.ui.components.TerminalSelectionController
 import com.example.ui.components.ThemeSelectorSheet
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 @Composable
 @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
-internal fun TerminalScreen(
+internal fun TerminalContent(
     promptHistory: com.example.ui.composer.PromptHistoryBinding,
-    database: AppDatabase,
+    macros: Flow<List<MacroEntity>>,
+    findMacro: suspend (String) -> MacroEntity?,
+    savedSessions: Flow<List<SavedSessionEntity>>,
     sessionManager: SessionManager,
-    voiceShell: VoiceShell,
+    voiceShell: VoiceControls,
     onOpenMenu: () -> Unit,
     onOpenSftp: () -> Unit,
     onOpenEditor: () -> Unit,
+    modifier: Modifier = Modifier,
     onOpenEditorWithPath: (String) -> Unit = { onOpenEditor() },
     onOpenAgents: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -148,7 +159,6 @@ internal fun TerminalScreen(
     onNavigateToSavedSessions: () -> Unit = {},
     initialSharedPrompt: String? = null,
     onConsumeSharedPrompt: () -> Unit = {},
-    modifier: Modifier = Modifier,
     pendingShortcut: com.example.data.shortcuts.ShortcutEntry? = null,
     onConsumeShortcut: () -> Unit = {},
 ) {
@@ -159,21 +169,18 @@ internal fun TerminalScreen(
     val activeTabId by sessionManager.activeTabId.collectAsState()
     val activeTab = sessionManager.getActiveTab()
 
-    val allMacros by database.macroDao().getAllMacros().collectAsState(initial = emptyList())
+    val allMacros by macros.collectAsState(initial = emptyList())
 
-    val modifierMachine = remember { ModifierStateMachine() }
-    var ctrlLatchState by remember { mutableStateOf(ModifierLatchState.OFF) }
-    var altLatchState by remember { mutableStateOf(ModifierLatchState.OFF) }
-    var shiftLatchState by remember { mutableStateOf(ModifierLatchState.OFF) }
+    val latches = remember { TerminalModifierLatches() }
+    val modifierMachine = latches.machine
+    val ctrlLatchState = latches.ctrl
+    val altLatchState = latches.alt
+    val shiftLatchState = latches.shift
     val isCtrlActive = ctrlLatchState.isActive
     val isAltActive = altLatchState.isActive
     val isShiftActive = shiftLatchState.isActive
 
-    fun syncModifierStates() {
-        ctrlLatchState = modifierMachine.ctrlState
-        altLatchState = modifierMachine.altState
-        shiftLatchState = modifierMachine.shiftState
-    }
+    fun syncModifierStates() = latches.sync()
 
     fun consumeLatchedModifiers() {
         modifierMachine.consumeAfterKeyPress()
@@ -226,10 +233,7 @@ internal fun TerminalScreen(
     var showGitReviewSheet by remember { mutableStateOf(false) }
     var showPortForwardingSheet by remember { mutableStateOf(false) }
     var showScrollbackSearchBar by remember { mutableStateOf(false) }
-    var scrollbackSearchQuery by remember { mutableStateOf("") }
-    var scrollbackSearchRegex by remember { mutableStateOf(false) }
-    var scrollbackSearchIgnoreCase by remember { mutableStateOf(true) }
-    var scrollbackSearchMatchIndex by remember { mutableIntStateOf(0) }
+    val scrollbackSearch = remember { TerminalScrollbackSearchState() }
     var splitPaneLayout by remember { mutableStateOf(SplitPaneLayout.NONE) }
     var secondarySplitTabId by remember { mutableStateOf<String?>(null) }
     var showContextMenuPopup by remember { mutableStateOf(false) }
@@ -266,23 +270,17 @@ internal fun TerminalScreen(
         }
     }
 
+    fun cycleSplit(createSession: (() -> String)? = null) {
+        val next = cycleSplitPane(SplitPaneSelection(splitPaneLayout, secondarySplitTabId), tabs.map { it.id }, activeTabId, createSession)
+        splitPaneLayout = next.layout
+        secondarySplitTabId = next.secondaryTabId
+    }
+
     fun executeShortcutEntry(entry: com.example.data.shortcuts.ShortcutEntry) = com.example.feature.palette.executePaletteShortcut(
         entry = entry,
         actions = mapOf(
             com.example.data.shortcuts.InAppActionId.SPLIT_TERMINAL to {
-                if (tabs.size >= 2) {
-                    splitPaneLayout = when (splitPaneLayout) {
-                        SplitPaneLayout.NONE -> SplitPaneLayout.HORIZONTAL
-                        SplitPaneLayout.HORIZONTAL -> SplitPaneLayout.VERTICAL
-                        SplitPaneLayout.VERTICAL -> SplitPaneLayout.NONE
-                    }
-                    if (splitPaneLayout != SplitPaneLayout.NONE && secondarySplitTabId == null) {
-                        secondarySplitTabId = tabs.firstOrNull { it.id != activeTabId }?.id
-                    }
-                } else {
-                    secondarySplitTabId = sessionManager.createTestingSession("Shell ${tabs.size + 1}").id
-                    splitPaneLayout = SplitPaneLayout.HORIZONTAL
-                }
+                cycleSplit { sessionManager.createTestingSession("Shell ${tabs.size + 1}").id }
             },
             com.example.data.shortcuts.InAppActionId.SEARCH_SCROLLBACK to { showScrollbackSearchBar = true },
             com.example.data.shortcuts.InAppActionId.VOICE_PROMPT_COMPOSER to {
@@ -355,7 +353,7 @@ internal fun TerminalScreen(
 
     fun executeMacro(macroId: String) {
         scope.launch {
-            val macro = database.macroDao().getMacroById(macroId) ?: allMacros.find { it.id == macroId }
+            val macro = findMacro(macroId) ?: allMacros.find { it.id == macroId }
             if (macro != null) {
                 val steps = macro.parseSteps()
                 for (step in steps) {
@@ -416,7 +414,7 @@ internal fun TerminalScreen(
         // Compose TabbedSessionManager enabling seamless multi-tab SSH connections
         TabbedSessionManager(
             sessionManager = sessionManager,
-            database = database,
+            savedSessions = savedSessions,
             onOpenMenu = onOpenMenu,
             onOpenSettings = onOpenSettings,
             onNavigateToSavedSessions = onNavigateToSavedSessions
@@ -727,15 +725,7 @@ internal fun TerminalScreen(
                 // Phase 22 Split Pane Toggle Button (Side-by-Side / Stacked / Off)
                 Surface(
                     onClick = {
-                        splitPaneLayout = when (splitPaneLayout) {
-                            SplitPaneLayout.NONE -> SplitPaneLayout.HORIZONTAL
-                            SplitPaneLayout.HORIZONTAL -> SplitPaneLayout.VERTICAL
-                            SplitPaneLayout.VERTICAL -> SplitPaneLayout.NONE
-                        }
-                        if (splitPaneLayout != SplitPaneLayout.NONE && secondarySplitTabId == null) {
-                            val otherTab = tabs.firstOrNull { it.id != activeTabId }
-                            secondarySplitTabId = otherTab?.id
-                        }
+                        cycleSplit()
                     },
                     color = if (splitPaneLayout != SplitPaneLayout.NONE) {
                         Color(
@@ -1090,57 +1080,10 @@ internal fun TerminalScreen(
 
         // Phase 22 Interactive Scrollback Search Bar (Substring + Regex with Jump & Highlight)
         if (showScrollbackSearchBar && activeTab != null) {
-            val activeBufferVersion by activeTab.buffer.versionFlow.collectAsState()
-            val searchMatches = remember(
-                activeTab.id,
-                activeBufferVersion,
-                scrollbackSearchQuery,
-                scrollbackSearchRegex,
-                scrollbackSearchIgnoreCase
-            ) {
-                ScrollbackSearchEngine.search(
-                    buffer = activeTab.buffer,
-                    query = scrollbackSearchQuery,
-                    isRegex = scrollbackSearchRegex,
-                    ignoreCase = scrollbackSearchIgnoreCase
-                )
-            }
-
-            fun jumpToSearchMatch(targetIdx: Int) {
-                if (searchMatches.isEmpty()) return
-                val wrappedIdx = ((targetIdx % searchMatches.size) + searchMatches.size) % searchMatches.size
-                scrollbackSearchMatchIndex = wrappedIdx
-                val match = searchMatches[wrappedIdx]
-                activeTab.buffer.scrollToAbsoluteRow(match.absoluteRow.toInt())
-                val screenRow = (match.absoluteRow - (activeTab.buffer.totalScrolledRows - activeTab.buffer.scrollOffset))
-                    .toInt()
-                    .coerceIn(0, (activeTab.buffer.rows - 1).coerceAtLeast(0))
-                selectionRange = TerminalSelectionRange(
-                    start = TerminalCellCoord(col = match.startCol, row = screenRow),
-                    end = TerminalCellCoord(col = (match.endColExclusive - 1).coerceAtLeast(match.startCol), row = screenRow)
-                )
-            }
-
-            ScrollbackSearchBar(
-                query = scrollbackSearchQuery,
-                onQueryChange = { newQ ->
-                    scrollbackSearchQuery = newQ
-                    scrollbackSearchMatchIndex = 0
-                },
-                isRegex = scrollbackSearchRegex,
-                onToggleRegex = {
-                    scrollbackSearchRegex = !scrollbackSearchRegex
-                    scrollbackSearchMatchIndex = 0
-                },
-                ignoreCase = scrollbackSearchIgnoreCase,
-                onToggleIgnoreCase = {
-                    scrollbackSearchIgnoreCase = !scrollbackSearchIgnoreCase
-                    scrollbackSearchMatchIndex = 0
-                },
-                matchCount = searchMatches.size,
-                activeMatchIndex = scrollbackSearchMatchIndex,
-                onPreviousMatch = { jumpToSearchMatch(scrollbackSearchMatchIndex - 1) },
-                onNextMatch = { jumpToSearchMatch(scrollbackSearchMatchIndex + 1) },
+            TerminalScrollbackSearch(
+                buffer = activeTab.buffer,
+                state = scrollbackSearch,
+                onSelect = { selectionRange = it },
                 onClose = { showScrollbackSearchBar = false }
             )
         }
@@ -1474,28 +1417,16 @@ internal fun TerminalScreen(
 
         // Persistent In-Terminal Mobile Reconnection Manager Status Banner
         val reconnectionState by sessionManager.reconnectionManager.state.collectAsState()
-        activeTab?.reconnectController?.snapshot?.let { recon ->
-            if (recon.phase == com.example.data.ssh.ReconnectPhase.SCHEDULED_RETRY ||
-                recon.phase == com.example.data.ssh.ReconnectPhase.WAITING_FOR_NETWORK ||
-                recon.phase == com.example.data.ssh.ReconnectPhase.RECONNECTING
-            ) {
-                val restoreCtx = sessionManager.reconnectionManager.getTabRestoreContext(activeTab.id)
-                val transportBadge = reconnectionState.activeTransport.label
-                val statusText = when (recon.phase) {
-                    com.example.data.ssh.ReconnectPhase.WAITING_FOR_NETWORK ->
-                        "Reconnection Manager ($transportBadge): Waiting for mobile signal (Attempt #${recon.attempt})..."
-                    com.example.data.ssh.ReconnectPhase.RECONNECTING ->
-                        "Reconnection Manager ($transportBadge): Restoring ${activeTab.host?.host.orEmpty()} (Attempt #${recon.attempt})..."
-                    else ->
-                        "Reconnection Manager ($transportBadge): Restoring session in ${recon.remainingSeconds}s (Attempt #${recon.attempt})..."
-                }
-                com.example.feature.terminal.TerminalReconnectBanner(
-                    statusText = statusText,
-                    workingDirectory = restoreCtx?.lastWorkingDirectory,
-                    onReconnect = { sessionManager.triggerImmediateReconnect(activeTab.id) },
-                    onCancel = { sessionManager.cancelTabReconnect(activeTab.id) },
-                )
-            }
+        val reconnectBanner = activeTab?.let {
+            terminalShell.reconnectBanner(sessionManager, it, reconnectionState.activeTransport.label)
+        }
+        if (reconnectBanner != null) {
+            com.example.feature.terminal.TerminalReconnectBanner(
+                statusText = reconnectBanner.statusText,
+                workingDirectory = reconnectBanner.workingDirectory,
+                onReconnect = reconnectBanner.onReconnect,
+                onCancel = reconnectBanner.onCancel,
+            )
         }
 
         // Terminal Rendering Canvas with Medium-Hold & Swipe Left/Right navigation + Phase 14 Stationary Context Menu
@@ -1578,20 +1509,12 @@ internal fun TerminalScreen(
                         ) {
                             return@BasicTextField
                         }
-                        val shortcutChar = paletteTriggerConfig.shortcutKey.uppercase().firstOrNull() ?: 'P'
                         val rawDiff = if (newValue.text.startsWith(TERMINAL_IME_SENTINEL)) {
                             newValue.text.substring(TERMINAL_IME_SENTINEL.length)
                         } else {
                             newValue.text.replace(TERMINAL_IME_SENTINEL, "")
                         }
-                        val matchesShortcut = paletteTriggerConfig.keyboardShortcutEnabled &&
-                            rawDiff.length == 1 &&
-                            rawDiff[0].uppercaseChar() == shortcutChar &&
-                            (!paletteTriggerConfig.requiresCtrl || isCtrlActive) &&
-                            (!paletteTriggerConfig.requiresAlt || isAltActive) &&
-                            (!paletteTriggerConfig.requiresShift || isShiftActive)
-
-                        if (matchesShortcut) {
+                        if (paletteTriggerConfig.matchesTerminalImeShortcut(rawDiff, isCtrlActive, isAltActive, isShiftActive)) {
                             modifierMachine.clearAll()
                             syncModifierStates()
                             launchCommandPalette()
@@ -1919,47 +1842,11 @@ internal fun TerminalScreen(
                     }
                 }
 
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("split_pane_container")
-                ) {
-                    val useSideBySide = splitPaneLayout == SplitPaneLayout.HORIZONTAL ||
-                        (splitPaneLayout == SplitPaneLayout.VERTICAL && maxWidth >= 840.dp && maxHeight < 480.dp)
-                    when {
-                        splitPaneLayout == SplitPaneLayout.NONE -> {
-                            RenderPrimaryCanvas(Modifier.fillMaxSize())
-                        }
-                        useSideBySide -> {
-                            Row(modifier = Modifier.fillMaxSize()) {
-                                RenderPrimaryCanvas(
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                )
-                                RenderSecondarySplitPane(
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                )
-                            }
-                        }
-                        else -> {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                RenderPrimaryCanvas(
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                )
-                                RenderSecondarySplitPane(
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
-                }
+                TerminalPaneContent(
+                    layout = splitPaneLayout,
+                    primary = { RenderPrimaryCanvas(it) },
+                    secondary = { RenderSecondarySplitPane(it) },
+                )
 
                 // Phase 14 Stationary Long-Press Context Menu Popup
                 DropdownMenu(
@@ -2239,11 +2126,7 @@ internal fun TerminalScreen(
                 syncModifierStates()
             },
             onKeySend = { unicodeKey ->
-                val shortcutChar = paletteTriggerConfig.shortcutKey.uppercase().firstOrNull() ?: 'P'
-                if (paletteTriggerConfig.keyboardShortcutEnabled &&
-                    (!paletteTriggerConfig.requiresCtrl || isCtrlActive) &&
-                    unicodeKey.toChar().uppercaseChar() == shortcutChar
-                ) {
+                if (paletteTriggerConfig.matchesTerminalKeybarShortcut(unicodeKey, isCtrlActive)) {
                     modifierMachine.clearAll()
                     syncModifierStates()
                     launchCommandPalette()
@@ -2473,7 +2356,7 @@ internal fun TerminalScreen(
         )
     }
 
-    // Fallback Global Command Palette when TerminalScreen is hosted standalone
+    // Fallback Global Command Palette when TerminalContent is hosted standalone
     if (showLocalCommandPalette) {
         com.example.feature.palette.GlobalCommandPaletteOverlay(
             isTerminalOpen = tabs.isNotEmpty(),
@@ -2622,8 +2505,6 @@ internal fun TerminalScreen(
     }
 }
 
-internal const val TERMINAL_IME_SENTINEL = "\u200B"
-
 /**
  * Processes text diffs from the Android soft keyboard IME bridge and feeds them into the
  * Flow-based `stdin` input pipeline ([TerminalStdinFlow]):
@@ -2638,32 +2519,19 @@ internal fun processTerminalImeInput(
     onClearModifiers: () -> Unit,
     sessionManager: SessionManager
 ) {
-    if (newText == TERMINAL_IME_SENTINEL) return
-
-    // If the user pressed Backspace on the soft keyboard, the sentinel was deleted
-    if (newText.isEmpty()) {
-        sessionManager.sendKeyToActiveTab(
+    when (val input = decodeTerminalImeInput(newText)) {
+        null -> return
+        TerminalImeInput.Backspace -> sessionManager.sendKeyToActiveTab(
             unicodeKey = KittyProtocol.KEY_BACKSPACE,
             alt = isAltActive,
             ctrl = isCtrlActive
         )
-        if (isCtrlActive || isAltActive) onClearModifiers()
-        return
+        is TerminalImeInput.Text -> sessionManager.sendTextToActiveTab(
+            text = input.payload,
+            ctrl = isCtrlActive,
+            alt = isAltActive
+        )
     }
-
-    val payload = if (newText.startsWith(TERMINAL_IME_SENTINEL)) {
-        newText.substring(TERMINAL_IME_SENTINEL.length)
-    } else {
-        newText.replace(TERMINAL_IME_SENTINEL, "")
-    }
-
-    if (payload.isEmpty()) return
-
-    sessionManager.sendTextToActiveTab(
-        text = payload,
-        ctrl = isCtrlActive,
-        alt = isAltActive
-    )
     if (isCtrlActive || isAltActive) {
         onClearModifiers()
     }

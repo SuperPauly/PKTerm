@@ -60,6 +60,7 @@ import com.example.data.shortcuts.TouchGestureTrigger
 import com.example.data.storage.PreferencesStore
 import com.example.feature.palette.GlobalCommandPaletteOverlay
 import com.example.feature.settings.SettingsShell
+import com.example.feature.terminal.TerminalScreen
 import com.example.feature.voice.VoiceShell
 import com.example.theme.RainglowThemes
 import com.example.ui.agents.AgentsScreen
@@ -72,7 +73,6 @@ import com.example.ui.settings.SettingsScreen
 import com.example.ui.sftp.SftpExplorerScreen
 import com.example.ui.terminal.TerminalCommandMenuOverlay
 import com.example.ui.terminal.TerminalNotificationManager
-import com.example.ui.terminal.TerminalScreen
 import kotlinx.coroutines.launch
 
 @Composable
@@ -320,7 +320,9 @@ fun VtNeoApp(
                     NavDestination.TERMINAL -> {
                         // Full terminal screen with customisable keybar and no bottom bar
                         TerminalScreen(
-                            database = database,
+                            macros = remember(database) { database.macroDao().getAllMacros() },
+                            findMacro = remember(database) { database.macroDao()::getMacroById },
+                            savedSessions = remember(database) { database.savedSessionDao().getAllSessions() },
                             sessionManager = sessionManager,
                             voiceShell = voiceShell,
                             onOpenMenu = { currentDestination = NavDestination.APP_MENU },

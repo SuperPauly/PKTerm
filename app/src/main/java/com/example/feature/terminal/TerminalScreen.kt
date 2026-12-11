@@ -1,50 +1,59 @@
 package com.example.feature.terminal
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.core.contracts.VoiceControls
+import com.example.data.model.MacroEntity
+import com.example.data.model.SavedSessionEntity
+import com.example.data.ssh.SessionManager
+import com.example.ui.terminal.TerminalContent
+import kotlinx.coroutines.flow.Flow
 
 @Composable
-internal fun TerminalReconnectBanner(
-    statusText: String,
-    workingDirectory: String?,
-    onReconnect: () -> Unit,
-    onCancel: () -> Unit,
+internal fun TerminalScreen(
+    promptHistory: com.example.ui.composer.PromptHistoryBinding,
+    macros: Flow<List<MacroEntity>>,
+    findMacro: suspend (String) -> MacroEntity?,
+    savedSessions: Flow<List<SavedSessionEntity>>,
+    sessionManager: SessionManager,
+    voiceShell: VoiceControls,
+    onOpenMenu: () -> Unit,
+    onOpenSftp: () -> Unit,
+    onOpenEditor: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenEditorWithPath: (String) -> Unit = { onOpenEditor() },
+    onOpenAgents: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenShortcutsManager: () -> Unit = {},
+    onOpenCommandPalette: (() -> Unit)? = null,
+    onExecuteGlobalShortcut: ((com.example.data.shortcuts.ShortcutEntry) -> Unit)? = null,
+    onNavigateToSavedSessions: () -> Unit = {},
+    initialSharedPrompt: String? = null,
+    onConsumeSharedPrompt: () -> Unit = {},
+    pendingShortcut: com.example.data.shortcuts.ShortcutEntry? = null,
+    onConsumeShortcut: () -> Unit = {},
 ) {
-    Surface(color = Color(0xFF3B1D0A), modifier = modifier.fillMaxWidth().testTag("ssh_auto_reconnect_banner")) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(statusText, color = Color(0xFFFDE68A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                workingDirectory?.takeIf(String::isNotBlank)?.let { cwd ->
-                    Text("Preserving directory: $cwd", color = Color(0xFFFDE68A).copy(alpha = 0.8f), fontSize = 9.5.sp)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onReconnect, modifier = Modifier.testTag("reconnect_now_button")) {
-                    Text("Reconnect Now", color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-                TextButton(onClick = onCancel, modifier = Modifier.testTag("reconnect_cancel_button")) {
-                    Text("Cancel", color = Color(0xFFFCA5A5), fontSize = 11.sp)
-                }
-            }
-        }
-    }
+    TerminalContent(
+        promptHistory = promptHistory,
+        macros = macros,
+        findMacro = findMacro,
+        savedSessions = savedSessions,
+        sessionManager = sessionManager,
+        voiceShell = voiceShell,
+        onOpenMenu = onOpenMenu,
+        onOpenSftp = onOpenSftp,
+        onOpenEditor = onOpenEditor,
+        onOpenEditorWithPath = onOpenEditorWithPath,
+        onOpenAgents = onOpenAgents,
+        onOpenSettings = onOpenSettings,
+        onOpenShortcutsManager = onOpenShortcutsManager,
+        onOpenCommandPalette = onOpenCommandPalette,
+        onExecuteGlobalShortcut = onExecuteGlobalShortcut,
+        onNavigateToSavedSessions = onNavigateToSavedSessions,
+        initialSharedPrompt = initialSharedPrompt,
+        onConsumeSharedPrompt = onConsumeSharedPrompt,
+        modifier = modifier,
+        pendingShortcut = pendingShortcut,
+        onConsumeShortcut = onConsumeShortcut,
+    )
 }
