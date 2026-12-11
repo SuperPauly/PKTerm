@@ -1,11 +1,5 @@
 package com.example.ui.terminal
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -114,10 +108,13 @@ import com.example.feature.terminal.TerminalModifierLatches
 import com.example.feature.terminal.TerminalMultilinePasteDialog
 import com.example.feature.terminal.TerminalOsc52ReadBanner
 import com.example.feature.terminal.TerminalPaneContent
+import com.example.feature.terminal.TerminalPlatform
+import com.example.feature.terminal.TerminalPrimaryCanvas
 import com.example.feature.terminal.TerminalRenameDialog
 import com.example.feature.terminal.TerminalScrollbackSearch
 import com.example.feature.terminal.TerminalScrollbackSearchState
 import com.example.feature.terminal.TerminalSecondaryPane
+import com.example.feature.terminal.copyText
 import com.example.feature.terminal.cycleSplitPane
 import com.example.feature.terminal.decodeTerminalImeInput
 import com.example.feature.terminal.matchesTerminalImeShortcut
@@ -135,7 +132,6 @@ import com.example.ui.components.HardwareKeyMapper
 import com.example.ui.components.KeyType
 import com.example.ui.components.KeybarDefaults
 import com.example.ui.components.KeybarItem
-import com.example.ui.components.KittyHardwareCanvas
 import com.example.ui.components.QuickKeysBar
 import com.example.ui.components.TerminalPasteHelper
 import com.example.ui.components.TerminalSelectionController
@@ -154,6 +150,7 @@ internal fun TerminalContent(
     savedSessions: Flow<List<SavedSessionEntity>>,
     sessionManager: SessionManager,
     voiceShell: VoiceControls,
+    platform: TerminalPlatform,
     onOpenMenu: () -> Unit,
     onOpenSftp: () -> Unit,
     onOpenEditor: () -> Unit,
@@ -254,21 +251,7 @@ internal fun TerminalContent(
     var showQuickCopyMenu by remember { mutableStateOf(false) }
     var pendingHyperlinkConfirmation by remember { mutableStateOf<ResolvedHyperlink?>(null) }
 
-    fun copyTextToClipboard(label: String, rawText: String) {
-        val cleaned = rawText.trimEnd()
-        if (cleaned.isEmpty()) {
-            Toast.makeText(context, "Nothing to copy ($label is empty)", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val clipMgr = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipMgr?.setPrimaryClip(ClipData.newPlainText(label, cleaned))
-        val lineCount = cleaned.lines().size
-        Toast.makeText(
-            context,
-            "Copied $label ($lineCount ${if (lineCount == 1) "line" else "lines"})",
-            Toast.LENGTH_SHORT
-        ).show()
-    }
+    fun copyTextToClipboard(label: String, rawText: String) = platform.copyText(label, rawText)
 
     fun launchCommandPalette() {
         if (onOpenCommandPalette != null) {
@@ -1645,53 +1628,30 @@ internal fun TerminalContent(
 
                 @Composable
                 fun RenderPrimaryCanvas(paneModifier: Modifier) {
-                    KittyHardwareCanvas(
-                        buffer = activeTab.buffer,
-                        theme = activeTab.theme,
-                        fontSizeSp = typographyConfig.fontSizeSp,
-                        typeface = activeTypeface,
-                        lineSpacingMultiplier = typographyConfig.lineSpacingMultiplier,
-                        invertScrollDirection = typographyConfig.invertScrollDirection,
+                    TerminalPrimaryCanvas(
+                        tab = activeTab,
+                        font = TerminalCanvasFont(
+                            fontSizeSp = typographyConfig.fontSizeSp,
+                            typeface = activeTypeface,
+                            lineSpacingMultiplier = typographyConfig.lineSpacingMultiplier,
+                            invertScrollDirection = typographyConfig.invertScrollDirection,
+                            onFontSizeChanged = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
+                        ),
                         selectionRange = selectionRange,
-                        onSelectionChanged = { newSel ->
-                            selectionRange = newSel
-                            if (newSel != null) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                        },
-                        onSelectionFinished = { finishedSel ->
-                            val selectedText = TerminalSelectionController.extractSelectedText(
-                                activeTab.buffer,
-                                finishedSel
-                            )
-                            if (selectedText.isNotBlank()) {
-                                val clipMgr = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipMgr?.setPrimaryClip(ClipData.newPlainText("VT-Neo Selection", selectedText))
-                                Toast.makeText(
-                                    context,
-                                    "Auto-copied selection (${selectedText.length} chars)",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        },
-                        onFontSizeChanged = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
-                        onPtyResize = { cols, rows, widthPx, heightPx ->
-                            activeTab.updatePtySize(cols, rows, widthPx, heightPx)
-                        },
+                        onSelectionChange = { selectionRange = it },
+                        platform = platform,
                         onAlternateScreenScroll = { linesDelta, col, row ->
                             sessionManager.sendAlternateScreenScrollToActiveTab(linesDelta, col, row)
                         },
                         onSendRawBytes = { bytes ->
                             sessionManager.sendBytesToActiveTab(bytes, normalizeNewlinesToCr = false)
                         },
-                        onHyperlinkTapped = { resolvedLink ->
-                            pendingHyperlinkConfirmation = resolvedLink
-                        },
+                        onHyperlinkTap = { pendingHyperlinkConfirmation = it },
                         onTap = {
                             runCatching { focusRequester.requestFocus() }.let {}
                             keyboardController?.show()
                         },
-                        modifier = paneModifier
+                        modifier = paneModifier,
                     )
                 }
 
@@ -1745,10 +1705,7 @@ internal fun TerminalContent(
                         leadingIcon = { Icon(Icons.Default.ContentPaste, contentDescription = null) },
                         onClick = {
                             showContextMenuPopup = false
-                            val clipMgr = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val clipText = clipMgr?.primaryClip?.getItemAt(
-                                0
-                            )?.coerceToText(context)?.toString().orEmpty()
+                            val clipText = platform.readClipboardText()
                             if (clipText.isNotEmpty()) {
                                 val bracketed = activeTab.buffer.bracketedPasteMode
                                 if (TerminalPasteHelper.requiresMultilineWarning(clipText, bracketed)) {
@@ -1808,11 +1765,8 @@ internal fun TerminalContent(
                                         activeSel
                                     )
                                     if (selectedText.isNotEmpty()) {
-                                        val clipMgr = context.getSystemService(
-                                            Context.CLIPBOARD_SERVICE
-                                        ) as? ClipboardManager
-                                        clipMgr?.setPrimaryClip(ClipData.newPlainText("VT-Neo Selection", selectedText))
-                                        Toast.makeText(context, "Copied selection", Toast.LENGTH_SHORT).show()
+                                        platform.setClipboardText("VT-Neo Selection", selectedText)
+                                        platform.showToast("Copied selection")
                                     }
                                     selectionRange = null
                                 },
@@ -1833,13 +1787,7 @@ internal fun TerminalContent(
                                         activeSel
                                     )
                                     if (selectedText.isNotEmpty()) {
-                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, selectedText)
-                                        }
-                                        context.startActivity(
-                                            Intent.createChooser(shareIntent, "Share terminal selection")
-                                        )
+                                        platform.shareText(selectedText, "Share terminal selection")
                                     }
                                     selectionRange = null
                                 },
@@ -2069,12 +2017,7 @@ internal fun TerminalContent(
             onOpen = {
                 val targetUri = link.uri
                 pendingHyperlinkConfirmation = null
-                runCatching {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUri)).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                }.let {}
+                platform.openUri(targetUri)
             },
             onCancel = { pendingHyperlinkConfirmation = null },
         )
