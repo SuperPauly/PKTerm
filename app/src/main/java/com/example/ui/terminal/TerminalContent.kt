@@ -3,7 +3,6 @@ package com.example.ui.terminal
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,24 +14,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lan
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
@@ -101,6 +94,9 @@ import com.example.feature.gitreview.GitReviewShell
 import com.example.feature.terminal.SplitPaneLayout
 import com.example.feature.terminal.SplitPaneSelection
 import com.example.feature.terminal.TERMINAL_IME_SENTINEL
+import com.example.feature.terminal.TerminalActionBar
+import com.example.feature.terminal.TerminalActionBarCallbacks
+import com.example.feature.terminal.TerminalActionBarState
 import com.example.feature.terminal.TerminalCanvasFont
 import com.example.feature.terminal.TerminalHyperlinkDialog
 import com.example.feature.terminal.TerminalImeInput
@@ -110,6 +106,7 @@ import com.example.feature.terminal.TerminalOsc52ReadBanner
 import com.example.feature.terminal.TerminalPaneContent
 import com.example.feature.terminal.TerminalPlatform
 import com.example.feature.terminal.TerminalPrimaryCanvas
+import com.example.feature.terminal.TerminalQuickCopyMenu
 import com.example.feature.terminal.TerminalRenameDialog
 import com.example.feature.terminal.TerminalScrollbackSearch
 import com.example.feature.terminal.TerminalScrollbackSearchState
@@ -122,8 +119,8 @@ import com.example.feature.terminal.matchesTerminalKeybarShortcut
 import com.example.feature.terminal.multilinePastePreview
 import com.example.feature.terminal.resolveSecondaryTabId
 import com.example.feature.terminal.terminalRenamedTitle
+import com.example.feature.terminal.toPillModel
 import com.example.kitty.KittyProtocol
-import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
 import com.example.kitty.OscSessionSnapshot
 import com.example.kitty.ResolvedHyperlink
@@ -248,7 +245,6 @@ internal fun TerminalContent(
     var showCommandMenuOverlay by remember { mutableStateOf(false) }
     var commandMenuInitialTab by remember { mutableIntStateOf(0) }
     var showLocalCommandPalette by remember { mutableStateOf(false) }
-    var showQuickCopyMenu by remember { mutableStateOf(false) }
     var pendingHyperlinkConfirmation by remember { mutableStateOf<ResolvedHyperlink?>(null) }
 
     fun copyTextToClipboard(label: String, rawText: String) = platform.copyText(label, rawText)
@@ -411,663 +407,60 @@ internal fun TerminalContent(
             onNavigateToSavedSessions = onNavigateToSavedSessions
         )
 
-        // Terminal Action Bar (Font buttons removed; controlled via pinch-to-zoom and Settings)
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-            modifier = Modifier.fillMaxWidth().height(38.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 8.dp)
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Active Theme Pill
-                activeTab?.let { tab ->
-                    Surface(
-                        onClick = { showThemeSheet = true },
-                        color = tab.theme.background,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.height(26.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Palette,
-                                contentDescription = "Rainglow Theme",
-                                tint = tab.theme.foreground,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = tab.theme.name,
-                                color = tab.theme.foreground,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                }
-
-                // Compact Live OSC Program Status / Context / Prompt Exit Pill
-                val primaryTask = oscSnapshot.primaryTask7501
-                val status21337 = oscSnapshot.status21337
-                val currentCtx = oscSnapshot.currentContext3008
-                val lastExit = oscSnapshot.prompt133.lastExitCode
-                val badge1337 = oscSnapshot.resolvedBadge1337
-
-                val hasCompactOscPill = primaryTask != null ||
-                    status21337.isActive ||
-                    currentCtx != null ||
-                    lastExit != null ||
-                    !badge1337.isNullOrBlank()
-
-                if (hasCompactOscPill) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    val pillColor = when {
-                        primaryTask?.state == Osc7501State.BLOCKED -> Color(0xFFF59E0B)
-                        primaryTask?.state == Osc7501State.ERROR || (lastExit != null && lastExit != 0) -> Color(
-                            0xFFEF4444
-                        )
-                        primaryTask?.state == Osc7501State.WORKING -> Color(0xFF38BDF8)
-                        primaryTask?.state == Osc7501State.DONE -> Color(0xFF10B981)
-                        status21337.indicatorColorHex != null -> parseHexColorOrDefault(
-                            status21337.indicatorColorHex,
-                            Color(0xFFA855F7)
-                        )
-                        else -> Color(0xFF38BDF8)
-                    }
-                    val pillText = buildString {
-                        when {
-                            primaryTask != null -> {
-                                append(primaryTask.app ?: primaryTask.id)
-                                append(": ")
-                                append(primaryTask.title ?: primaryTask.state.wireName)
-                                primaryTask.progress?.let {
-                                    append(" ($it%)")
-                                    Unit
-                                }
-                            }
-                            status21337.isActive -> {
-                                append(status21337.status ?: status21337.detail ?: "Status")
-                            }
-                            currentCtx != null -> {
-                                append("[${currentCtx.type}] ")
-                                append(
-                                    listOfNotNull(currentCtx.user, currentCtx.hostname).joinToString("@").ifEmpty {
-                                        currentCtx.cwd ?: currentCtx.id
-                                    }
-                                )
-                            }
-                            !badge1337.isNullOrBlank() -> {
-                                append(badge1337)
-                            }
-                        }
-                        if (lastExit != null) {
-                            if (isNotEmpty()) append(" • ")
-                            append(if (lastExit == 0) "✓0" else "✗$lastExit")
-                        }
-                    }
-
-                    Surface(
-                        onClick = {
-                            commandMenuInitialTab = 3
-                            showCommandMenuOverlay = true
-                        },
-                        color = pillColor.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, pillColor.copy(alpha = 0.65f)),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .height(26.dp)
-                            .testTag("osc_header_status_pill")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(pillColor, CircleShape)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = pillText.take(38),
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-
-                if (oscSnapshot.sbqueryEnabled) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        color = Color(0xFF6366F1).copy(alpha = 0.15f),
-                        border = BorderStroke(1.dp, Color(0xFF6366F1).copy(alpha = 0.5f)),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.height(26.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(Color(0xFF6366F1), CircleShape)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "SBQUERY",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF818CF8)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                // Phase 19 Cross-Tab ADE Agents Pill
-                val crossTabAgents = remember(tabs, oscSnapshot) {
-                    com.example.data.agents.AgentRepository.buildCrossTabRecords(tabs)
-                }
-                val attentionAgentsCount = crossTabAgents.count { it.isAttentionNeeded }
-                Surface(
-                    onClick = onOpenAgents,
-                    color = if (attentionAgentsCount > 0) {
-                        Color(
-                            0xFFF59E0B
-                        ).copy(alpha = 0.2f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        if (attentionAgentsCount > 0) {
-                            Color(
-                                0xFFF59E0B
-                            )
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                        }
-                    ),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .height(26.dp)
-                        .testTag("open_agents_screen_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (attentionAgentsCount > 0) "Agents ($attentionAgentsCount)" else "Agents",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (attentionAgentsCount > 0) {
-                                Color(
-                                    0xFFF59E0B
-                                )
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                // Phase 21 Multi-Line Prompt Composer Button
-                Surface(
-                    onClick = {
-                        promptComposerInitialText = ""
-                        showPromptComposerSheet = true
-                    },
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .height(26.dp)
-                        .testTag("open_prompt_composer_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Prompt",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                // Phase 21 Git Review Button
-                Surface(
-                    onClick = { showGitReviewSheet = true },
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .height(26.dp)
-                        .testTag("open_git_review_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Git",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                // Phase 22 SSH Port Forwarding (-L / -R) & Localhost Preview Button
-                val activePortForwardsCount = activeTab?.portForwards?.collectAsState()?.value?.size ?: 0
-                Surface(
-                    onClick = { showPortForwardingSheet = true },
-                    color = if (activePortForwardsCount > 0) {
-                        Color(
-                            0xFF0284C7
-                        ).copy(alpha = 0.22f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .height(26.dp)
-                        .testTag("open_port_forwarding_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (activePortForwardsCount > 0) "Ports ($activePortForwardsCount)" else "Ports",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (activePortForwardsCount > 0) {
-                                Color(
-                                    0xFF38BDF8
-                                )
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                // Phase 22 Split Pane Toggle Button (Side-by-Side / Stacked / Off)
-                Surface(
-                    onClick = {
-                        cycleSplit()
-                    },
-                    color = if (splitPaneLayout != SplitPaneLayout.NONE) {
-                        Color(
-                            0xFF10B981
-                        ).copy(alpha = 0.22f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .height(26.dp)
-                        .testTag("toggle_split_pane_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = when (splitPaneLayout) {
-                                SplitPaneLayout.NONE -> "Split"
-                                SplitPaneLayout.HORIZONTAL -> "Split ◫"
-                                SplitPaneLayout.VERTICAL -> "Split ⊟"
-                            },
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (splitPaneLayout != SplitPaneLayout.NONE) {
-                                Color(
-                                    0xFF10B981
-                                )
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                // Fast 1-Tap Quick Copy Toolbar Button & Dropdown Menu
-                Box {
-                    Surface(
-                        onClick = { showQuickCopyMenu = true },
-                        color = if (selectionRange != null) {
-                            Color(
-                                0xFF10B981
-                            ).copy(alpha = 0.24f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        border = if (selectionRange != null) BorderStroke(1.dp, Color(0xFF10B981)) else null,
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier
-                            .height(26.dp)
-                            .testTag("quick_copy_toolbar_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Quick Copy Output",
-                                tint = if (selectionRange != null) {
-                                    Color(
-                                        0xFF10B981
-                                    )
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = if (selectionRange != null) "Copy Sel" else "Copy",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selectionRange != null) {
-                                    Color(
-                                        0xFF10B981
-                                    )
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                        }
-                    }
-
-                    DropdownMenu(
-                        expanded = showQuickCopyMenu,
-                        onDismissRequest = { showQuickCopyMenu = false }
-                    ) {
-                        if (selectionRange != null && activeTab != null) {
-                            DropdownMenuItem(
-                                text = { Text("Copy Active Selection", fontWeight = FontWeight.Bold) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.ContentCopy,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showQuickCopyMenu = false
-                                    val sel = selectionRange
-                                    if (sel != null) {
-                                        val selectedText = TerminalSelectionController.extractSelectedText(
-                                            activeTab.buffer,
-                                            sel
-                                        )
-                                        copyTextToClipboard("Selection", selectedText)
-                                        selectionRange = null
-                                    }
-                                },
-                                modifier = Modifier.testTag("quick_copy_active_selection")
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text("Copy Last Command Output", fontWeight = FontWeight.SemiBold) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.Terminal,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            onClick = {
-                                showQuickCopyMenu = false
-                                activeTab?.let { tab ->
-                                    val lastCmdOut = com.example.kitty.TerminalTextExtractor.extractText(
-                                        buffer = tab.buffer,
-                                        scope = com.example.kitty.ExtractionScope.LastCommandOutput,
-                                        options = com.example.kitty.ExtractionOptions(
-                                            joinSoftWrappedRows = true,
-                                            trimTrailingWhitespace = true
-                                        )
-                                    ).ifBlank {
-                                        com.example.kitty.TerminalTextExtractor.extractText(
-                                            buffer = tab.buffer,
-                                            scope = com.example.kitty.ExtractionScope.VisibleScreen,
-                                            options = com.example.kitty.ExtractionOptions(
-                                                joinSoftWrappedRows = true,
-                                                trimTrailingWhitespace = true
-                                            )
-                                        )
-                                    }
-                                    copyTextToClipboard("Last Output", lastCmdOut)
-                                }
-                            },
-                            modifier = Modifier.testTag("quick_copy_last_command_output")
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Copy Last Non-Empty Line") },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.ContentCopy,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            onClick = {
-                                showQuickCopyMenu = false
-                                activeTab?.let { tab ->
-                                    val lastLine = com.example.kitty.TerminalTextExtractor.extractText(
-                                        buffer = tab.buffer,
-                                        scope = com.example.kitty.ExtractionScope.LastNLines(15),
-                                        options = com.example.kitty.ExtractionOptions(
-                                            joinSoftWrappedRows = true,
-                                            trimTrailingWhitespace = true
-                                        )
-                                    ).lines().lastOrNull { it.isNotBlank() }.orEmpty()
-                                    copyTextToClipboard("Last Line", lastLine)
-                                }
-                            },
-                            modifier = Modifier.testTag("quick_copy_last_line")
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Copy Visible Screen") },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.SelectAll,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            onClick = {
-                                showQuickCopyMenu = false
-                                activeTab?.let { tab ->
-                                    val screenText = com.example.kitty.TerminalTextExtractor.extractText(
-                                        buffer = tab.buffer,
-                                        scope = com.example.kitty.ExtractionScope.VisibleScreen,
-                                        options = com.example.kitty.ExtractionOptions(
-                                            joinSoftWrappedRows = true,
-                                            trimTrailingWhitespace = true
-                                        )
-                                    )
-                                    copyTextToClipboard("Visible Screen", screenText)
-                                }
-                            },
-                            modifier = Modifier.testTag("quick_copy_visible_screen")
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Select & Auto-Copy Cursor Line") },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.ContentCopy,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            onClick = {
-                                showQuickCopyMenu = false
-                                activeTab?.let { tab ->
-                                    val targetRow = tab.buffer.cursorRow.coerceIn(
-                                        0,
-                                        (tab.buffer.rows - 1).coerceAtLeast(0)
-                                    )
-                                    val lineSel = TerminalSelectionController.selectLineAt(tab.buffer, targetRow)
-                                    selectionRange = lineSel
-                                    val lineText = TerminalSelectionController.extractSelectedText(tab.buffer, lineSel)
-                                    copyTextToClipboard("Cursor Line", lineText)
-                                }
-                            },
-                            modifier = Modifier.testTag("quick_copy_cursor_line")
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Advanced Copy & Command Blocks...") },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.Description,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            onClick = {
-                                showQuickCopyMenu = false
-                                showCopyOutputSheet = true
-                            },
-                            modifier = Modifier.testTag("quick_copy_open_sheet")
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                // Phase 22 Interactive Scrollback Search Button
-                IconButton(
-                    onClick = { showScrollbackSearchBar = !showScrollbackSearchBar },
-                    modifier = Modifier
-                        .size(30.dp)
-                        .testTag("open_scrollback_search_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search Scrollback",
-                        tint = if (showScrollbackSearchBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(2.dp))
-
-                // Command Palette Shortcut Button on Top Bar (controlled by Settings)
-                if (paletteTriggerConfig.topBarButtonEnabled) {
-                    Surface(
-                        onClick = { launchCommandPalette() },
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier
-                            .height(26.dp)
-                            .testTag("open_command_menu_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Terminal,
-                                contentDescription = "Command Palette",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = shortcutLabel,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(4.dp))
-                }
-
-                // Clear screen button
-                IconButton(
-                    onClick = {
-                        activeTab?.buffer?.eraseScreen(2)
-                        activeTab?.buffer?.cursorRow = 0
-                        activeTab?.buffer?.cursorCol = 0
-                        activeTab?.buffer?.markAllDirty()
-                    },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Clear,
-                        contentDescription = "Clear Terminal",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-
-                // Session Transcript & Logging button
-                IconButton(
-                    onClick = { showTranscriptSheet = true },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Box(contentAlignment = Alignment.TopEnd) {
-                        Icon(
-                            imageVector = Icons.Default.Description,
-                            contentDescription = "Session Transcript & Logging",
-                            tint = if (activeTab?.isLoggingEnabled == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        if (activeTab?.isLoggingEnabled == true) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(Color(0xFFE53935), CircleShape)
-                            )
-                        }
-                    }
-                }
-
-                // Toggle Soft Keyboard button
-                IconButton(
-                    onClick = {
-                        runCatching { focusRequester.requestFocus() }.let {}
-                        keyboardController?.show()
-                    },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Keyboard,
-                        contentDescription = "Open Keyboard",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
+        val crossTabAgents = remember(tabs, oscSnapshot) {
+            com.example.data.agents.AgentRepository.buildCrossTabRecords(tabs)
         }
+        val activePortForwardsCount = activeTab?.portForwards?.collectAsState()?.value?.size ?: 0
+        TerminalActionBar(
+            state = TerminalActionBarState(
+                activeTab = activeTab,
+                oscPill = oscSnapshot.toPillModel(),
+                sbqueryEnabled = oscSnapshot.sbqueryEnabled,
+                attentionAgentsCount = crossTabAgents.count { it.isAttentionNeeded },
+                portForwardCount = activePortForwardsCount,
+                splitPaneLayout = splitPaneLayout,
+                searchOpen = showScrollbackSearchBar,
+                paletteButtonEnabled = paletteTriggerConfig.topBarButtonEnabled,
+                shortcutLabel = shortcutLabel,
+            ),
+            callbacks = TerminalActionBarCallbacks(
+                onThemeClick = { showThemeSheet = true },
+                onOscPillClick = {
+                    commandMenuInitialTab = 3
+                    showCommandMenuOverlay = true
+                },
+                onOpenAgents = onOpenAgents,
+                onOpenPrompt = {
+                    promptComposerInitialText = ""
+                    showPromptComposerSheet = true
+                },
+                onOpenGit = { showGitReviewSheet = true },
+                onOpenPorts = { showPortForwardingSheet = true },
+                onCycleSplit = { cycleSplit() },
+                onToggleSearch = { showScrollbackSearchBar = !showScrollbackSearchBar },
+                onOpenPalette = { launchCommandPalette() },
+                onClearScreen = {
+                    activeTab?.buffer?.eraseScreen(2)
+                    activeTab?.buffer?.cursorRow = 0
+                    activeTab?.buffer?.cursorCol = 0
+                    activeTab?.buffer?.markAllDirty()
+                },
+                onOpenTranscript = { showTranscriptSheet = true },
+                onShowKeyboard = {
+                    runCatching { focusRequester.requestFocus() }.let {}
+                    keyboardController?.show()
+                },
+            ),
+            quickCopy = {
+                TerminalQuickCopyMenu(
+                    activeTab = activeTab,
+                    selectionRange = selectionRange,
+                    onSelectionChange = { selectionRange = it },
+                    onCopy = { label, text -> copyTextToClipboard(label, text) },
+                    onOpenAdvancedCopy = { showCopyOutputSheet = true },
+                )
+            },
+        )
 
         // Phase 22 Interactive Scrollback Search Bar (Substring + Regex with Jump & Highlight)
         if (showScrollbackSearchBar && activeTab != null) {
@@ -2252,14 +1645,5 @@ internal fun processTerminalImeInput(
     }
     if (isCtrlActive || isAltActive) {
         onClearModifiers()
-    }
-}
-
-private fun parseHexColorOrDefault(hex: String?, defaultColor: Color): Color {
-    if (hex.isNullOrBlank()) return defaultColor
-    return try {
-        Color(android.graphics.Color.parseColor(hex))
-    } catch (_: Exception) {
-        defaultColor
     }
 }
