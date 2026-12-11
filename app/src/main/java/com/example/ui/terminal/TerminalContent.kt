@@ -108,8 +108,11 @@ import com.example.feature.gitreview.GitReviewShell
 import com.example.feature.terminal.SplitPaneLayout
 import com.example.feature.terminal.SplitPaneSelection
 import com.example.feature.terminal.TERMINAL_IME_SENTINEL
+import com.example.feature.terminal.TerminalHyperlinkDialog
 import com.example.feature.terminal.TerminalImeInput
 import com.example.feature.terminal.TerminalModifierLatches
+import com.example.feature.terminal.TerminalMultilinePasteDialog
+import com.example.feature.terminal.TerminalOsc52ReadBanner
 import com.example.feature.terminal.TerminalPaneContent
 import com.example.feature.terminal.TerminalScrollbackSearch
 import com.example.feature.terminal.TerminalScrollbackSearchState
@@ -117,6 +120,7 @@ import com.example.feature.terminal.cycleSplitPane
 import com.example.feature.terminal.decodeTerminalImeInput
 import com.example.feature.terminal.matchesTerminalImeShortcut
 import com.example.feature.terminal.matchesTerminalKeybarShortcut
+import com.example.feature.terminal.multilinePastePreview
 import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
@@ -1118,51 +1122,11 @@ internal fun TerminalContent(
         // Security Confirmation Prompt for Remote Clipboard Read (OSC 52 ; c ; ?)
         oscSnapshot.pendingOsc52Read?.let { readReq ->
             if (notificationConfig.osc52ReadPromptEnabled) {
-                Surface(
-                    color = Color(0xFF1E1B4B),
-                    border = BorderStroke(1.dp, Color(0xFFA855F7)),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                        .testTag("osc52_read_prompt_banner")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Clipboard Read Request (OSC 52)",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Remote program requested to read your Android clipboard (${readReq.selectionTarget}).",
-                                fontSize = 11.sp,
-                                color = Color(0xFFDDD6FE)
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(
-                                onClick = { sessionManager.denyOsc52ClipboardRead() },
-                                modifier = Modifier.testTag("osc52_deny_button")
-                            ) {
-                                Text("Deny", fontSize = 11.sp, color = Color(0xFFF87171))
-                            }
-                            Button(
-                                onClick = { sessionManager.approveOsc52ClipboardRead() },
-                                modifier = Modifier.testTag("osc52_allow_button")
-                            ) {
-                                Text("Allow", fontSize = 11.sp)
-                            }
-                        }
-                    }
-                }
+                TerminalOsc52ReadBanner(
+                    selectionTarget = readReq.selectionTarget,
+                    onDeny = { sessionManager.denyOsc52ClipboardRead() },
+                    onAllow = { sessionManager.approveOsc52ClipboardRead() },
+                )
             }
         }
 
@@ -2174,113 +2138,34 @@ internal fun TerminalContent(
     // Phase 16 Multi-Line Paste Confirmation Dialog when Bracketed Paste Mode (2004) is OFF
     pendingMultilinePasteText?.let { multilineText ->
         val lineCount = TerminalPasteHelper.countPasteLines(multilineText)
-        AlertDialog(
-            onDismissRequest = { pendingMultilinePasteText = null },
-            title = { Text("Multi-Line Paste Warning") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Bracketed Paste Mode (?2004) is currently OFF. Pasting $lineCount lines directly will execute each line immediately in the remote shell.",
-                        fontSize = 13.sp
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = multilineText.take(360) + if (multilineText.length > 360) "\n…" else "",
-                            fontSize = 11.sp,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                }
+        TerminalMultilinePasteDialog(
+            preview = multilinePastePreview(multilineText),
+            lineCount = lineCount,
+            onConfirm = {
+                pendingMultilinePasteText = null
+                val payload = TerminalPasteHelper.formatPastePayload(multilineText, bracketedPasteEnabled = false)
+                sessionManager.sendBytesToActiveTab(payload, normalizeNewlinesToCr = false)
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val textToSend = multilineText
-                        pendingMultilinePasteText = null
-                        val payload = TerminalPasteHelper.formatPastePayload(textToSend, bracketedPasteEnabled = false)
-                        sessionManager.sendBytesToActiveTab(payload, normalizeNewlinesToCr = false)
-                    },
-                    modifier = Modifier.testTag("multiline_paste_confirm_button")
-                ) {
-                    Text("Paste $lineCount Lines")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { pendingMultilinePasteText = null },
-                    modifier = Modifier.testTag("multiline_paste_cancel_button")
-                ) {
-                    Text("Cancel")
-                }
-            },
-            modifier = Modifier.testTag("multiline_paste_warning_dialog")
+            onCancel = { pendingMultilinePasteText = null },
         )
     }
 
     // OSC 8 Hyperlink Target Verification Dialog
     pendingHyperlinkConfirmation?.let { link ->
-        AlertDialog(
-            onDismissRequest = { pendingHyperlinkConfirmation = null },
-            title = { Text("Open Terminal Link (OSC 8)") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (link.displayText.isNotBlank() && link.displayText != link.uri) {
-                        Text(
-                            text = "Visible Text: ${link.displayText}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+        TerminalHyperlinkDialog(
+            displayText = link.displayText,
+            uri = link.uri,
+            onOpen = {
+                val targetUri = link.uri
+                pendingHyperlinkConfirmation = null
+                runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUri)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    Text(
-                        text = "Target URL:",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = link.uri,
-                            fontSize = 12.sp,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                }
+                    context.startActivity(intent)
+                }.let {}
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val targetUri = link.uri
-                        pendingHyperlinkConfirmation = null
-                        runCatching {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUri)).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            context.startActivity(intent)
-                        }.let {}
-                    },
-                    modifier = Modifier.testTag("osc8_hyperlink_open_button")
-                ) {
-                    Text("Open Link")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { pendingHyperlinkConfirmation = null },
-                    modifier = Modifier.testTag("osc8_hyperlink_cancel_button")
-                ) {
-                    Text("Cancel")
-                }
-            },
-            modifier = Modifier.testTag("osc8_hyperlink_confirm_dialog")
+            onCancel = { pendingHyperlinkConfirmation = null },
         )
     }
 
