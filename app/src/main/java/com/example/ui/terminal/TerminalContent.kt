@@ -98,7 +98,6 @@ import androidx.compose.ui.unit.sp
 import com.example.core.contracts.VoiceControls
 import com.example.core.terminal.HoldSwipeDestination
 import com.example.core.terminal.LongPressCore
-import com.example.core.terminal.TerminalCellCoord
 import com.example.core.terminal.TerminalSelectionRange
 import com.example.data.model.MacroEntity
 import com.example.data.model.MacroStepType
@@ -106,11 +105,12 @@ import com.example.data.model.SavedSessionEntity
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.executeReviewCommand
 import com.example.feature.gitreview.GitReviewShell
-import com.example.feature.terminal.ScrollbackSearchBar
 import com.example.feature.terminal.SplitPaneLayout
 import com.example.feature.terminal.TERMINAL_IME_SENTINEL
 import com.example.feature.terminal.TerminalImeInput
 import com.example.feature.terminal.TerminalPaneContent
+import com.example.feature.terminal.TerminalScrollbackSearch
+import com.example.feature.terminal.TerminalScrollbackSearchState
 import com.example.feature.terminal.decodeTerminalImeInput
 import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
@@ -233,10 +233,7 @@ internal fun TerminalContent(
     var showGitReviewSheet by remember { mutableStateOf(false) }
     var showPortForwardingSheet by remember { mutableStateOf(false) }
     var showScrollbackSearchBar by remember { mutableStateOf(false) }
-    var scrollbackSearchQuery by remember { mutableStateOf("") }
-    var scrollbackSearchRegex by remember { mutableStateOf(false) }
-    var scrollbackSearchIgnoreCase by remember { mutableStateOf(true) }
-    var scrollbackSearchMatchIndex by remember { mutableIntStateOf(0) }
+    val scrollbackSearch = remember { TerminalScrollbackSearchState() }
     var splitPaneLayout by remember { mutableStateOf(SplitPaneLayout.NONE) }
     var secondarySplitTabId by remember { mutableStateOf<String?>(null) }
     var showContextMenuPopup by remember { mutableStateOf(false) }
@@ -1097,57 +1094,10 @@ internal fun TerminalContent(
 
         // Phase 22 Interactive Scrollback Search Bar (Substring + Regex with Jump & Highlight)
         if (showScrollbackSearchBar && activeTab != null) {
-            val activeBufferVersion by activeTab.buffer.versionFlow.collectAsState()
-            val searchMatches = remember(
-                activeTab.id,
-                activeBufferVersion,
-                scrollbackSearchQuery,
-                scrollbackSearchRegex,
-                scrollbackSearchIgnoreCase
-            ) {
-                ScrollbackSearchEngine.search(
-                    buffer = activeTab.buffer,
-                    query = scrollbackSearchQuery,
-                    isRegex = scrollbackSearchRegex,
-                    ignoreCase = scrollbackSearchIgnoreCase
-                )
-            }
-
-            fun jumpToSearchMatch(targetIdx: Int) {
-                if (searchMatches.isEmpty()) return
-                val wrappedIdx = ((targetIdx % searchMatches.size) + searchMatches.size) % searchMatches.size
-                scrollbackSearchMatchIndex = wrappedIdx
-                val match = searchMatches[wrappedIdx]
-                activeTab.buffer.scrollToAbsoluteRow(match.absoluteRow.toInt())
-                val screenRow = (match.absoluteRow - (activeTab.buffer.totalScrolledRows - activeTab.buffer.scrollOffset))
-                    .toInt()
-                    .coerceIn(0, (activeTab.buffer.rows - 1).coerceAtLeast(0))
-                selectionRange = TerminalSelectionRange(
-                    start = TerminalCellCoord(col = match.startCol, row = screenRow),
-                    end = TerminalCellCoord(col = (match.endColExclusive - 1).coerceAtLeast(match.startCol), row = screenRow)
-                )
-            }
-
-            ScrollbackSearchBar(
-                query = scrollbackSearchQuery,
-                onQueryChange = { newQ ->
-                    scrollbackSearchQuery = newQ
-                    scrollbackSearchMatchIndex = 0
-                },
-                isRegex = scrollbackSearchRegex,
-                onToggleRegex = {
-                    scrollbackSearchRegex = !scrollbackSearchRegex
-                    scrollbackSearchMatchIndex = 0
-                },
-                ignoreCase = scrollbackSearchIgnoreCase,
-                onToggleIgnoreCase = {
-                    scrollbackSearchIgnoreCase = !scrollbackSearchIgnoreCase
-                    scrollbackSearchMatchIndex = 0
-                },
-                matchCount = searchMatches.size,
-                activeMatchIndex = scrollbackSearchMatchIndex,
-                onPreviousMatch = { jumpToSearchMatch(scrollbackSearchMatchIndex - 1) },
-                onNextMatch = { jumpToSearchMatch(scrollbackSearchMatchIndex + 1) },
+            TerminalScrollbackSearch(
+                buffer = activeTab.buffer,
+                state = scrollbackSearch,
+                onSelect = { selectionRange = it },
                 onClose = { showScrollbackSearchBar = false }
             )
         }
