@@ -193,11 +193,12 @@ private class FakeMigrationSqliteDatabase(
 }
 
 class Phase18To21Test {
+    private val keyGate = BiometricKeyGate()
 
     @Before
     fun setUp() {
         TerminalNotificationManager.resetDeduplicationState()
-        BiometricKeyGate.lockNow()
+        keyGate.lockNow()
     }
 
     // =========================================================================
@@ -257,17 +258,17 @@ class Phase18To21Test {
     @Test
     fun phase18_biometricKeyGate_enforcesDeviceAuthAndGraceWindow() {
         // When gate is disabled, access is always authorized
-        assertTrue(BiometricKeyGate.isKeyAccessAuthorized(gateEnabled = false, deviceSecure = true, nowMs = 1_000L))
+        assertTrue(keyGate.isKeyAccessAuthorized(gateEnabled = false, deviceSecure = true, nowMs = 1_000L))
 
         // When gate is enabled on a secure device and not yet authenticated, access is blocked
-        assertFalse(BiometricKeyGate.isKeyAccessAuthorized(gateEnabled = true, deviceSecure = true, nowMs = 1_000L))
+        assertFalse(keyGate.isKeyAccessAuthorized(gateEnabled = true, deviceSecure = true, nowMs = 1_000L))
 
         // Record successful authentication at t = 10_000ms
-        BiometricKeyGate.recordAuthenticationSuccess(nowMs = 10_000L)
-        assertTrue(BiometricKeyGate.isKeyAccessAuthorized(gateEnabled = true, deviceSecure = true, nowMs = 60_000L))
+        keyGate.recordAuthenticationSuccess(nowMs = 10_000L)
+        assertTrue(keyGate.isKeyAccessAuthorized(gateEnabled = true, deviceSecure = true, nowMs = 60_000L))
 
         // After 5-minute grace window expires, access requires re-authentication
-        assertFalse(BiometricKeyGate.isKeyAccessAuthorized(gateEnabled = true, deviceSecure = true, nowMs = 400_000L))
+        assertFalse(keyGate.isKeyAccessAuthorized(gateEnabled = true, deviceSecure = true, nowMs = 400_000L))
     }
 
     // =========================================================================

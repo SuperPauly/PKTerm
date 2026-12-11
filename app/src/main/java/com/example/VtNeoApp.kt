@@ -57,6 +57,7 @@ import com.example.data.shortcuts.InAppActionId
 import com.example.data.shortcuts.ShortcutEntry
 import com.example.data.shortcuts.ShortcutsYamlManager
 import com.example.data.shortcuts.TouchGestureTrigger
+import com.example.data.shortcuts.shortcutsStore
 import com.example.data.storage.PreferencesStore
 import com.example.feature.palette.GlobalCommandPaletteOverlay
 import com.example.feature.settings.SettingsShell
@@ -122,7 +123,7 @@ fun VtNeoApp(
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            ShortcutsYamlManager.init(context)
+            context.shortcutsStore().init(context)
         }
     }
 
@@ -131,8 +132,8 @@ fun VtNeoApp(
     val pendingHostKeyPrompt by sessionManager.pendingHostKeyPrompt.collectAsState()
     val notifPermPromptTrigger by sessionManager.notificationPermissionPromptTrigger.collectAsState()
     val savedKeyCount by database.sshKeyDao().getAllKeys().collectAsState(initial = emptyList())
-    val paletteTriggerConfig by ShortcutsYamlManager.triggerConfigFlow.collectAsState()
-    val yamlShortcuts by ShortcutsYamlManager.shortcutsFlow.collectAsState()
+    val paletteTriggerConfig by context.shortcutsStore().triggerConfigFlow.collectAsState()
+    val yamlShortcuts by context.shortcutsStore().shortcutsFlow.collectAsState()
     val palette = remember(yamlShortcuts) { com.example.feature.palette.PaletteShell(yamlShortcuts) }
     val activeTab = sessionManager.getActiveTab()
 
@@ -431,6 +432,7 @@ fun VtNeoApp(
                     NavDestination.SFTP -> {
                         SftpExplorerScreen(
                             sessionManager = sessionManager,
+                            localStorage = remember { com.example.data.ssh.LocalStorage.forContext(context) },
                             onNavigateBack = { currentDestination = NavDestination.APP_MENU },
                             onOpenFileInEditor = { filePath ->
                                 editingFilePath = filePath

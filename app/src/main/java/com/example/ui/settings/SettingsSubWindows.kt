@@ -25,8 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.security.BiometricKeyGate
 import com.example.data.shortcuts.CommandPaletteTriggerConfig
-import com.example.data.shortcuts.ShortcutsYamlManager
 import com.example.data.shortcuts.TouchGestureTrigger
+import com.example.data.shortcuts.shortcutsStore
 import com.example.feature.voice.VoiceShell
 import com.example.kitty.Osc9PolicyConfig
 import com.example.kitty.OscCommandPolicy
@@ -642,7 +642,7 @@ fun PaletteAndShortcutsSubWindow(
                     theme = theme,
                     testTag = "palette_keyboard_shortcut_switch"
                 ) { enabled ->
-                    ShortcutsYamlManager.updateTriggerConfig(context, keyboardShortcutEnabled = enabled)
+                    context.shortcutsStore().updateTriggerConfig(context, keyboardShortcutEnabled = enabled)
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -653,7 +653,7 @@ fun PaletteAndShortcutsSubWindow(
                     FilterChip(
                         selected = triggerConfig.requiresCtrl,
                         onClick = {
-                            ShortcutsYamlManager.updateTriggerConfig(
+                            context.shortcutsStore().updateTriggerConfig(
                                 context,
                                 requiresCtrl = !triggerConfig.requiresCtrl
                             )
@@ -663,7 +663,7 @@ fun PaletteAndShortcutsSubWindow(
                     FilterChip(
                         selected = triggerConfig.requiresAlt,
                         onClick = {
-                            ShortcutsYamlManager.updateTriggerConfig(
+                            context.shortcutsStore().updateTriggerConfig(
                                 context,
                                 requiresAlt = !triggerConfig.requiresAlt
                             )
@@ -673,7 +673,7 @@ fun PaletteAndShortcutsSubWindow(
                     FilterChip(
                         selected = triggerConfig.requiresShift,
                         onClick = {
-                            ShortcutsYamlManager.updateTriggerConfig(
+                            context.shortcutsStore().updateTriggerConfig(
                                 context,
                                 requiresShift = !triggerConfig.requiresShift
                             )
@@ -706,7 +706,7 @@ fun PaletteAndShortcutsSubWindow(
                         onValueChange = { input ->
                             val clean = input.trim().uppercase().takeLast(1)
                             if (clean.isNotEmpty() && clean[0] in 'A'..'Z') {
-                                ShortcutsYamlManager.updateTriggerConfig(context, shortcutKey = clean)
+                                context.shortcutsStore().updateTriggerConfig(context, shortcutKey = clean)
                             }
                         },
                         singleLine = true,
@@ -726,7 +726,7 @@ fun PaletteAndShortcutsSubWindow(
                     theme,
                     "palette_touch_gesture_switch"
                 ) {
-                    ShortcutsYamlManager.updateTriggerConfig(context, touchGestureEnabled = it)
+                    context.shortcutsStore().updateTriggerConfig(context, touchGestureEnabled = it)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -735,7 +735,7 @@ fun PaletteAndShortcutsSubWindow(
                     TouchGestureTrigger.entries.forEach { gesture ->
                         FilterChip(
                             selected = triggerConfig.touchGestureType == gesture,
-                            onClick = { ShortcutsYamlManager.updateTriggerConfig(context, touchGestureType = gesture) },
+                            onClick = { context.shortcutsStore().updateTriggerConfig(context, touchGestureType = gesture) },
                             label = { Text(gesture.label, fontSize = 10.sp) }
                         )
                     }
@@ -748,7 +748,7 @@ fun PaletteAndShortcutsSubWindow(
                     theme,
                     "palette_floating_button_switch"
                 ) {
-                    ShortcutsYamlManager.updateTriggerConfig(context, floatingButtonEnabled = it)
+                    context.shortcutsStore().updateTriggerConfig(context, floatingButtonEnabled = it)
                 }
                 OscToggleRow(
                     "Top App Bar Command Icon",
@@ -758,7 +758,7 @@ fun PaletteAndShortcutsSubWindow(
                     theme,
                     "palette_topbar_button_switch"
                 ) {
-                    ShortcutsYamlManager.updateTriggerConfig(context, topBarButtonEnabled = it)
+                    context.shortcutsStore().updateTriggerConfig(context, topBarButtonEnabled = it)
                 }
                 OscToggleRow(
                     "Terminal Keybar CMD Button",
@@ -768,7 +768,7 @@ fun PaletteAndShortcutsSubWindow(
                     theme,
                     "palette_keybar_button_switch"
                 ) {
-                    ShortcutsYamlManager.updateTriggerConfig(context, keybarButtonEnabled = it)
+                    context.shortcutsStore().updateTriggerConfig(context, keybarButtonEnabled = it)
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))

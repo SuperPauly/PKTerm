@@ -29,11 +29,6 @@ class ArchitectureBoundaryTest {
          * Remove each entry as its phase migrates state into scoped containers/runtime (P1–P4).
          */
         internal val LEGACY_MUTABLE_SINGLETON_ALLOWLIST: Set<String> = setOf(
-            "com.example.data.linux.EmbeddedLinuxManager.Companion",
-            "com.example.data.security.BiometricKeyGate",
-            "com.example.data.shortcuts.ShortcutsYamlManager",
-            "com.example.data.ssh.SshKeepAliveService.Companion",
-            "com.example.ui.terminal.OscNotificationMonitorService.Companion",
             "com.example.ui.terminal.TerminalFontManager",
             "com.example.ui.terminal.TerminalNotificationManager",
         )
@@ -43,9 +38,7 @@ class ArchitectureBoundaryTest {
          * files that still import infrastructure directly (Room, Keystore, JSch, SSH/SFTP/file I/O).
          * Emptied as screens migrate onto feature shells/contracts in P2–P4 (#22).
          */
-        internal val LEGACY_UI_INFRA_ALLOWLIST: Set<String> = setOf(
-            "com.example.ui.sftp.SftpExplorerScreen.kt",
-        )
+        internal val LEGACY_UI_INFRA_ALLOWLIST: Set<String> = emptySet()
 
         /**
          * Explicit shrinking allowlist for pre-existing Android-coupled bootstrap files living in

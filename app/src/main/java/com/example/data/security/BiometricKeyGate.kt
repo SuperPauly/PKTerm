@@ -12,32 +12,9 @@ import android.view.WindowManager
  *   to prevent screenshots and Recents screen thumbnails from capturing sensitive terminal output.
  * - Provides a Biometric / Device-Credential confirmation gate before unlocking stored SSH private keys.
  */
-object BiometricKeyGate {
-    private const val DEFAULT_UNLOCK_GRACE_MS = 5 * 60 * 1000L // 5 minutes
-
+class BiometricKeyGate {
     @Volatile
     private var lastVerifiedTimestampMs: Long = 0L
-
-    /**
-     * Applies or clears [WindowManager.LayoutParams.FLAG_SECURE] on [window].
-     */
-    fun applyWindowFlagSecure(window: Window?, enabled: Boolean) {
-        if (window == null) return
-        if (enabled) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
-    }
-
-    /**
-     * Returns true if the device has a secure lock screen (PIN, pattern, password, or biometric).
-     */
-    fun isDeviceSecure(context: Context?): Boolean {
-        if (context == null) return false
-        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return false
-        return km.isDeviceSecure
-    }
 
     /**
      * Returns true if the SSH private key gate is currently satisfied (either gate is disabled,
@@ -63,19 +40,39 @@ object BiometricKeyGate {
         lastVerifiedTimestampMs = 0L
     }
 
-    /**
-     * Builds an Android system credential confirmation intent (biometric / PIN / pattern)
-     * when the device has a secure keyguard configured.
-     */
-    @Suppress("DEPRECATION")
-    fun createCredentialConfirmationIntent(
-        context: Context?,
-        title: String = "Unlock SSH Key",
-        description: String = "Verify your identity to use stored SSH private keys"
-    ): Intent? {
-        if (context == null) return null
-        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return null
-        if (!km.isDeviceSecure) return null
-        return km.createConfirmDeviceCredentialIntent(title, description)
+    companion object {
+        private const val DEFAULT_UNLOCK_GRACE_MS = 5 * 60 * 1000L // 5 minutes
+
+        /**
+         * Applies or clears [WindowManager.LayoutParams.FLAG_SECURE] on [window].
+         */
+        fun applyWindowFlagSecure(window: Window?, enabled: Boolean) {
+            if (window == null) return
+            if (enabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+
+        /**
+         * Returns true if the device has a secure lock screen (PIN, pattern, password, or biometric).
+         */
+        fun isDeviceSecure(context: Context?): Boolean =
+            (context?.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceSecure == true
+
+        /**
+         * Builds an Android system credential confirmation intent (biometric / PIN / pattern)
+         * when the device has a secure keyguard configured.
+         */
+        @Suppress("DEPRECATION")
+        fun createCredentialConfirmationIntent(
+            context: Context?,
+            title: String = "Unlock SSH Key",
+            description: String = "Verify your identity to use stored SSH private keys"
+        ): Intent? {
+            val km = context?.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            return km?.takeIf { it.isDeviceSecure }?.createConfirmDeviceCredentialIntent(title, description)
+        }
     }
 }

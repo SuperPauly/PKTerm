@@ -27,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.shortcuts.ShortcutsYamlManager
+import com.example.data.shortcuts.shortcutsStore
 import com.example.feature.voice.VoiceShell
 import com.example.kitty.CursorStyle
 import com.example.theme.RainglowTheme
@@ -80,7 +80,7 @@ fun SettingsScreen(
     var showAllThemes by remember { mutableStateOf(false) }
 
     val notifConfig by TerminalNotificationManager.configFlow.collectAsState()
-    val triggerConfig by ShortcutsYamlManager.triggerConfigFlow.collectAsState()
+    val triggerConfig by context.shortcutsStore().triggerConfigFlow.collectAsState()
 
     val selectedFontObj = remember(typographyConfig.fontId, availableFonts) {
         availableFonts.find { it.id == typographyConfig.fontId } ?: availableFonts.firstOrNull()
@@ -93,7 +93,7 @@ fun SettingsScreen(
     LaunchedEffect(Unit) {
         TerminalFontManager.init(context)
         TerminalNotificationManager.init(context)
-        ShortcutsYamlManager.init(context)
+        context.shortcutsStore().init(context)
     }
 
     Scaffold(

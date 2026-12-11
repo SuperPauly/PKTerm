@@ -107,6 +107,7 @@ import com.example.feature.gitreview.GitReviewShell
 import com.example.feature.terminal.SplitPaneLayout
 import com.example.feature.terminal.SplitPaneSelection
 import com.example.feature.terminal.TERMINAL_IME_SENTINEL
+import com.example.feature.terminal.TerminalCanvasFont
 import com.example.feature.terminal.TerminalHyperlinkDialog
 import com.example.feature.terminal.TerminalImeInput
 import com.example.feature.terminal.TerminalModifierLatches
@@ -116,11 +117,13 @@ import com.example.feature.terminal.TerminalPaneContent
 import com.example.feature.terminal.TerminalRenameDialog
 import com.example.feature.terminal.TerminalScrollbackSearch
 import com.example.feature.terminal.TerminalScrollbackSearchState
+import com.example.feature.terminal.TerminalSecondaryPane
 import com.example.feature.terminal.cycleSplitPane
 import com.example.feature.terminal.decodeTerminalImeInput
 import com.example.feature.terminal.matchesTerminalImeShortcut
 import com.example.feature.terminal.matchesTerminalKeybarShortcut
 import com.example.feature.terminal.multilinePastePreview
+import com.example.feature.terminal.resolveSecondaryTabId
 import com.example.feature.terminal.terminalRenamedTitle
 import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
@@ -202,12 +205,12 @@ internal fun TerminalContent(
     LaunchedEffect(Unit) {
         TerminalFontManager.init(context)
         TerminalNotificationManager.init(context)
-        com.example.data.shortcuts.ShortcutsYamlManager.init(context)
+        (context.applicationContext as com.example.PkTermApplication).shortcutsStore.init(context)
     }
     val typographyConfig by TerminalFontManager.configFlow.collectAsState()
     val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
-    val paletteTriggerConfig by com.example.data.shortcuts.ShortcutsYamlManager.triggerConfigFlow.collectAsState()
-    val yamlShortcuts by com.example.data.shortcuts.ShortcutsYamlManager.shortcutsFlow.collectAsState()
+    val paletteTriggerConfig by (context.applicationContext as com.example.PkTermApplication).shortcutsStore.triggerConfigFlow.collectAsState()
+    val yamlShortcuts by (context.applicationContext as com.example.PkTermApplication).shortcutsStore.shortcutsFlow.collectAsState()
     val palette = remember(yamlShortcuts) { com.example.feature.palette.PaletteShell(yamlShortcuts) }
     val latestInAppAlert by TerminalNotificationManager.latestInAppAlert.collectAsState()
 
@@ -1636,12 +1639,8 @@ internal fun TerminalContent(
 
                 // Native Hardware-Accelerated Canvas with Phase 15 Selection, Mouse Mode, Scrollbar Thumb, and Phase 22 Split Panes
                 val secondarySplitTab = remember(tabs, activeTabId, secondarySplitTabId, splitPaneLayout) {
-                    if (splitPaneLayout == SplitPaneLayout.NONE) {
-                        null
-                    } else {
-                        tabs.find { it.id == secondarySplitTabId && it.id != activeTabId }
-                            ?: tabs.firstOrNull { it.id != activeTabId }
-                    }
+                    resolveSecondaryTabId(splitPaneLayout, tabs.map { it.id }, activeTabId, secondarySplitTabId)
+                        ?.let { id -> tabs.find { it.id == id } }
                 }
 
                 @Composable
@@ -1698,108 +1697,24 @@ internal fun TerminalContent(
 
                 @Composable
                 fun RenderSecondarySplitPane(paneModifier: Modifier) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                        modifier = paneModifier.testTag("secondary_split_pane")
-                    ) {
-                        if (secondarySplitTab != null) {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Split Pane: ${secondarySplitTab.title}",
-                                            fontSize = 11.sp,
-                                            lineHeight = 14.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .padding(end = 8.dp)
-                                        )
-                                        Surface(
-                                            onClick = {
-                                                val prevActive = activeTab.id
-                                                secondarySplitTabId = prevActive
-                                                sessionManager.selectTab(secondarySplitTab.id)
-                                            },
-                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
-                                            border = BorderStroke(
-                                                1.dp,
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                                            ),
-                                            shape = RoundedCornerShape(6.dp),
-                                            modifier = Modifier.testTag("split_pane_focus_button")
-                                        ) {
-                                            Text(
-                                                text = "Focus",
-                                                fontSize = 11.sp,
-                                                lineHeight = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                KittyHardwareCanvas(
-                                    buffer = secondarySplitTab.buffer,
-                                    theme = secondarySplitTab.theme,
-                                    fontSizeSp = typographyConfig.fontSizeSp,
-                                    typeface = activeTypeface,
-                                    lineSpacingMultiplier = typographyConfig.lineSpacingMultiplier,
-                                    invertScrollDirection = typographyConfig.invertScrollDirection,
-                                    onFontSizeChanged = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
-                                    onPtyResize = { cols, rows, widthPx, heightPx ->
-                                        secondarySplitTab.updatePtySize(cols, rows, widthPx, heightPx)
-                                    },
-                                    onSendRawBytes = { bytes ->
-                                        secondarySplitTab.stdinFlow.emitBytes(bytes, normalizeNewlinesToCr = false)
-                                    },
-                                    onTap = {
-                                        val prevActive = activeTab.id
-                                        secondarySplitTabId = prevActive
-                                        sessionManager.selectTab(secondarySplitTab.id)
-                                    },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.padding(16.dp)
-                                ) {
-                                    Text(
-                                        text = "No Second Tab Open for Split View",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Button(
-                                        onClick = { secondarySplitTabId = terminalShell.openSecondSplitTab(sessionManager, activeTab) },
-                                        modifier = Modifier.testTag("split_pane_open_second_tab_button")
-                                    ) {
-                                        Text("Open Second Split Tab", fontSize = 11.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    TerminalSecondaryPane(
+                        tab = secondarySplitTab,
+                        font = TerminalCanvasFont(
+                            fontSizeSp = typographyConfig.fontSizeSp,
+                            typeface = activeTypeface,
+                            lineSpacingMultiplier = typographyConfig.lineSpacingMultiplier,
+                            invertScrollDirection = typographyConfig.invertScrollDirection,
+                            onFontSizeChanged = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
+                        ),
+                        onFocus = { id ->
+                            secondarySplitTabId = activeTab.id
+                            sessionManager.selectTab(id)
+                        },
+                        onOpenSecondTab = {
+                            secondarySplitTabId = terminalShell.openSecondSplitTab(sessionManager, activeTab)
+                        },
+                        modifier = paneModifier,
+                    )
                 }
 
                 TerminalPaneContent(

@@ -14,6 +14,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
+import com.example.PkTermApplication
 
 /**
  * Foreground Service that keeps active SSH terminal sessions alive when the Android screen
@@ -28,6 +29,10 @@ class SshKeepAliveService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+
+    private fun setServiceActive(active: Boolean) {
+        (applicationContext as? PkTermApplication)?.sshKeepAlive?.isServiceActive = active
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -50,14 +55,14 @@ class SshKeepAliveService : Service() {
         promoteToForeground(activeCount.coerceAtLeast(1), summary)
 
         if (action == ACTION_STOP || activeCount <= 0) {
-            isServiceActive = false
+            setServiceActive(false)
             releaseLocks()
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }.let {}
             stopSelf()
             return START_NOT_STICKY
         }
 
-        isServiceActive = true
+        setServiceActive(true)
         acquireLocks()
         return START_STICKY
     }
@@ -96,7 +101,7 @@ class SshKeepAliveService : Service() {
     }
 
     internal fun handleForegroundServiceTimeout(startId: Int) {
-        isServiceActive = false
+        setServiceActive(false)
         releaseLocks()
         try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -116,7 +121,7 @@ class SshKeepAliveService : Service() {
     }
 
     override fun onDestroy() {
-        isServiceActive = false
+        setServiceActive(false)
         releaseLocks()
         super.onDestroy()
     }
@@ -204,9 +209,6 @@ class SshKeepAliveService : Service() {
         const val EXTRA_ACTIVE_COUNT = "extra_active_count"
         const val EXTRA_SESSION_SUMMARY = "extra_session_summary"
 
-        @Volatile
-        private var isServiceActive: Boolean = false
-
         private fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -219,36 +221,6 @@ class SshKeepAliveService : Service() {
                     setShowBadge(false)
                 }
                 nm.createNotificationChannel(channel)
-            }
-        }
-
-        fun updateKeepAliveState(context: Context, connectedTabs: List<SessionTab>) {
-            try {
-                val appCtx = context.applicationContext
-                if (connectedTabs.isEmpty()) {
-                    if (isServiceActive) {
-                        isServiceActive = false
-                        val stopIntent = Intent(appCtx, SshKeepAliveService::class.java).apply {
-                            action = ACTION_STOP
-                        }
-                        appCtx.stopService(stopIntent)
-                    }
-                } else {
-                    val summary = connectedTabs.joinToString(", ") { it.title }
-                    val startIntent = Intent(appCtx, SshKeepAliveService::class.java).apply {
-                        action = ACTION_START_OR_UPDATE
-                        putExtra(EXTRA_ACTIVE_COUNT, connectedTabs.size)
-                        putExtra(EXTRA_SESSION_SUMMARY, summary)
-                    }
-                    isServiceActive = true
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        appCtx.startForegroundService(startIntent)
-                    } else {
-                        appCtx.startService(startIntent)
-                    }
-                }
-            } catch (_: Exception) {
-                // Safe guard in unit test or background start restriction environments
             }
         }
     }

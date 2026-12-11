@@ -4,14 +4,12 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import com.example.PkTermApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -78,8 +76,9 @@ class OscNotificationMonitorService : Service() {
 
     private fun startMonitoringSessionOscEvents() {
         monitorJob?.cancel()
+        val bus = (applicationContext as? PkTermApplication)?.oscEvents ?: return
         monitorJob = serviceScope.launch {
-            sessionOscEventFlow.collect { event ->
+            bus.events.collect { event ->
                 // When the app is in the background (or for high-priority OSC 9, 99, 777, 7501, 133 codes),
                 // ensure the system notification is posted through the appropriate NotificationChannel.
                 val inBackground = !TerminalNotificationManager.isAppInForeground.value
@@ -115,24 +114,6 @@ class OscNotificationMonitorService : Service() {
         const val EXTRA_IS_TASK_COMPLETION = "extra_is_task_completion"
 
         val MONITORED_OSC_CODES = setOf(9, 99, 777, 7501, 133, 1337, 52, 8)
-
-        private val _sessionOscEventFlow = MutableSharedFlow<TerminalOscNotification>(
-            extraBufferCapacity = 64
-        )
-        val sessionOscEventFlow: SharedFlow<TerminalOscNotification> = _sessionOscEventFlow.asSharedFlow()
-
-        /**
-         * Emits a session OSC notification event (`OSC 9`, `OSC 99`, `OSC 777`, `OSC 7501`, `OSC 133`, etc.)
-         * to the monitor stream and ensures the Android system notification is dispatched.
-         */
-        fun emitSessionOscEvent(context: Context?, event: TerminalOscNotification) {
-            _sessionOscEventFlow.tryEmit(event)
-            TerminalNotificationManager.dispatchNotification(
-                context = context?.applicationContext,
-                event = event,
-                fromBackgroundMonitor = !TerminalNotificationManager.isAppInForeground.value
-            )
-        }
 
         fun startServiceIfNeeded(context: Context) {
             try {
