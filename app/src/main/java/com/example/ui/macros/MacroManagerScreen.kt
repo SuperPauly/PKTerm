@@ -90,6 +90,7 @@ import com.example.data.shortcuts.PaletteCategory
 import com.example.data.shortcuts.ShortcutEntry
 import com.example.data.shortcuts.ShortcutPayloadType
 import com.example.data.shortcuts.ShortcutsYamlManager
+import com.example.data.shortcuts.shortcutsStore
 import com.example.data.ssh.SessionManager
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -108,10 +109,10 @@ fun MacroManagerScreen(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        ShortcutsYamlManager.init(context)
+        context.shortcutsStore().init(context)
     }
 
-    val shortcuts by ShortcutsYamlManager.shortcutsFlow.collectAsState()
+    val shortcuts by context.shortcutsStore().shortcutsFlow.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategoryFilter by remember { mutableStateOf<PaletteCategory?>(null) }
 
@@ -130,7 +131,7 @@ fun MacroManagerScreen(
                     uri
                 )?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                 if (!text.isNullOrBlank()) {
-                    val res = ShortcutsYamlManager.importYamlString(context, text)
+                    val res = context.shortcutsStore().importYamlString(context, text)
                     res.onSuccess { count ->
                         Toast.makeText(
                             context,
@@ -150,7 +151,7 @@ fun MacroManagerScreen(
     ) { uri ->
         if (uri != null) {
             runCatching {
-                val yaml = ShortcutsYamlManager.exportYamlString()
+                val yaml = context.shortcutsStore().exportYamlString()
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
                     it.write(yaml)
                 }
@@ -386,7 +387,7 @@ fun MacroManagerScreen(
                             entry = entry,
                             onTrigger = { triggerShortcutNow(entry) },
                             onToggleKeybar = { pinned ->
-                                ShortcutsYamlManager.setPinnedToKeybar(context, entry.id, pinned)
+                                context.shortcutsStore().setPinnedToKeybar(context, entry.id, pinned)
                             },
                             onEdit = {
                                 entryToEdit = entry
@@ -406,7 +407,7 @@ fun MacroManagerScreen(
         CreateOrEditShortcutDialog(
             initialEntry = entryToEdit,
             onSave = { saved ->
-                ShortcutsYamlManager.upsertShortcut(context, saved)
+                context.shortcutsStore().upsertShortcut(context, saved)
                 showCreateOrEditDialog = false
                 Toast.makeText(context, "Saved '${saved.name}' to shortcuts.yml", Toast.LENGTH_SHORT).show()
             },
@@ -422,7 +423,7 @@ fun MacroManagerScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        ShortcutsYamlManager.deleteShortcut(context, target.id)
+                        context.shortcutsStore().deleteShortcut(context, target.id)
                         entryToDelete = null
                     }
                 ) {
@@ -460,9 +461,9 @@ fun MacroManagerScreen(
 
     if (showYamlImportExportDialog) {
         YamlInspectAndPasteDialog(
-            yamlContent = ShortcutsYamlManager.exportYamlString(),
+            yamlContent = context.shortcutsStore().exportYamlString(),
             onApplyYaml = { editedYaml ->
-                val result = ShortcutsYamlManager.importYamlString(context, editedYaml)
+                val result = context.shortcutsStore().importYamlString(context, editedYaml)
                 result.onSuccess { count ->
                     Toast.makeText(context, "Updated shortcuts.yml ($count shortcuts)", Toast.LENGTH_SHORT).show()
                     showYamlImportExportDialog = false
@@ -471,7 +472,7 @@ fun MacroManagerScreen(
                 }.let {}
             },
             onShareYaml = {
-                val yaml = ShortcutsYamlManager.exportYamlString()
+                val yaml = context.shortcutsStore().exportYamlString()
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_SUBJECT, "shortcuts.yml")
@@ -480,7 +481,7 @@ fun MacroManagerScreen(
                 context.startActivity(Intent.createChooser(sendIntent, "Export shortcuts.yml"))
             },
             onResetDefaults = {
-                ShortcutsYamlManager.resetToDefaults(context)
+                context.shortcutsStore().resetToDefaults(context)
                 Toast.makeText(context, "Reset shortcuts.yml to defaults", Toast.LENGTH_SHORT).show()
                 showYamlImportExportDialog = false
             },

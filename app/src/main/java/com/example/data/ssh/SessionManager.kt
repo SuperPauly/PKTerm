@@ -202,7 +202,19 @@ class SessionManager(
     private val database: AppDatabase? = null,
     private val appContext: android.content.Context? = null,
     private val machineSessions: MachineSessionHub = MachineSessionHub(scope),
+    private val oscEvents: com.example.ui.terminal.OscEventBus = com.example.ui.terminal.OscEventBus(),
+    private val keepAlive: SshKeepAliveController = SshKeepAliveController(),
 ) {
+    @Volatile
+    private var embeddedLinuxManager: com.example.data.linux.EmbeddedLinuxManager? = null
+
+    private fun embeddedLinux(ctx: android.content.Context): com.example.data.linux.EmbeddedLinuxManager =
+        embeddedLinuxManager ?: synchronized(this) {
+            embeddedLinuxManager ?: com.example.data.linux.EmbeddedLinuxManager(
+                ctx.applicationContext,
+            ).also { embeddedLinuxManager = it }
+        }
+
     private val _tabs = MutableStateFlow<List<SessionTab>>(emptyList())
     val tabs = _tabs.asStateFlow()
 
@@ -353,7 +365,7 @@ class SessionManager(
                     (oscCode == 133 && notifTitle.contains("Failed", ignoreCase = true))
                 val isCompletion = (oscCode == 133 && notifTitle.contains("Completed", ignoreCase = true)) ||
                     (oscCode == 7501 && notifTitle.contains("Completed", ignoreCase = true))
-                com.example.ui.terminal.OscNotificationMonitorService.emitSessionOscEvent(
+                oscEvents.emit(
                     appContext,
                     com.example.ui.terminal.TerminalOscNotification(
                         oscCode = oscCode,
@@ -417,7 +429,7 @@ class SessionManager(
                     (oscCode == 133 && notifTitle.contains("Failed", ignoreCase = true))
                 val isCompletion = (oscCode == 133 && notifTitle.contains("Completed", ignoreCase = true)) ||
                     (oscCode == 7501 && notifTitle.contains("Completed", ignoreCase = true))
-                com.example.ui.terminal.OscNotificationMonitorService.emitSessionOscEvent(
+                oscEvents.emit(
                     appContext,
                     com.example.ui.terminal.TerminalOscNotification(
                         oscCode = oscCode,
@@ -495,7 +507,7 @@ class SessionManager(
                     (oscCode == 133 && notifTitle.contains("Failed", ignoreCase = true))
                 val isCompletion = (oscCode == 133 && notifTitle.contains("Completed", ignoreCase = true)) ||
                     (oscCode == 7501 && notifTitle.contains("Completed", ignoreCase = true))
-                com.example.ui.terminal.OscNotificationMonitorService.emitSessionOscEvent(
+                oscEvents.emit(
                     appContext,
                     com.example.ui.terminal.TerminalOscNotification(
                         oscCode = oscCode,
@@ -526,7 +538,7 @@ class SessionManager(
         }
 
         scope.launch(Dispatchers.IO) {
-            val linuxManager = com.example.data.linux.EmbeddedLinuxManager.getInstance(ctx)
+            val linuxManager = embeddedLinux(ctx)
             fun emitBootLine(msg: String) {
                 val formatted = "\u001b[38;5;39m[EmbeddedLinux]\u001b[0m $msg\r\n"
                 val bytes = formatted.toByteArray(Charsets.UTF_8)
@@ -717,7 +729,7 @@ class SessionManager(
                         if (ctx != null) {
                             scope.launch(Dispatchers.IO) {
                                 machineSessions.close(TabId(tab.id))
-                                val linuxManager = com.example.data.linux.EmbeddedLinuxManager.getInstance(ctx)
+                                val linuxManager = embeddedLinux(ctx)
                                 attachDirectLocalShellToTab(tab, linuxManager)
                             }
                             return@SshClientManager
@@ -770,7 +782,7 @@ class SessionManager(
                         tab.parser.processString("\r\n\u001b[1;31m[Error: $errorMsg]\u001b[0m\r\n")
                         tab.appendTranscript("[Error: $errorMsg]")
                         if (!com.example.ui.terminal.TerminalNotificationManager.isAppInForeground.value) {
-                            com.example.ui.terminal.OscNotificationMonitorService.emitSessionOscEvent(
+                            oscEvents.emit(
                                 appContext,
                                 com.example.ui.terminal.TerminalOscNotification(
                                     oscCode = 9,
@@ -1192,7 +1204,7 @@ class SessionManager(
         val activeSessions = _tabs.value.filter {
             it.host != null && it.status == SshConnectionStatus.CONNECTED
         }
-        SshKeepAliveService.updateKeepAliveState(ctx, activeSessions)
+        keepAlive.updateKeepAliveState(ctx, activeSessions)
         if (_tabs.value.isNotEmpty()) {
             com.example.ui.terminal.OscNotificationMonitorService.startServiceIfNeeded(ctx)
         } else {

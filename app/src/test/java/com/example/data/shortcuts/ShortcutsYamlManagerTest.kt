@@ -14,6 +14,8 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ShortcutsYamlManagerTest {
+    private val store = ShortcutsYamlStore()
+
     private val context: Context
         get() = ApplicationProvider.getApplicationContext()
 
@@ -46,16 +48,16 @@ class ShortcutsYamlManagerTest {
         )
 
         try {
-            ShortcutsYamlManager.deleteShortcut(context, "tmux_split_right")
-            ShortcutsYamlManager.deleteShortcut(context, "custom-session-shortcut")
+            store.deleteShortcut(context, "tmux_split_right")
+            store.deleteShortcut(context, "custom-session-shortcut")
             shortcutsFile.writeText(ShortcutsYamlManager.serializeToYaml(listOf(tmuxShortcut, customShortcut)))
 
-            ShortcutsYamlManager.init(context)
+            store.init(context)
 
             val saved = ShortcutsYamlManager.parseFromYaml(shortcutsFile.readText())
             assertFalse(saved.any { it.id == "tmux_split_right" })
             assertEquals(listOf(customShortcut), saved)
-            assertEquals(saved, ShortcutsYamlManager.shortcutsFlow.value)
+            assertEquals(saved, store.shortcutsFlow.value)
         } finally {
             shortcutsFile.delete()
         }
@@ -83,9 +85,9 @@ class ShortcutsYamlManagerTest {
         check(blockedWrite.mkdir())
         File(blockedWrite, "blocker").writeText("prevent replacement")
         try {
-            ShortcutsYamlManager.init(context)
+            store.init(context)
             assertEquals(original, shortcutsFile.readText())
-            assertEquals(listOf(custom), ShortcutsYamlManager.shortcutsFlow.value)
+            assertEquals(listOf(custom), store.shortcutsFlow.value)
             assertTrue(
                 org.robolectric.shadows.ShadowLog.getLogsForTag("ShortcutsYamlManager")
                     .any { it.type == android.util.Log.ERROR && it.throwable != null }
@@ -113,12 +115,12 @@ class ShortcutsYamlManagerTest {
         )
 
         try {
-            ShortcutsYamlManager.deleteShortcut(context, "tmux_split_right")
+            store.deleteShortcut(context, "tmux_split_right")
             shortcutsFile.writeText(ShortcutsYamlManager.serializeToYaml(listOf(customizedShortcut)))
 
-            ShortcutsYamlManager.init(context)
+            store.init(context)
 
-            assertEquals(listOf(customizedShortcut), ShortcutsYamlManager.shortcutsFlow.value)
+            assertEquals(listOf(customizedShortcut), store.shortcutsFlow.value)
             assertTrue(shortcutsFile.exists())
         } finally {
             shortcutsFile.delete()
