@@ -1,4 +1,4 @@
-package com.example.ui.palette
+package com.example.feature.palette
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -38,7 +38,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,11 +51,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -67,11 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.example.data.shortcuts.PaletteCategory
 import com.example.data.shortcuts.ShortcutEntry
-import com.example.data.shortcuts.ShortcutPayloadType
-import com.example.data.shortcuts.ShortcutsYamlManager
-import com.example.feature.palette.PaletteShell
 
 /**
  * VS Code-style Global Command Palette overlay:
@@ -83,19 +78,13 @@ import com.example.feature.palette.PaletteShell
 @Composable
 fun GlobalCommandPaletteOverlay(
     isTerminalOpen: Boolean,
-    initialCategory: PaletteCategory = PaletteCategory.IN_SERVER,
+    searchEntries: (String) -> List<ShortcutEntry>,
     initialSearchQuery: String = "",
     onExecuteEntry: (ShortcutEntry) -> Unit,
     onOpenShortcutManager: () -> Unit,
     onOpenVoiceAndPasteSheet: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        ShortcutsYamlManager.init(context)
-    }
-
-    val allShortcuts by ShortcutsYamlManager.shortcutsFlow.collectAsState()
     var searchQuery by remember(initialSearchQuery) { mutableStateOf(initialSearchQuery) }
     var selectedIndex by remember { mutableIntStateOf(0) }
     val focusRequester = remember { FocusRequester() }
@@ -103,10 +92,7 @@ fun GlobalCommandPaletteOverlay(
     val dismissInteractionSource = remember { MutableInteractionSource() }
     val cardInteractionSource = remember { MutableInteractionSource() }
 
-    val palette = remember(allShortcuts) { PaletteShell(allShortcuts) }
-    val filteredEntries = remember(palette, isTerminalOpen, searchQuery) {
-        palette.search(searchQuery, isTerminalOpen)
-    }
+    val filteredEntries = remember(searchEntries, searchQuery) { searchEntries(searchQuery) }
 
     LaunchedEffect(filteredEntries.size, searchQuery) {
         selectedIndex = 0
@@ -162,29 +148,8 @@ fun GlobalCommandPaletteOverlay(
                     shape = RoundedCornerShape(8.dp)
                 )
                 .onPreviewKeyEvent { keyEvent ->
-                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (keyEvent.key) {
-                        Key.DirectionDown -> {
-                            if (filteredEntries.isNotEmpty()) {
-                                selectedIndex = (selectedIndex + 1) % filteredEntries.size
-                            }
-                            true
-                        }
-                        Key.DirectionUp -> {
-                            if (filteredEntries.isNotEmpty()) {
-                                selectedIndex = if (selectedIndex - 1 < 0) filteredEntries.lastIndex else selectedIndex - 1
-                            }
-                            true
-                        }
-                        Key.Enter, Key.NumPadEnter -> {
-                            triggerSelected()
-                            true
-                        }
-                        Key.Escape -> {
-                            onDismiss()
-                            true
-                        }
-                        else -> false
+                    handlePaletteKey(keyEvent, ::triggerSelected, onDismiss) { offset ->
+                        selectedIndex = movePaletteSelection(selectedIndex, offset, filteredEntries.size)
                     }
                 }
                 .testTag("global_command_palette_overlay"),
@@ -401,137 +366,16 @@ fun GlobalCommandPaletteOverlay(
     }
 }
 
-/**
- * Concise VS Code Command Palette row:
- * Line 1: Name + Scope Pill (left) • Keybinding Badge (right)
- * Line 2: Compact description / command preview
- */
-@Composable
-private fun CommandPaletteRow(
-    entry: ShortcutEntry,
-    isHighlighted: Boolean,
-    onClick: () -> Unit
-) {
-    val rowBg = if (isHighlighted) Color(0xFF13233A) else Color.Transparent
-    val secondLineText = remember(entry) { resolveSecondLineContent(entry) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(rowBg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
-            .testTag("palette_item_${entry.id}")
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false)
-            ) {
-                Text(
-                    text = entry.name,
-                    fontSize = 11.5.sp,
-                    lineHeight = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFF1F5F9),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                InlineCategoryPill(category = entry.resolvedScope)
-            }
-
-            if (entry.shortcut.isNotBlank()) {
-                Spacer(modifier = Modifier.width(6.dp))
-                Surface(
-                    color = Color(0xFF151E2E),
-                    shape = RoundedCornerShape(3.dp),
-                    modifier = Modifier.border(0.5.dp, Color(0xFF223049), RoundedCornerShape(3.dp))
-                ) {
-                    Text(
-                        text = entry.shortcut,
-                        fontSize = 9.5.sp,
-                        lineHeight = 10.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFFCBD5E1),
-                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                    )
-                }
-            }
-        }
-
-        if (secondLineText.isNotBlank()) {
-            Text(
-                text = secondLineText,
-                fontSize = 10.sp,
-                lineHeight = 11.5.sp,
-                color = Color(0xFF64748B),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
+private fun handlePaletteKey(event: KeyEvent, onExecute: () -> Unit, onDismiss: () -> Unit, onMove: (Int) -> Unit): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    return when (event.key) {
+        Key.DirectionDown -> onMove(1)
+        Key.DirectionUp -> onMove(-1)
+        Key.Enter, Key.NumPadEnter -> onExecute()
+        Key.Escape -> onDismiss()
+        else -> null
+    } != null
 }
 
-@Composable
-private fun InlineCategoryPill(category: PaletteCategory) {
-    val (bgColor, borderColor, textColor) = when (category) {
-        PaletteCategory.IN_APP -> Triple(
-            Color(0xFF0C2D48),
-            Color(0xFF0284C7).copy(alpha = 0.65f),
-            Color(0xFF38BDF8)
-        )
-        PaletteCategory.IN_SERVER -> Triple(
-            Color(0xFF063229),
-            Color(0xFF10B981).copy(alpha = 0.65f),
-            Color(0xFF34D399)
-        )
-    }
-
-    Surface(
-        color = bgColor,
-        shape = RoundedCornerShape(3.dp),
-        modifier = Modifier.border(0.5.dp, borderColor, RoundedCornerShape(3.dp))
-    ) {
-        Text(
-            text = category.tabTitle,
-            fontSize = 8.5.sp,
-            lineHeight = 9.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = textColor,
-            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
-        )
-    }
-}
-
-private fun resolveSecondLineContent(entry: ShortcutEntry): String {
-    val cleanDescription = entry.description.trim()
-    val cleanOutput = entry.output.trim().replace("\n", " ↵ ")
-
-    return when (entry.type) {
-        ShortcutPayloadType.SNIPPET -> {
-            val modePrefix = if (!entry.autoExecute) "[Paste] " else ""
-            when {
-                cleanDescription.isNotBlank() && cleanOutput.isNotBlank() &&
-                    !cleanDescription.equals(cleanOutput, ignoreCase = true) ->
-                    "$modePrefix$cleanDescription — $cleanOutput"
-                cleanOutput.isNotBlank() -> "$modePrefix$cleanOutput"
-                else -> "$modePrefix$cleanDescription"
-            }
-        }
-        ShortcutPayloadType.ACTION, ShortcutPayloadType.ANSI -> {
-            if (cleanDescription.isNotBlank()) cleanDescription else cleanOutput
-        }
-    }
-}
+private fun movePaletteSelection(index: Int, offset: Int, count: Int): Int =
+    if (count == 0) index else (index + offset).mod(count)
