@@ -112,6 +112,8 @@ import com.example.feature.terminal.TerminalPaneContent
 import com.example.feature.terminal.TerminalScrollbackSearch
 import com.example.feature.terminal.TerminalScrollbackSearchState
 import com.example.feature.terminal.decodeTerminalImeInput
+import com.example.feature.terminal.matchesTerminalImeShortcut
+import com.example.feature.terminal.matchesTerminalKeybarShortcut
 import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
@@ -1523,20 +1525,12 @@ internal fun TerminalContent(
                         ) {
                             return@BasicTextField
                         }
-                        val shortcutChar = paletteTriggerConfig.shortcutKey.uppercase().firstOrNull() ?: 'P'
                         val rawDiff = if (newValue.text.startsWith(TERMINAL_IME_SENTINEL)) {
                             newValue.text.substring(TERMINAL_IME_SENTINEL.length)
                         } else {
                             newValue.text.replace(TERMINAL_IME_SENTINEL, "")
                         }
-                        val matchesShortcut = paletteTriggerConfig.keyboardShortcutEnabled &&
-                            rawDiff.length == 1 &&
-                            rawDiff[0].uppercaseChar() == shortcutChar &&
-                            (!paletteTriggerConfig.requiresCtrl || isCtrlActive) &&
-                            (!paletteTriggerConfig.requiresAlt || isAltActive) &&
-                            (!paletteTriggerConfig.requiresShift || isShiftActive)
-
-                        if (matchesShortcut) {
+                        if (paletteTriggerConfig.matchesTerminalImeShortcut(rawDiff, isCtrlActive, isAltActive, isShiftActive)) {
                             modifierMachine.clearAll()
                             syncModifierStates()
                             launchCommandPalette()
@@ -2148,11 +2142,7 @@ internal fun TerminalContent(
                 syncModifierStates()
             },
             onKeySend = { unicodeKey ->
-                val shortcutChar = paletteTriggerConfig.shortcutKey.uppercase().firstOrNull() ?: 'P'
-                if (paletteTriggerConfig.keyboardShortcutEnabled &&
-                    (!paletteTriggerConfig.requiresCtrl || isCtrlActive) &&
-                    unicodeKey.toChar().uppercaseChar() == shortcutChar
-                ) {
+                if (paletteTriggerConfig.matchesTerminalKeybarShortcut(unicodeKey, isCtrlActive)) {
                     modifierMachine.clearAll()
                     syncModifierStates()
                     launchCommandPalette()
