@@ -12,11 +12,9 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -108,6 +106,8 @@ import com.example.data.ssh.SessionManager
 import com.example.data.ssh.executeReviewCommand
 import com.example.feature.gitreview.GitReviewShell
 import com.example.feature.terminal.ScrollbackSearchBar
+import com.example.feature.terminal.SplitPaneLayout
+import com.example.feature.terminal.TerminalPaneContent
 import com.example.feature.voice.VoiceShell
 import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
@@ -1923,47 +1923,11 @@ internal fun TerminalScreen(
                     }
                 }
 
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("split_pane_container")
-                ) {
-                    val useSideBySide = splitPaneLayout == SplitPaneLayout.HORIZONTAL ||
-                        (splitPaneLayout == SplitPaneLayout.VERTICAL && maxWidth >= 840.dp && maxHeight < 480.dp)
-                    when {
-                        splitPaneLayout == SplitPaneLayout.NONE -> {
-                            RenderPrimaryCanvas(Modifier.fillMaxSize())
-                        }
-                        useSideBySide -> {
-                            Row(modifier = Modifier.fillMaxSize()) {
-                                RenderPrimaryCanvas(
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                )
-                                RenderSecondarySplitPane(
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                )
-                            }
-                        }
-                        else -> {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                RenderPrimaryCanvas(
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                )
-                                RenderSecondarySplitPane(
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
-                }
+                TerminalPaneContent(
+                    layout = splitPaneLayout,
+                    primary = { RenderPrimaryCanvas(it) },
+                    secondary = { RenderSecondarySplitPane(it) },
+                )
 
                 // Phase 14 Stationary Long-Press Context Menu Popup
                 DropdownMenu(

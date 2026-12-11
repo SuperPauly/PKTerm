@@ -1,8 +1,11 @@
 package com.example.feature.terminal
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
@@ -16,6 +19,31 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+@Composable
+internal fun TerminalPaneContent(
+    layout: SplitPaneLayout,
+    primary: @Composable (Modifier) -> Unit,
+    secondary: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier.fillMaxSize().testTag("split_pane_container")) {
+        val resolved = resolveTerminalPaneLayout(layout, maxWidth.value, maxHeight.value)
+        val panes: @Composable (Modifier) -> Unit = { paneModifier ->
+            primary(paneModifier)
+            if (resolved != SplitPaneLayout.NONE) secondary(paneModifier)
+        }
+        when (resolved) {
+            SplitPaneLayout.NONE -> panes(Modifier.fillMaxSize())
+            SplitPaneLayout.HORIZONTAL -> Row(Modifier.fillMaxSize()) {
+                panes(Modifier.weight(1f).fillMaxHeight())
+            }
+            SplitPaneLayout.VERTICAL -> Column(Modifier.fillMaxSize()) {
+                panes(Modifier.weight(1f).fillMaxWidth())
+            }
+        }
+    }
+}
 
 @Composable
 internal fun TerminalReconnectBanner(
