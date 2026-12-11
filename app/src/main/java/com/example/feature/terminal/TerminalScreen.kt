@@ -2,6 +2,7 @@ package com.example.feature.terminal
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.example.core.contracts.VoiceControls
 import com.example.data.model.MacroEntity
 import com.example.data.model.SavedSessionEntity
 import com.example.data.ssh.SessionManager
@@ -15,8 +16,7 @@ internal fun TerminalScreen(
     findMacro: suspend (String) -> MacroEntity?,
     savedSessions: Flow<List<SavedSessionEntity>>,
     sessionManager: SessionManager,
-    // shortcut: VoiceShell passes through to ui overlay; typed there to avoid cross-slice import
-    voiceShell: Any,
+    voiceShell: VoiceControls,
     onOpenMenu: () -> Unit,
     onOpenSftp: () -> Unit,
     onOpenEditor: () -> Unit,
@@ -33,16 +33,13 @@ internal fun TerminalScreen(
     pendingShortcut: com.example.data.shortcuts.ShortcutEntry? = null,
     onConsumeShortcut: () -> Unit = {},
 ) {
-    // passthrough only; concrete type owned by the ui overlay call site
-    @Suppress("UNCHECKED_CAST")
-    val shell = voiceShell as com.example.feature.voice.VoiceShell
-    com.example.ui.terminal.TerminalContent(
+    TerminalContent(
         promptHistory = promptHistory,
         macros = macros,
         findMacro = findMacro,
         savedSessions = savedSessions,
         sessionManager = sessionManager,
-        voiceShell = shell,
+        voiceShell = voiceShell,
         onOpenMenu = onOpenMenu,
         onOpenSftp = onOpenSftp,
         onOpenEditor = onOpenEditor,

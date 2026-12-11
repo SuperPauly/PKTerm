@@ -2,6 +2,7 @@ package com.example.feature.voice
 
 import android.content.Context
 import com.example.core.contracts.SettingsStore
+import com.example.core.contracts.VoiceControls
 import com.example.speech.AudioStreamPlayer
 import com.example.speech.SpeechEngineConfig
 import com.example.speech.SpeechKit
@@ -20,13 +21,13 @@ class VoiceShell(
     context: Context,
     private val scope: CoroutineScope,
     private val settings: SettingsStore,
-) {
+) : VoiceControls {
     private val _config = MutableStateFlow(SpeechEngineConfig())
     val config: StateFlow<SpeechEngineConfig> = _config.asStateFlow()
     private val _isListening = MutableStateFlow(false)
-    val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
+    override val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
     private val _isSpeaking = MutableStateFlow(false)
-    val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+    override val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
 
     private val appContext = context.applicationContext
     private var speechKit = SpeechKit.create(appContext)
@@ -65,7 +66,7 @@ class VoiceShell(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    fun startDictation(onPartialText: (String) -> Unit, onError: (Throwable) -> Unit = {}) {
+    override fun startDictation(onPartialText: (String) -> Unit, onError: (Throwable) -> Unit) {
         check(!closed) { "VoiceShell is closed" }
         if (_isListening.value) return
         dictationJob = scope.launch(Dispatchers.Default) {
@@ -86,7 +87,7 @@ class VoiceShell(
         }
     }
 
-    fun stopDictation() {
+    override fun stopDictation() {
         recorder.stop()
         dictationJob?.cancel()
         dictationJob = null
@@ -94,7 +95,7 @@ class VoiceShell(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    fun speak(text: String, onStart: () -> Unit = {}, onFinish: () -> Unit = {}, onError: (Throwable) -> Unit = {}) {
+    override fun speak(text: String, onStart: () -> Unit, onFinish: () -> Unit, onError: (Throwable) -> Unit) {
         check(!closed) { "VoiceShell is closed" }
         stopSpeaking()
         if (text.isBlank()) return
@@ -116,7 +117,7 @@ class VoiceShell(
         }
     }
 
-    fun stopSpeaking() {
+    override fun stopSpeaking() {
         speechJob?.cancel()
         speechJob = null
         player?.stop()

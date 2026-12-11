@@ -65,7 +65,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.PkTermApplication
-import com.example.feature.voice.VoiceShell
+import com.example.core.contracts.VoiceControls
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
 import com.example.kitty.OscSessionSnapshot
@@ -148,7 +148,7 @@ val DEFAULT_COMMAND_PALETTE_SNIPPETS = listOf(
 @Composable
 @Suppress("CyclomaticComplexMethod")
 fun TerminalCommandMenuOverlay(
-    voiceShell: VoiceShell,
+    voiceShell: VoiceControls,
     shortcutLabel: String = "Ctrl+P",
     bracketedPasteActive: Boolean = false,
     initialTab: Int = 0,

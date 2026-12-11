@@ -95,6 +95,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.contracts.VoiceControls
 import com.example.core.terminal.HoldSwipeDestination
 import com.example.core.terminal.LongPressCore
 import com.example.core.terminal.TerminalCellCoord
@@ -111,7 +112,6 @@ import com.example.feature.terminal.TERMINAL_IME_SENTINEL
 import com.example.feature.terminal.TerminalImeInput
 import com.example.feature.terminal.TerminalPaneContent
 import com.example.feature.terminal.decodeTerminalImeInput
-import com.example.feature.voice.VoiceShell
 import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
 import com.example.kitty.Osc9ProgressMode
@@ -142,7 +142,7 @@ internal fun TerminalContent(
     findMacro: suspend (String) -> MacroEntity?,
     savedSessions: Flow<List<SavedSessionEntity>>,
     sessionManager: SessionManager,
-    voiceShell: VoiceShell,
+    voiceShell: VoiceControls,
     onOpenMenu: () -> Unit,
     onOpenSftp: () -> Unit,
     onOpenEditor: () -> Unit,

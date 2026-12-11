@@ -14,5 +14,7 @@ class TerminalDestinationWiringTest {
         assertTrue(appSource.contains("com.example.feature.terminal.TerminalScreen"))
         assertFalse(appSource.contains("com.example.ui.terminal.TerminalScreen"))
         assertFalse(File(root, "app/src/main/java/com/example/ui/terminal/TerminalScreen.kt").exists())
+        val screen = File(root, "app/src/main/java/com/example/feature/terminal/TerminalScreen.kt").readText()
+        assertFalse("Terminal screen must not depend on the voice slice", screen.contains("com.example.feature.voice"))
     }
 }
