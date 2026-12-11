@@ -81,12 +81,7 @@ fun GitReviewSheet(
     }
 
     GitReviewContent(reviewState, snapshot, targetLabel, { refreshRequest++ }, { path ->
-        val resolvedPath = when {
-            path.isEmpty() -> cwd.orEmpty().ifEmpty { "." }
-            !cwd.isNullOrBlank() && !path.startsWith("/") -> "${cwd.trimEnd('/')}/$path"
-            else -> path
-        }
-        onOpenInCodeEditor(resolvedPath)
+        onOpenInCodeEditor(snapshot.resolveEditorPath(path))
     }, onDismiss)
 }
 
