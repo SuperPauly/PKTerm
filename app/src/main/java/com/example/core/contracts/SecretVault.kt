@@ -5,4 +5,10 @@ interface SecretVault {
     fun encrypt(plainText: String): Outcome<String, VaultError>
 
     fun decrypt(encryptedText: String): Outcome<String, VaultError>
+
+    fun status(): VaultStatus
+
+    fun isEncryptedEnvelope(text: String): Boolean
+
+    fun envelopePreview(text: String): String
 }

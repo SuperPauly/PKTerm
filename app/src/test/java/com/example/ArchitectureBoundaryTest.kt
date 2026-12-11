@@ -38,11 +38,7 @@ class ArchitectureBoundaryTest {
          * files that still import infrastructure directly (Room, Keystore, JSch, SSH/SFTP/file I/O).
          * Emptied as screens migrate onto feature shells/contracts in P2–P4 (#22).
          */
-        internal val LEGACY_UI_INFRA_ALLOWLIST: Set<String> = setOf(
-            "com.example.ui.keys.EncryptedKeystoreVaultDialog.kt",
-            "com.example.ui.keys.KeyExportImportDialogs.kt",
-            "com.example.ui.keys.KeyManagementScreen.kt",
-        )
+        internal val LEGACY_UI_INFRA_ALLOWLIST: Set<String> = emptySet()
 
         /**
          * Explicit shrinking allowlist for pre-existing Android-coupled bootstrap files living in

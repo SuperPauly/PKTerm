@@ -89,18 +89,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.contracts.Outcome
+import com.example.core.contracts.SecretVault
 import com.example.core.contracts.getOrElse
-import com.example.data.db.AppDatabase
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
-import com.example.data.security.KeystoreManager
+import com.example.data.repository.SshInventoryStore
 import com.example.data.security.SshKeyGenerator
 import com.example.data.security.VaultOperationException
 import com.example.data.ssh.KeyDeploymentResult
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.SshCommandResult
-import com.example.data.ssh.SshService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -109,8 +108,9 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun KeyManagementScreen(
-    database: AppDatabase,
-    sessionManager: SessionManager? = null,
+    store: SshInventoryStore,
+    vault: SecretVault,
+    sessionManager: SessionManager,
     onHostConnected: (() -> Unit)? = null,
     onOpenSftpForHost: (() -> Unit)? = null,
     onNavigateBack: (() -> Unit)? = null,
@@ -121,10 +121,10 @@ fun KeyManagementScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val keys by database.sshKeyDao().getAllKeys().collectAsState(initial = emptyList())
-    val hosts by database.sshHostDao().getAllHosts().collectAsState(initial = emptyList())
-    val savedSessions by database.savedSessionDao().getAllSessions().collectAsState(initial = emptyList())
-    val knownHosts by database.knownHostDao().getAllKnownHosts().collectAsState(initial = emptyList())
+    val keys by store.keys.collectAsState(initial = emptyList())
+    val hosts by store.hosts.collectAsState(initial = emptyList())
+    val savedSessions by store.sessions.collectAsState(initial = emptyList())
+    val knownHosts by store.knownHosts.collectAsState(initial = emptyList())
 
     var selectedSectionTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var showGenerateDialog by remember { mutableStateOf(startWithGenerate) }
@@ -250,10 +250,9 @@ fun KeyManagementScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             if (selectedSectionTab == 1) {
-                val application = context.applicationContext as com.example.PkTermApplication
                 com.example.ui.connections.HostListScreen(
-                    store = remember(database) { com.example.data.repository.SshInventoryStore(database) },
-                    sessionManager = sessionManager ?: application.sessionManager,
+                    store = store,
+                    sessionManager = sessionManager,
                     onHostConnected = { onHostConnected?.invoke() },
                     onOpenSftpForHost = { onOpenSftpForHost?.invoke() },
                     modifier = Modifier.weight(1f).fillMaxWidth()
@@ -615,7 +614,7 @@ fun KeyManagementScreen(
                                         passphrase = passphrase
                                     )
                                 }
-                                val encryptedPriv = KeystoreManager.encrypt(generated.privateKeyPem).getOrElse {
+                                val encryptedPriv = vault.encrypt(generated.privateKeyPem).getOrElse {
                                     throw VaultOperationException(it)
                                 }
                                 val keyEntity = SshKeyEntity(
@@ -626,7 +625,7 @@ fun KeyManagementScreen(
                                     fingerprint = generated.fingerprintSha256,
                                     hasPassphrase = passphrase.isNotEmpty()
                                 )
-                                database.sshKeyDao().insertKey(keyEntity)
+                                store.insertKey(keyEntity)
                                 Toast.makeText(
                                     context,
                                     "Generated ${keyEntity.name} (${selectedType.shortName})",
@@ -663,7 +662,8 @@ fun KeyManagementScreen(
     // Android Keystore Encrypted Vault Dialog
     if (showKeystoreVaultDialog) {
         SavePrivateKeyToKeystoreDialog(
-            database = database,
+            store = store,
+            vault = vault,
             onDismiss = { showKeystoreVaultDialog = false }
         )
     }
@@ -672,7 +672,8 @@ fun KeyManagementScreen(
     keyToAssignServers?.let { key ->
         AssignKeyToServersDialog(
             key = key,
-            database = database,
+            store = store,
+            vault = vault,
             onDismiss = { keyToAssignServers = null }
         )
     }
@@ -680,7 +681,8 @@ fun KeyManagementScreen(
     // Import Key or Bundle Dialog
     if (showImportDialog) {
         ImportSshKeyDialog(
-            database = database,
+            store = store,
+            vault = vault,
             onDismiss = { showImportDialog = false }
         )
     }
@@ -704,7 +706,8 @@ fun KeyManagementScreen(
         DeployKeyToVpsDialog(
             key = key,
             savedHosts = hosts,
-            database = database,
+            store = store,
+            vault = vault,
             sessionManager = sessionManager,
             onCopyText = { label, text -> copyToClipboard(label, text) },
             onConnectedToHost = {
@@ -720,7 +723,7 @@ fun KeyManagementScreen(
         RemoteExecRunnerDialog(
             key = key,
             savedHosts = hosts,
-            database = database,
+            vault = vault,
             sessionManager = sessionManager,
             onDismiss = { keyForRemoteExec = null }
         )
@@ -740,7 +743,7 @@ fun KeyManagementScreen(
                 Button(
                     onClick = {
                         scope.launch {
-                            database.sshKeyDao().deleteKey(key)
+                            store.deleteKey(key)
                             keyToDelete = null
                         }
                     }
@@ -1010,8 +1013,9 @@ private fun KeyCard(
 private fun DeployKeyToVpsDialog(
     key: SshKeyEntity,
     savedHosts: List<SshHost>,
-    database: AppDatabase,
-    sessionManager: SessionManager?,
+    store: SshInventoryStore,
+    vault: SecretVault,
+    sessionManager: SessionManager,
     onCopyText: (String, String) -> Unit,
     onConnectedToHost: () -> Unit,
     onDismiss: () -> Unit
@@ -1037,7 +1041,7 @@ private fun DeployKeyToVpsDialog(
     var vpsUsername by remember(initialHost) { mutableStateOf(initialHost?.username ?: "root") }
     val savedBootstrap = remember(initialHost) {
         if (initialHost?.authType == SshAuthType.PASSWORD) {
-            KeystoreManager.decrypt(initialHost.encryptedSecret)
+            vault.decrypt(initialHost.encryptedSecret)
         } else {
             Outcome.Ok("")
         }
@@ -1071,7 +1075,7 @@ private fun DeployKeyToVpsDialog(
             authType = SshAuthType.PRIVATE_KEY,
             keyId = key.id
         )
-        database.sshHostDao().insertHost(updatedHost)
+        store.insertHost(updatedHost)
         return updatedHost
     }
 
@@ -1422,12 +1426,12 @@ private fun DeployKeyToVpsDialog(
                         enabled = !isDeploying && vpsHost.isNotBlank(),
                         onClick = {
                             scope.launch {
-                                val privPem = KeystoreManager.decrypt(key.encryptedPrivateKey).getOrElse {
+                                val privPem = vault.decrypt(key.encryptedPrivateKey).getOrElse {
                                     Toast.makeText(context, it.description, Toast.LENGTH_LONG).show()
                                     return@launch
                                 }
                                 val updatedHost = saveOrUpdateVpsHostWithKey()
-                                sessionManager?.connectToHost(
+                                sessionManager.connectToHost(
                                     host = updatedHost,
                                     privateKeyPem = privPem,
                                     publicKeyOpenSsh = key.publicKey
@@ -1461,11 +1465,11 @@ private fun DeployKeyToVpsDialog(
                                         username = vpsUsername.trim().ifEmpty { "root" },
                                         authType = if (bootstrapPassword.isNotEmpty()) SshAuthType.PASSWORD else SshAuthType.PRIVATE_KEY
                                     )
-                                    val privPem = KeystoreManager.decrypt(key.encryptedPrivateKey).getOrElse {
+                                    val privPem = vault.decrypt(key.encryptedPrivateKey).getOrElse {
                                         Toast.makeText(context, it.description, Toast.LENGTH_LONG).show()
                                         return@launch
                                     }
-                                    val result = if (sessionManager != null) {
+                                    val result =
                                         sessionManager.deployPublicKeyToVps(
                                             host = tempHost,
                                             publicKeyOpenSsh = key.publicKey,
@@ -1473,16 +1477,6 @@ private fun DeployKeyToVpsDialog(
                                             bootstrapPassword = bootstrapPassword.takeIf { it.isNotEmpty() },
                                             targetMode = targetMode
                                         )
-                                    } else {
-                                        SshService.deployPublicKeyToVps(
-                                            hostConfig = tempHost,
-                                            publicKeyOpenSsh = key.publicKey,
-                                            privateKeyPemForVerification = privPem,
-                                            bootstrapPassword = bootstrapPassword.takeIf { it.isNotEmpty() },
-                                            targetMode = targetMode,
-                                            database = database
-                                        )
-                                    }
                                     deployResult = result
                                     if (bindKeyToHostProfile) {
                                         saveOrUpdateVpsHostWithKey()
@@ -1522,8 +1516,8 @@ private fun DeployKeyToVpsDialog(
 private fun RemoteExecRunnerDialog(
     key: SshKeyEntity,
     savedHosts: List<SshHost>,
-    database: AppDatabase,
-    sessionManager: SessionManager?,
+    vault: SecretVault,
+    sessionManager: SessionManager,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1736,7 +1730,7 @@ private fun RemoteExecRunnerDialog(
                     scope.launch {
                         isRunning = true
                         try {
-                            val privPem = KeystoreManager.decrypt(key.encryptedPrivateKey).getOrElse {
+                            val privPem = vault.decrypt(key.encryptedPrivateKey).getOrElse {
                                 Toast.makeText(context, it.description, Toast.LENGTH_LONG).show()
                                 return@launch
                             }
@@ -1752,22 +1746,13 @@ private fun RemoteExecRunnerDialog(
                                 authType = SshAuthType.PRIVATE_KEY,
                                 keyId = key.id
                             )
-                            execResult = if (sessionManager != null) {
+                            execResult =
                                 sessionManager.executeRemoteCommand(
                                     host = targetHost,
                                     command = commandInput,
                                     privateKeyPem = privPem,
                                     publicKeyOpenSsh = key.publicKey
                                 )
-                            } else {
-                                SshService.executeRemoteCommand(
-                                    hostConfig = targetHost,
-                                    command = commandInput,
-                                    privateKeyPem = privPem,
-                                    publicKeyOpenSsh = key.publicKey,
-                                    database = database
-                                )
-                            }
                         } finally {
                             isRunning = false
                         }

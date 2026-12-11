@@ -4,6 +4,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import com.example.core.contracts.Outcome
 import com.example.core.contracts.VaultError
+import com.example.core.contracts.VaultStatus
 import com.example.core.contracts.flatMap
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -46,16 +47,7 @@ object KeystoreManager {
         return "AES-256-GCM[$iv…:$ciphertext…]"
     }
 
-    data class KeystoreVaultStatus(
-        val provider: String,
-        val keyAlias: String,
-        val transformation: String,
-        val keySizeBits: Int,
-        val gcmTagBits: Int,
-        val hardwareKeystoreActive: Boolean
-    )
-
-    fun getVaultStatus(): KeystoreVaultStatus = KeystoreVaultStatus(
+    fun getVaultStatus(): VaultStatus = VaultStatus(
         provider = ANDROID_KEYSTORE,
         keyAlias = MASTER_KEY_ALIAS,
         transformation = TRANSFORMATION,

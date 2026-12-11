@@ -59,12 +59,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.contracts.SecretVault
 import com.example.core.contracts.VaultError
 import com.example.core.contracts.getOrElse
-import com.example.data.db.AppDatabase
 import com.example.data.model.SshHost
 import com.example.data.model.SshKeyEntity
-import com.example.data.security.KeystoreManager
+import com.example.data.repository.SshInventoryStore
 import com.example.data.security.SshKeyExportManager
 import com.example.data.security.VaultOperationException
 import kotlinx.coroutines.CancellationException
@@ -546,7 +546,8 @@ fun ExportSshKeyDialog(
  */
 @Composable
 fun ImportSshKeyDialog(
-    database: AppDatabase,
+    store: SshInventoryStore,
+    vault: SecretVault,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -739,7 +740,7 @@ fun ImportSshKeyDialog(
                             )
                             val parsedKeys = importedBundle.keys
                             val sealedKeys = parsedKeys.map { item ->
-                                val encryptedPriv = KeystoreManager.encrypt(item.privateKeyPem).getOrElse(::throwVaultError)
+                                val encryptedPriv = vault.encrypt(item.privateKeyPem).getOrElse(::throwVaultError)
                                 SshKeyEntity(
                                     id = item.id,
                                     name = item.name,
@@ -751,10 +752,10 @@ fun ImportSshKeyDialog(
                                 )
                             }
                             for (entity in sealedKeys) {
-                                database.sshKeyDao().insertKey(entity)
+                                store.insertKey(entity)
                             }
                             for (host in importedBundle.hosts) {
-                                database.sshHostDao().insertHost(host)
+                                store.insertHost(host)
                             }
                             Toast.makeText(
                                 context,

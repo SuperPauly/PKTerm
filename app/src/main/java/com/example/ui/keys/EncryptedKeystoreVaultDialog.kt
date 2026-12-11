@@ -63,12 +63,13 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.contracts.SecretVault
 import com.example.core.contracts.VaultError
+import com.example.core.contracts.VaultStatus
 import com.example.core.contracts.getOrElse
-import com.example.data.db.AppDatabase
 import com.example.data.model.SshAuthType
 import com.example.data.model.SshKeyEntity
-import com.example.data.security.KeystoreManager
+import com.example.data.repository.SshInventoryStore
 import com.example.data.security.SshKeyExportManager
 import com.example.data.security.SshKeyGenerator
 import com.example.data.security.VaultOperationException
@@ -84,17 +85,18 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SavePrivateKeyToKeystoreDialog(
-    database: AppDatabase,
+    store: SshInventoryStore,
+    vault: SecretVault,
     onKeySaved: ((SshKeyEntity) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val savedSessions by database.savedSessionDao().getAllSessions().collectAsState(initial = emptyList())
-    val sshHosts by database.sshHostDao().getAllHosts().collectAsState(initial = emptyList())
+    val savedSessions by store.sessions.collectAsState(initial = emptyList())
+    val sshHosts by store.hosts.collectAsState(initial = emptyList())
 
-    val vaultStatus = remember { KeystoreManager.getVaultStatus() }
+    val vaultStatus = remember { vault.status() }
 
     // 0 = Paste / Enter Private Key PEM, 1 = Generate Fresh Keypair in Keystore Vault
     var inputMode by remember { mutableIntStateOf(0) }
@@ -430,7 +432,7 @@ fun SavePrivateKeyToKeystoreDialog(
                                         passphrase = passphraseInput
                                     )
                                     val first = parsedList.first()
-                                    val encryptedPriv = KeystoreManager.encrypt(first.privateKeyPem).getOrElse(::throwVaultError)
+                                    val encryptedPriv = vault.encrypt(first.privateKeyPem).getOrElse(::throwVaultError)
                                     SshKeyEntity(
                                         name = keyName.trim(),
                                         keyType = first.keyType,
@@ -445,7 +447,7 @@ fun SavePrivateKeyToKeystoreDialog(
                                         comment = keyComment.trim().ifBlank { "vtneo@keystore" },
                                         passphrase = passphraseInput
                                     )
-                                    val encryptedPriv = KeystoreManager.encrypt(generated.privateKeyPem).getOrElse(::throwVaultError)
+                                    val encryptedPriv = vault.encrypt(generated.privateKeyPem).getOrElse(::throwVaultError)
                                     SshKeyEntity(
                                         name = keyName.trim(),
                                         keyType = selectedAlgorithm.label,
@@ -457,13 +459,13 @@ fun SavePrivateKeyToKeystoreDialog(
                                 }
                             }
 
-                            database.sshKeyDao().insertKey(createdEntity)
+                            store.insertKey(createdEntity)
 
                             // Bind to any selected SavedSessionEntity & corresponding SshHost records
                             var boundCount = 0
                             for (session in savedSessions) {
                                 if (selectedSessionIds.contains(session.id)) {
-                                    database.savedSessionDao().updateSession(
+                                    store.updateSession(
                                         session.copy(
                                             authType = SshAuthType.PRIVATE_KEY,
                                             privateKeyId = createdEntity.id
@@ -475,7 +477,7 @@ fun SavePrivateKeyToKeystoreDialog(
                                             (it.host.equals(session.host, ignoreCase = true) && it.port == session.port)
                                     }
                                     if (matchingHost != null) {
-                                        database.sshHostDao().insertHost(
+                                        store.insertHost(
                                             matchingHost.copy(
                                                 authType = SshAuthType.PRIVATE_KEY,
                                                 keyId = createdEntity.id
@@ -487,7 +489,7 @@ fun SavePrivateKeyToKeystoreDialog(
                             }
                             for (hostItem in sshHosts) {
                                 if (selectedHostIds.contains(hostItem.id)) {
-                                    database.sshHostDao().insertHost(
+                                    store.insertHost(
                                         hostItem.copy(
                                             authType = SshAuthType.PRIVATE_KEY,
                                             keyId = createdEntity.id
@@ -542,14 +544,15 @@ private fun throwVaultError(error: VaultError): Nothing =
 @Composable
 fun AssignKeyToServersDialog(
     key: SshKeyEntity,
-    database: AppDatabase,
+    store: SshInventoryStore,
+    vault: SecretVault,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val savedSessions by database.savedSessionDao().getAllSessions().collectAsState(initial = emptyList())
-    val sshHosts by database.sshHostDao().getAllHosts().collectAsState(initial = emptyList())
+    val savedSessions by store.sessions.collectAsState(initial = emptyList())
+    val sshHosts by store.hosts.collectAsState(initial = emptyList())
 
     val selectedSessionIds = remember(savedSessions, key.id) {
         mutableStateListOf<String>().apply {
@@ -611,7 +614,7 @@ fun AssignKeyToServersDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Keystore Seal: ${KeystoreManager.formatEncryptedEnvelopePreview(
+                            text = "Keystore Seal: ${vault.envelopePreview(
                                 key.encryptedPrivateKey
                             )}",
                             fontSize = 11.sp,
@@ -757,7 +760,7 @@ fun AssignKeyToServersDialog(
                         for (session in savedSessions) {
                             val shouldBind = selectedSessionIds.contains(session.id)
                             if (shouldBind && session.privateKeyId != key.id) {
-                                database.savedSessionDao().updateSession(
+                                store.updateSession(
                                     session.copy(
                                         authType = SshAuthType.PRIVATE_KEY,
                                         privateKeyId = key.id
@@ -765,7 +768,7 @@ fun AssignKeyToServersDialog(
                                 )
                                 updatedCount++
                             } else if (!shouldBind && session.privateKeyId == key.id) {
-                                database.savedSessionDao().updateSession(
+                                store.updateSession(
                                     session.copy(privateKeyId = null)
                                 )
                             }
@@ -777,7 +780,7 @@ fun AssignKeyToServersDialog(
                             }
                             val shouldBind = selectedHostIds.contains(hostItem.id) || matchesSelectedSession
                             if (shouldBind && hostItem.keyId != key.id) {
-                                database.sshHostDao().insertHost(
+                                store.insertHost(
                                     hostItem.copy(
                                         authType = SshAuthType.PRIVATE_KEY,
                                         keyId = key.id
@@ -785,7 +788,7 @@ fun AssignKeyToServersDialog(
                                 )
                                 updatedCount++
                             } else if (!shouldBind && hostItem.keyId == key.id) {
-                                database.sshHostDao().insertHost(
+                                store.insertHost(
                                     hostItem.copy(keyId = null)
                                 )
                             }
@@ -821,12 +824,12 @@ fun AssignKeyToServersDialog(
 fun KeystoreKeySelectorDialog(
     availableKeys: List<SshKeyEntity>,
     selectedKeyId: String?,
+    vaultStatus: VaultStatus,
+    isEncryptedEnvelope: (String) -> Boolean,
     onSelectKey: (SshKeyEntity) -> Unit,
     onRequestCreateOrSaveKey: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    val vaultStatus = remember { KeystoreManager.getVaultStatus() }
-
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -862,7 +865,7 @@ fun KeystoreKeySelectorDialog(
                 availableKeys.forEach { key ->
                     val isSelected = key.id == selectedKeyId
                     val isSealed = remember(key.encryptedPrivateKey) {
-                        KeystoreManager.isKeystoreEncryptedEnvelope(key.encryptedPrivateKey)
+                        isEncryptedEnvelope(key.encryptedPrivateKey)
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
