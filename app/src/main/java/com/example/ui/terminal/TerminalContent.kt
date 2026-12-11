@@ -91,6 +91,7 @@ import com.example.data.model.SavedSessionEntity
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.executeReviewCommand
 import com.example.feature.gitreview.GitReviewShell
+import com.example.feature.terminal.PasteOutcome
 import com.example.feature.terminal.SplitPaneLayout
 import com.example.feature.terminal.SplitPaneSelection
 import com.example.feature.terminal.TERMINAL_IME_SENTINEL
@@ -111,12 +112,14 @@ import com.example.feature.terminal.TerminalRenameDialog
 import com.example.feature.terminal.TerminalScrollbackSearch
 import com.example.feature.terminal.TerminalScrollbackSearchState
 import com.example.feature.terminal.TerminalSecondaryPane
+import com.example.feature.terminal.controlCodeFor
 import com.example.feature.terminal.copyText
 import com.example.feature.terminal.cycleSplitPane
 import com.example.feature.terminal.decodeTerminalImeInput
 import com.example.feature.terminal.matchesTerminalImeShortcut
 import com.example.feature.terminal.matchesTerminalKeybarShortcut
 import com.example.feature.terminal.multilinePastePreview
+import com.example.feature.terminal.resolveClipboardPaste
 import com.example.feature.terminal.resolveSecondaryTabId
 import com.example.feature.terminal.terminalRenamedTitle
 import com.example.feature.terminal.toPillModel
@@ -349,14 +352,7 @@ internal fun TerminalContent(
                         MacroStepType.PRESS_KEY -> sessionManager.sendKeyToActiveTab(step.keyCode)
                         MacroStepType.CTRL_COMBO -> {
                             val key = step.payload.firstOrNull() ?: 'c'
-                            val ctrlCode = if (key in 'a'..'z') {
-                                key.code - 96
-                            } else if (key in 'A'..'Z') {
-                                key.code - 64
-                            } else {
-                                key.code
-                            }
-                            sessionManager.sendBytesToActiveTab(byteArrayOf(ctrlCode.toByte()))
+                            sessionManager.sendBytesToActiveTab(byteArrayOf(controlCodeFor(key).toByte()))
                         }
                         MacroStepType.DELAY -> delay(step.delayMs)
                     }
@@ -1098,15 +1094,11 @@ internal fun TerminalContent(
                         leadingIcon = { Icon(Icons.Default.ContentPaste, contentDescription = null) },
                         onClick = {
                             showContextMenuPopup = false
-                            val clipText = platform.readClipboardText()
-                            if (clipText.isNotEmpty()) {
-                                val bracketed = activeTab.buffer.bracketedPasteMode
-                                if (TerminalPasteHelper.requiresMultilineWarning(clipText, bracketed)) {
-                                    pendingMultilinePasteText = clipText
-                                } else {
-                                    val payload = TerminalPasteHelper.formatPastePayload(clipText, bracketed)
-                                    sessionManager.sendBytesToActiveTab(payload, normalizeNewlinesToCr = false)
-                                }
+                            when (val outcome = resolveClipboardPaste(platform.readClipboardText(), activeTab.buffer.bracketedPasteMode)) {
+                                PasteOutcome.None -> Unit
+                                is PasteOutcome.Confirm -> pendingMultilinePasteText = outcome.text
+                                is PasteOutcome.Send ->
+                                    sessionManager.sendBytesToActiveTab(outcome.payload, normalizeNewlinesToCr = false)
                             }
                         },
                         modifier = Modifier.testTag("context_menu_paste")
