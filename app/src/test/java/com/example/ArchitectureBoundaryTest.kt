@@ -367,6 +367,14 @@ class ArchitectureBoundaryTest {
     }
 
     @Test
+    fun `palette overlay belongs to the feature and does not own shortcut storage`() {
+        val source = File(repoRoot, "app/src/main/java/com/example")
+        val overlay = File(source, "feature/palette/GlobalCommandPaletteOverlay.kt")
+        assertTrue("Palette overlay must live in its feature slice", overlay.isFile)
+        assertFalse("Palette UI must not own shortcut storage", overlay.readText().contains("ShortcutsYamlManager"))
+    }
+
+    @Test
     fun `speech-kit module build script and sources do not depend on app or UI frameworks`() {
         val speechBuildFile = File(repoRoot, "lib/speech-kit/build.gradle.kts")
         assertTrue("Expected lib/speech-kit/build.gradle.kts to exist", speechBuildFile.exists())

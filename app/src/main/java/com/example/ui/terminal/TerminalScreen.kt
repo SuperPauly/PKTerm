@@ -2475,8 +2475,11 @@ internal fun TerminalScreen(
 
     // Fallback Global Command Palette when TerminalScreen is hosted standalone
     if (showLocalCommandPalette) {
-        com.example.ui.palette.GlobalCommandPaletteOverlay(
+        com.example.feature.palette.GlobalCommandPaletteOverlay(
             isTerminalOpen = tabs.isNotEmpty(),
+            searchEntries = remember(palette, tabs.isNotEmpty()) {
+                { query -> palette.search(query, tabs.isNotEmpty()) }
+            },
             onExecuteEntry = { entry ->
                 showLocalCommandPalette = false
                 executeShortcutEntry(entry)
