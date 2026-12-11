@@ -2541,7 +2541,6 @@
     <ID>ReturnCount:TerminalOscState.kt$TerminalOscState.Companion$fun isValidOsc7501Id(id: String): Boolean</ID>
     <ID>ReturnCount:TerminalOscState.kt$TerminalOscState.Companion$fun isValidOsc9Path(path: String): Boolean</ID>
     <ID>ReturnCount:TerminalOscState.kt$TerminalOscState.Companion$fun normalizeColorHex(raw: String): String?</ID>
-    <ID>ReturnCount:TerminalScreen.kt$internal fun processTerminalImeInput( newText: String, isCtrlActive: Boolean, isAltActive: Boolean, onClearModifiers: () -&gt; Unit, sessionManager: SessionManager )</ID>
     <ID>ReturnCount:TerminalSelectionHelper.kt$TerminalSelection$fun containsCell(col: Int, row: Int): Boolean</ID>
     <ID>ReturnCount:TerminalSelectionHelper.kt$TerminalSelectionHelper$fun findWordBoundary( rowText: String, col: Int, isWideSpacer: ((Int) -&gt; Boolean)? = null ): IntRange</ID>
     <ID>ReturnCount:TerminalTextExtractor.kt$TerminalTextExtractor$fun extractText( buffer: TerminalBuffer, scope: ExtractionScope, options: ExtractionOptions = ExtractionOptions() ): String</ID>

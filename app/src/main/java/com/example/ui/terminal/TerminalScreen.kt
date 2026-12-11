@@ -107,7 +107,10 @@ import com.example.data.ssh.executeReviewCommand
 import com.example.feature.gitreview.GitReviewShell
 import com.example.feature.terminal.ScrollbackSearchBar
 import com.example.feature.terminal.SplitPaneLayout
+import com.example.feature.terminal.TERMINAL_IME_SENTINEL
+import com.example.feature.terminal.TerminalImeInput
 import com.example.feature.terminal.TerminalPaneContent
+import com.example.feature.terminal.decodeTerminalImeInput
 import com.example.feature.voice.VoiceShell
 import com.example.kitty.KittyProtocol
 import com.example.kitty.Osc7501State
@@ -2587,8 +2590,6 @@ internal fun TerminalScreen(
     }
 }
 
-internal const val TERMINAL_IME_SENTINEL = "\u200B"
-
 /**
  * Processes text diffs from the Android soft keyboard IME bridge and feeds them into the
  * Flow-based `stdin` input pipeline ([TerminalStdinFlow]):
@@ -2603,32 +2604,19 @@ internal fun processTerminalImeInput(
     onClearModifiers: () -> Unit,
     sessionManager: SessionManager
 ) {
-    if (newText == TERMINAL_IME_SENTINEL) return
-
-    // If the user pressed Backspace on the soft keyboard, the sentinel was deleted
-    if (newText.isEmpty()) {
-        sessionManager.sendKeyToActiveTab(
+    when (val input = decodeTerminalImeInput(newText)) {
+        null -> return
+        TerminalImeInput.Backspace -> sessionManager.sendKeyToActiveTab(
             unicodeKey = KittyProtocol.KEY_BACKSPACE,
             alt = isAltActive,
             ctrl = isCtrlActive
         )
-        if (isCtrlActive || isAltActive) onClearModifiers()
-        return
+        is TerminalImeInput.Text -> sessionManager.sendTextToActiveTab(
+            text = input.payload,
+            ctrl = isCtrlActive,
+            alt = isAltActive
+        )
     }
-
-    val payload = if (newText.startsWith(TERMINAL_IME_SENTINEL)) {
-        newText.substring(TERMINAL_IME_SENTINEL.length)
-    } else {
-        newText.replace(TERMINAL_IME_SENTINEL, "")
-    }
-
-    if (payload.isEmpty()) return
-
-    sessionManager.sendTextToActiveTab(
-        text = payload,
-        ctrl = isCtrlActive,
-        alt = isAltActive
-    )
     if (isCtrlActive || isAltActive) {
         onClearModifiers()
     }

@@ -404,7 +404,7 @@ class ExampleRobolectricTest {
         // Simulate typing a command followed by soft keyboard newline (\n) into the sentinel IME bridge
         val initialInputTs = tab.buffer.lastInputTimestamp
         com.example.ui.terminal.processTerminalImeInput(
-            newText = com.example.ui.terminal.TERMINAL_IME_SENTINEL + "ls -la\n",
+            newText = com.example.feature.terminal.TERMINAL_IME_SENTINEL + "ls -la\n",
             isCtrlActive = false,
             isAltActive = false,
             onClearModifiers = {},
