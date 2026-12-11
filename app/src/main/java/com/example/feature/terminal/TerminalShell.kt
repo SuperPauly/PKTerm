@@ -1,9 +1,12 @@
 package com.example.feature.terminal
 
+import com.example.data.model.MacroEntity
+import com.example.data.model.MacroStepType
 import com.example.data.ssh.ReconnectPhase
 import com.example.data.ssh.ReconnectSnapshot
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.SessionTab
+import kotlinx.coroutines.delay
 
 class TerminalShell {
     private var state = TerminalState()
@@ -23,6 +26,21 @@ class TerminalShell {
             ?: sessions.createTestingSession("${active.title} (2)", active.theme)
         sessions.selectTab(active.id)
         return tab.id
+    }
+
+    /** Runs a saved macro's steps against the active tab, in order. */
+    internal suspend fun runMacro(sessions: SessionManager, macro: MacroEntity) {
+        for (step in macro.parseSteps()) {
+            when (step.type) {
+                MacroStepType.SEND_TEXT -> sessions.sendTextToActiveTab(step.payload)
+                MacroStepType.PRESS_KEY -> sessions.sendKeyToActiveTab(step.keyCode)
+                MacroStepType.CTRL_COMBO -> {
+                    val key = step.payload.firstOrNull() ?: 'c'
+                    sessions.sendBytesToActiveTab(byteArrayOf(controlCodeFor(key).toByte()))
+                }
+                MacroStepType.DELAY -> delay(step.delayMs)
+            }
+        }
     }
 
     internal fun reconnectBanner(

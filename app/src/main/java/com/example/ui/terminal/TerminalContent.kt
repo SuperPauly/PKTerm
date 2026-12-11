@@ -1,28 +1,17 @@
 package com.example.ui.terminal
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.systemGestureExclusion
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,35 +22,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.core.contracts.VoiceControls
-import com.example.core.terminal.HoldSwipeDestination
-import com.example.core.terminal.LongPressCore
 import com.example.core.terminal.TerminalSelectionRange
 import com.example.data.model.MacroEntity
-import com.example.data.model.MacroStepType
 import com.example.data.model.SavedSessionEntity
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.executeReviewCommand
@@ -69,17 +37,24 @@ import com.example.feature.gitreview.GitReviewShell
 import com.example.feature.terminal.PasteOutcome
 import com.example.feature.terminal.SplitPaneLayout
 import com.example.feature.terminal.SplitPaneSelection
-import com.example.feature.terminal.TERMINAL_IME_SENTINEL
 import com.example.feature.terminal.TerminalActionBar
 import com.example.feature.terminal.TerminalActionBarCallbacks
 import com.example.feature.terminal.TerminalActionBarState
 import com.example.feature.terminal.TerminalCanvasFont
+import com.example.feature.terminal.TerminalCommandMenuHost
 import com.example.feature.terminal.TerminalContextMenu
 import com.example.feature.terminal.TerminalContextMenuActions
 import com.example.feature.terminal.TerminalEmptyState
+import com.example.feature.terminal.TerminalHoldActions
+import com.example.feature.terminal.TerminalHoldGestureBox
 import com.example.feature.terminal.TerminalHyperlinkDialog
-import com.example.feature.terminal.TerminalImeInput
+import com.example.feature.terminal.TerminalImeBridge
 import com.example.feature.terminal.TerminalInAppAlertBanner
+import com.example.feature.terminal.TerminalKeyRouter
+import com.example.feature.terminal.TerminalKeybar
+import com.example.feature.terminal.TerminalKeybarActions
+import com.example.feature.terminal.TerminalKeybarCustomizer
+import com.example.feature.terminal.TerminalMessageBoxDialog
 import com.example.feature.terminal.TerminalModifierLatches
 import com.example.feature.terminal.TerminalMultilinePasteDialog
 import com.example.feature.terminal.TerminalOsc52ReadBanner
@@ -91,37 +66,30 @@ import com.example.feature.terminal.TerminalOsc9WaitKeyBanner
 import com.example.feature.terminal.TerminalPaneContent
 import com.example.feature.terminal.TerminalPlatform
 import com.example.feature.terminal.TerminalPrimaryCanvas
+import com.example.feature.terminal.TerminalPromptComposerHost
 import com.example.feature.terminal.TerminalPromptNavPill
 import com.example.feature.terminal.TerminalQuickCopyMenu
-import com.example.feature.terminal.TerminalRenameDialog
 import com.example.feature.terminal.TerminalScrollbackSearch
 import com.example.feature.terminal.TerminalScrollbackSearchState
 import com.example.feature.terminal.TerminalSecondaryPane
 import com.example.feature.terminal.TerminalSelectionPill
-import com.example.feature.terminal.controlCodeFor
+import com.example.feature.terminal.TerminalSessionSheets
+import com.example.feature.terminal.TerminalSheetFlags
+import com.example.feature.terminal.TerminalShortcutPort
 import com.example.feature.terminal.copyText
 import com.example.feature.terminal.cycleSplitPane
-import com.example.feature.terminal.decodeTerminalImeInput
-import com.example.feature.terminal.matchesTerminalImeShortcut
-import com.example.feature.terminal.matchesTerminalKeybarShortcut
 import com.example.feature.terminal.multilinePastePreview
 import com.example.feature.terminal.resolveClipboardPaste
 import com.example.feature.terminal.resolveSecondaryTabId
-import com.example.feature.terminal.terminalRenamedTitle
 import com.example.feature.terminal.toPillModel
 import com.example.kitty.KittyProtocol
 import com.example.kitty.OscSessionSnapshot
 import com.example.kitty.ResolvedHyperlink
-import com.example.ui.components.CustomizeKeybarSheet
-import com.example.ui.components.HardwareKeyMapper
 import com.example.ui.components.KeyType
 import com.example.ui.components.KeybarDefaults
 import com.example.ui.components.KeybarItem
-import com.example.ui.components.QuickKeysBar
 import com.example.ui.components.TerminalPasteHelper
 import com.example.ui.components.TerminalSelectionController
-import com.example.ui.components.ThemeSelectorSheet
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -153,7 +121,6 @@ internal fun TerminalContent(
     onConsumeShortcut: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val tabs by sessionManager.tabs.collectAsState()
     val activeTabId by sessionManager.activeTabId.collectAsState()
@@ -162,20 +129,6 @@ internal fun TerminalContent(
     val allMacros by macros.collectAsState(initial = emptyList())
 
     val latches = remember { TerminalModifierLatches() }
-    val modifierMachine = latches.machine
-    val ctrlLatchState = latches.ctrl
-    val altLatchState = latches.alt
-    val shiftLatchState = latches.shift
-    val isCtrlActive = ctrlLatchState.isActive
-    val isAltActive = altLatchState.isActive
-    val isShiftActive = shiftLatchState.isActive
-
-    fun syncModifierStates() = latches.sync()
-
-    fun consumeLatchedModifiers() {
-        modifierMachine.consumeAfterKeyPress()
-        syncModifierStates()
-    }
 
     val terminalShell = remember { com.example.feature.terminal.TerminalShell() }
     LaunchedEffect(tabs) {
@@ -211,18 +164,7 @@ internal fun TerminalContent(
         TerminalFontManager.getTypeface(context, typographyConfig.fontId)
     }
 
-    var showThemeSheet by remember { mutableStateOf(false) }
-    var showFontSelectionSheet by remember { mutableStateOf(false) }
-    var showRenameDialog by remember { mutableStateOf(false) }
-    var renameInputText by remember { mutableStateOf("") }
-    var showCustomizeKeybarSheet by remember { mutableStateOf(false) }
-    var showTranscriptSheet by remember { mutableStateOf(false) }
-    var showCopyOutputSheet by remember { mutableStateOf(false) }
-    var showPromptComposerSheet by remember { mutableStateOf(false) }
-    var promptComposerInitialText by remember { mutableStateOf("") }
-    var showGitReviewSheet by remember { mutableStateOf(false) }
-    var showPortForwardingSheet by remember { mutableStateOf(false) }
-    var showScrollbackSearchBar by remember { mutableStateOf(false) }
+    val sheets = remember { TerminalSheetFlags() }
     val scrollbackSearch = remember { TerminalScrollbackSearchState() }
     var splitPaneLayout by remember { mutableStateOf(SplitPaneLayout.NONE) }
     var secondarySplitTabId by remember { mutableStateOf<String?>(null) }
@@ -230,9 +172,6 @@ internal fun TerminalContent(
     var contextMenuOffset by remember { mutableStateOf(Offset.Zero) }
     var selectionRange by remember(activeTabId) { mutableStateOf<TerminalSelectionRange?>(null) }
     var pendingMultilinePasteText by remember { mutableStateOf<String?>(null) }
-    var showCommandMenuOverlay by remember { mutableStateOf(false) }
-    var commandMenuInitialTab by remember { mutableIntStateOf(0) }
-    var showLocalCommandPalette by remember { mutableStateOf(false) }
     var pendingHyperlinkConfirmation by remember { mutableStateOf<ResolvedHyperlink?>(null) }
 
     fun copyTextToClipboard(label: String, rawText: String) = platform.copyText(label, rawText)
@@ -241,7 +180,7 @@ internal fun TerminalContent(
         if (onOpenCommandPalette != null) {
             onOpenCommandPalette()
         } else {
-            showLocalCommandPalette = true
+            sheets.showLocalCommandPalette = true
         }
     }
 
@@ -257,10 +196,10 @@ internal fun TerminalContent(
             com.example.data.shortcuts.InAppActionId.SPLIT_TERMINAL to {
                 cycleSplit { sessionManager.createTestingSession("Shell ${tabs.size + 1}").id }
             },
-            com.example.data.shortcuts.InAppActionId.SEARCH_SCROLLBACK to { showScrollbackSearchBar = true },
+            com.example.data.shortcuts.InAppActionId.SEARCH_SCROLLBACK to { sheets.showScrollbackSearchBar = true },
             com.example.data.shortcuts.InAppActionId.VOICE_PROMPT_COMPOSER to {
-                commandMenuInitialTab = 0
-                showCommandMenuOverlay = true
+                sheets.commandMenuInitialTab = 0
+                sheets.showCommandMenuOverlay = true
             },
             com.example.data.shortcuts.InAppActionId.CLEAR_TERMINAL to {
                 activeTab?.buffer?.let { buffer ->
@@ -287,8 +226,8 @@ internal fun TerminalContent(
 
     LaunchedEffect(initialSharedPrompt) {
         if (!initialSharedPrompt.isNullOrBlank()) {
-            promptComposerInitialText = initialSharedPrompt
-            showPromptComposerSheet = true
+            sheets.promptComposerInitialText = initialSharedPrompt
+            sheets.showPromptComposerSheet = true
             onConsumeSharedPrompt()
         }
     }
@@ -299,6 +238,17 @@ internal fun TerminalContent(
     val shortcutLabel = remember(paletteTriggerConfig) {
         paletteTriggerConfig.formatKeyboardShortcutBadge()
     }
+
+    val keyRouter = TerminalKeyRouter(
+        sessions = sessionManager,
+        latches = latches,
+        paletteConfig = paletteTriggerConfig,
+        shortcuts = TerminalShortcutPort(
+            match = { key, ctrl, alt, shift -> palette.matchingShortcut(key, ctrl, alt, shift, terminalOpen = true) },
+            execute = { executeShortcutEntry(it) },
+            openPalette = { launchCommandPalette() },
+        ),
+    )
 
     // Persistent customisable keybar keys
     var customKeys by remember { mutableStateOf(KeybarDefaults.loadSavedKeyOrder(context)) }
@@ -328,46 +278,19 @@ internal fun TerminalContent(
 
     fun executeMacro(macroId: String) {
         scope.launch {
-            val macro = findMacro(macroId) ?: allMacros.find { it.id == macroId }
-            if (macro != null) {
-                val steps = macro.parseSteps()
-                for (step in steps) {
-                    when (step.type) {
-                        MacroStepType.SEND_TEXT -> sessionManager.sendTextToActiveTab(step.payload)
-                        MacroStepType.PRESS_KEY -> sessionManager.sendKeyToActiveTab(step.keyCode)
-                        MacroStepType.CTRL_COMBO -> {
-                            val key = step.payload.firstOrNull() ?: 'c'
-                            sessionManager.sendBytesToActiveTab(byteArrayOf(controlCodeFor(key).toByte()))
-                        }
-                        MacroStepType.DELAY -> delay(step.delayMs)
-                    }
-                }
-            }
+            (findMacro(macroId) ?: allMacros.find { it.id == macroId })?.let { terminalShell.runMacro(sessionManager, it) }
         }
     }
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    var imeFieldValue by remember {
-        mutableStateOf(TextFieldValue(TERMINAL_IME_SENTINEL, TextRange(TERMINAL_IME_SENTINEL.length)))
-    }
 
-    // Keep KittyHardwareCanvas rendered when showLocalCommandPalette is active so the terminal stays visible behind it
-    val isModalOverlayActive = showThemeSheet ||
-        showFontSelectionSheet ||
-        showRenameDialog ||
-        showCustomizeKeybarSheet ||
-        showTranscriptSheet ||
-        showCopyOutputSheet ||
-        showPromptComposerSheet ||
-        showGitReviewSheet ||
-        showPortForwardingSheet ||
-        showScrollbackSearchBar ||
-        showCommandMenuOverlay
+    // Keep KittyHardwareCanvas rendered when sheets.showLocalCommandPalette is active so the terminal stays visible behind it
+    val isModalOverlayActive = sheets.isModalOverlayActive
 
     // Guard focusRequester so it only runs when BasicTextField is attached in composition and no modal sheet or palette is active
-    LaunchedEffect(activeTabId, activeTab != null, isModalOverlayActive, showLocalCommandPalette) {
-        if (activeTab != null && !isModalOverlayActive && !showLocalCommandPalette) {
+    LaunchedEffect(activeTabId, activeTab != null, isModalOverlayActive, sheets.showLocalCommandPalette) {
+        if (activeTab != null && !isModalOverlayActive && !sheets.showLocalCommandPalette) {
             activeTab.buffer.oscState.markTasks7501Seen()
             androidx.compose.runtime.withFrameNanos { }
             runCatching { focusRequester.requestFocus() }.let {}
@@ -400,25 +323,25 @@ internal fun TerminalContent(
                 attentionAgentsCount = crossTabAgents.count { it.isAttentionNeeded },
                 portForwardCount = activePortForwardsCount,
                 splitPaneLayout = splitPaneLayout,
-                searchOpen = showScrollbackSearchBar,
+                searchOpen = sheets.showScrollbackSearchBar,
                 paletteButtonEnabled = paletteTriggerConfig.topBarButtonEnabled,
                 shortcutLabel = shortcutLabel,
             ),
             callbacks = TerminalActionBarCallbacks(
-                onThemeClick = { showThemeSheet = true },
+                onThemeClick = { sheets.showThemeSheet = true },
                 onOscPillClick = {
-                    commandMenuInitialTab = 3
-                    showCommandMenuOverlay = true
+                    sheets.commandMenuInitialTab = 3
+                    sheets.showCommandMenuOverlay = true
                 },
                 onOpenAgents = onOpenAgents,
                 onOpenPrompt = {
-                    promptComposerInitialText = ""
-                    showPromptComposerSheet = true
+                    sheets.promptComposerInitialText = ""
+                    sheets.showPromptComposerSheet = true
                 },
-                onOpenGit = { showGitReviewSheet = true },
-                onOpenPorts = { showPortForwardingSheet = true },
+                onOpenGit = { sheets.showGitReviewSheet = true },
+                onOpenPorts = { sheets.showPortForwardingSheet = true },
                 onCycleSplit = { cycleSplit() },
-                onToggleSearch = { showScrollbackSearchBar = !showScrollbackSearchBar },
+                onToggleSearch = { sheets.showScrollbackSearchBar = !sheets.showScrollbackSearchBar },
                 onOpenPalette = { launchCommandPalette() },
                 onClearScreen = {
                     activeTab?.buffer?.eraseScreen(2)
@@ -426,7 +349,7 @@ internal fun TerminalContent(
                     activeTab?.buffer?.cursorCol = 0
                     activeTab?.buffer?.markAllDirty()
                 },
-                onOpenTranscript = { showTranscriptSheet = true },
+                onOpenTranscript = { sheets.showTranscriptSheet = true },
                 onShowKeyboard = {
                     runCatching { focusRequester.requestFocus() }.let {}
                     keyboardController?.show()
@@ -438,18 +361,18 @@ internal fun TerminalContent(
                     selectionRange = selectionRange,
                     onSelectionChange = { selectionRange = it },
                     onCopy = { label, text -> copyTextToClipboard(label, text) },
-                    onOpenAdvancedCopy = { showCopyOutputSheet = true },
+                    onOpenAdvancedCopy = { sheets.showCopyOutputSheet = true },
                 )
             },
         )
 
         // Phase 22 Interactive Scrollback Search Bar (Substring + Regex with Jump & Highlight)
-        if (showScrollbackSearchBar && activeTab != null) {
+        if (sheets.showScrollbackSearchBar && activeTab != null) {
             TerminalScrollbackSearch(
                 buffer = activeTab.buffer,
                 state = scrollbackSearch,
                 onSelect = { selectionRange = it },
-                onClose = { showScrollbackSearchBar = false }
+                onClose = { sheets.showScrollbackSearchBar = false }
             )
         }
 
@@ -537,244 +460,26 @@ internal fun TerminalContent(
         }
 
         // Terminal Rendering Canvas with Medium-Hold & Swipe Left/Right navigation + Phase 14 Stationary Context Menu
-        var holdDragAccumulatedX by remember { mutableFloatStateOf(0f) }
-        var holdDragAccumulatedY by remember { mutableFloatStateOf(0f) }
-        var holdSwipeHandled by remember { mutableStateOf(false) }
-        var longPressTouchOffset by remember { mutableStateOf(Offset.Zero) }
-
-        Box(
+        TerminalHoldGestureBox(
+            tabIds = tabs.map { it.id },
+            activeTabId = activeTabId,
+            actions = TerminalHoldActions(
+                onOpenContextMenu = {
+                    contextMenuOffset = it
+                    showContextMenuPopup = true
+                },
+                onSwitchTab = { sessionManager.selectTab(it) },
+                onOpenMenu = onOpenMenu,
+                onOpenSettings = onOpenSettings,
+            ),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .systemGestureExclusion()
-                .pointerInput(tabs, activeTabId) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { startOffset ->
-                            holdDragAccumulatedX = 0f
-                            holdDragAccumulatedY = 0f
-                            holdSwipeHandled = false
-                            longPressTouchOffset = startOffset
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        },
-                        onDragEnd = {
-                            if (LongPressCore.opensContextMenu(holdDragAccumulatedX, holdDragAccumulatedY, holdSwipeHandled)) {
-                                contextMenuOffset = longPressTouchOffset
-                                showContextMenuPopup = true
-                            }
-                            holdDragAccumulatedX = 0f
-                            holdDragAccumulatedY = 0f
-                            holdSwipeHandled = false
-                        },
-                        onDragCancel = {
-                            holdDragAccumulatedX = 0f
-                            holdDragAccumulatedY = 0f
-                            holdSwipeHandled = false
-                        },
-                        onDrag = { change, dragAmount ->
-                            if (holdSwipeHandled) return@detectDragGesturesAfterLongPress
-                            holdDragAccumulatedX += dragAmount.x
-                            holdDragAccumulatedY += dragAmount.y
-                            val destination = LongPressCore.resolveMediumHoldSwipeDestination(
-                                tabIds = tabs.map { it.id },
-                                activeTabId = activeTabId,
-                                dragDeltaX = holdDragAccumulatedX,
-                                thresholdPx = 36f
-                            )
-                            if (destination != HoldSwipeDestination.None) {
-                                holdSwipeHandled = true
-                                change.consume()
-                                when (destination) {
-                                    is HoldSwipeDestination.SwitchToTab -> sessionManager.selectTab(destination.tabId)
-                                    HoldSwipeDestination.OpenMainMenu -> onOpenMenu()
-                                    HoldSwipeDestination.OpenOptionsSettings -> onOpenSettings()
-                                    HoldSwipeDestination.None -> {}
-                                }
-                            }
-                        }
-                    )
-                }
+                .systemGestureExclusion(),
         ) {
             if (activeTab != null && !isModalOverlayActive) {
-                val sendEnterAction: () -> Unit = {
-                    sessionManager.sendKeyToActiveTab(
-                        unicodeKey = KittyProtocol.KEY_ENTER,
-                        shift = isShiftActive,
-                        alt = isAltActive,
-                        ctrl = isCtrlActive
-                    )
-                    consumeLatchedModifiers()
-                    imeFieldValue = TextFieldValue(TERMINAL_IME_SENTINEL, TextRange(TERMINAL_IME_SENTINEL.length))
-                }
-
-                // Single-line sentinel input bridge for Android soft and hardware keyboards (supports non-Latin IME composition)
-                BasicTextField(
-                    value = imeFieldValue,
-                    onValueChange = { newValue ->
-                        if (newValue.text == TERMINAL_IME_SENTINEL &&
-                            newValue.selection == TextRange(TERMINAL_IME_SENTINEL.length) &&
-                            newValue.composition == null
-                        ) {
-                            return@BasicTextField
-                        }
-                        val rawDiff = if (newValue.text.startsWith(TERMINAL_IME_SENTINEL)) {
-                            newValue.text.substring(TERMINAL_IME_SENTINEL.length)
-                        } else {
-                            newValue.text.replace(TERMINAL_IME_SENTINEL, "")
-                        }
-                        if (paletteTriggerConfig.matchesTerminalImeShortcut(rawDiff, isCtrlActive, isAltActive, isShiftActive)) {
-                            modifierMachine.clearAll()
-                            syncModifierStates()
-                            launchCommandPalette()
-                        } else {
-                            val composeKey = if (rawDiff.length == 1) {
-                                com.example.data.shortcuts.ShortcutsYamlManager.parseComposeKey(rawDiff)
-                            } else {
-                                null
-                            }
-                            val matchedYamlShortcut = if (composeKey != null && (isCtrlActive || isAltActive)) {
-                                palette.matchingShortcut(
-                                    key = composeKey,
-                                    ctrl = isCtrlActive,
-                                    alt = isAltActive,
-                                    shift = isShiftActive,
-                                    terminalOpen = true
-                                )
-                            } else {
-                                null
-                            }
-
-                            if (matchedYamlShortcut != null) {
-                                modifierMachine.clearAll()
-                                syncModifierStates()
-                                executeShortcutEntry(matchedYamlShortcut)
-                            } else {
-                                processTerminalImeInput(
-                                    newText = newValue.text,
-                                    isCtrlActive = isCtrlActive,
-                                    isAltActive = isAltActive,
-                                    onClearModifiers = {
-                                        consumeLatchedModifiers()
-                                    },
-                                    sessionManager = sessionManager
-                                )
-                            }
-                        }
-                        imeFieldValue = TextFieldValue(
-                            text = TERMINAL_IME_SENTINEL,
-                            selection = TextRange(TERMINAL_IME_SENTINEL.length),
-                            composition = null
-                        )
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Text,
-                        imeAction = ImeAction.Send,
-                        capitalization = KeyboardCapitalization.None,
-                        autoCorrectEnabled = false
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onSend = { sendEnterAction() },
-                        onDone = { sendEnterAction() },
-                        onGo = { sendEnterAction() },
-                        onNext = { sendEnterAction() },
-                        onPrevious = { sendEnterAction() },
-                        onSearch = { sendEnterAction() }
-                    ),
-                    cursorBrush = SolidColor(Color.Transparent),
-                    modifier = Modifier
-                        .size(1.dp)
-                        .focusRequester(focusRequester)
-                        .onPreviewKeyEvent { keyEvent ->
-                            if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            val ctrl = isCtrlActive || keyEvent.isCtrlPressed
-                            val alt = isAltActive || keyEvent.isAltPressed
-                            val shift = isShiftActive || keyEvent.isShiftPressed
-
-                            // 1. Check configurable Command Palette launch shortcut
-                            if (com.example.data.shortcuts.ShortcutsYamlManager.matchesPaletteLaunchTrigger(
-                                    config = paletteTriggerConfig,
-                                    key = keyEvent.key,
-                                    ctrl = ctrl,
-                                    alt = alt,
-                                    shift = shift
-                                )
-                            ) {
-                                modifierMachine.clearAll()
-                                syncModifierStates()
-                                launchCommandPalette()
-                                return@onPreviewKeyEvent true
-                            }
-
-                            // 2. Check user & built-in shortcuts from shortcuts.yml
-                            val matchedYamlEntry = palette.matchingShortcut(
-                                key = keyEvent.key,
-                                ctrl = ctrl,
-                                alt = alt,
-                                shift = shift,
-                                terminalOpen = true
-                            )
-                            if (matchedYamlEntry != null) {
-                                modifierMachine.clearAll()
-                                syncModifierStates()
-                                executeShortcutEntry(matchedYamlEntry)
-                                return@onPreviewKeyEvent true
-                            }
-
-                            // Check HardwareKeyMapper for F1-F12, Shift+Tab, Numpad, Ctrl+Letter, Alt+Letter
-                            val mappedHwBytes = HardwareKeyMapper.mapHardwareKeyToBytes(
-                                key = keyEvent.key,
-                                ctrl = ctrl,
-                                alt = alt,
-                                shift = shift
-                            )
-                            if (mappedHwBytes != null) {
-                                sessionManager.sendBytesToActiveTab(mappedHwBytes, normalizeNewlinesToCr = false)
-                                consumeLatchedModifiers()
-                                imeFieldValue = TextFieldValue(
-                                    text = TERMINAL_IME_SENTINEL,
-                                    selection = TextRange(TERMINAL_IME_SENTINEL.length),
-                                    composition = null
-                                )
-                                return@onPreviewKeyEvent true
-                            }
-
-                            val mappedKittyKey: Int? = when (keyEvent.key) {
-                                Key.Enter, Key.NumPadEnter -> KittyProtocol.KEY_ENTER
-                                Key.Backspace -> KittyProtocol.KEY_BACKSPACE
-                                Key.Delete -> KittyProtocol.KEY_DELETE
-                                Key.Tab -> KittyProtocol.KEY_TAB
-                                Key.Escape -> KittyProtocol.KEY_ESCAPE
-                                Key.DirectionUp -> KittyProtocol.KEY_UP
-                                Key.DirectionDown -> KittyProtocol.KEY_DOWN
-                                Key.DirectionLeft -> KittyProtocol.KEY_LEFT
-                                Key.DirectionRight -> KittyProtocol.KEY_RIGHT
-                                Key.MoveHome -> KittyProtocol.KEY_HOME
-                                Key.MoveEnd -> KittyProtocol.KEY_END
-                                Key.PageUp -> KittyProtocol.KEY_PAGE_UP
-                                Key.PageDown -> KittyProtocol.KEY_PAGE_DOWN
-                                Key.Insert -> KittyProtocol.KEY_INSERT
-                                else -> null
-                            }
-
-                            if (mappedKittyKey != null) {
-                                sessionManager.sendKeyToActiveTab(
-                                    unicodeKey = mappedKittyKey,
-                                    shift = shift,
-                                    alt = alt,
-                                    ctrl = ctrl
-                                )
-                                consumeLatchedModifiers()
-                                imeFieldValue = TextFieldValue(
-                                    text = TERMINAL_IME_SENTINEL,
-                                    selection = TextRange(TERMINAL_IME_SENTINEL.length),
-                                    composition = null
-                                )
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                )
+                // Single-line sentinel input bridge for Android soft and hardware keyboards
+                TerminalImeBridge(keyRouter, focusRequester)
 
                 // Native Hardware-Accelerated Canvas with Phase 15 Selection, Mouse Mode, Scrollbar Thumb, and Phase 22 Split Panes
                 val secondarySplitTab = remember(tabs, activeTabId, secondarySplitTabId, splitPaneLayout) {
@@ -845,7 +550,7 @@ internal fun TerminalContent(
                     bracketedPaste = activeTab.buffer.bracketedPasteMode,
                     onDismiss = { showContextMenuPopup = false },
                     actions = TerminalContextMenuActions(
-                        onCopyOutput = { showCopyOutputSheet = true },
+                        onCopyOutput = { sheets.showCopyOutputSheet = true },
                         onPaste = {
                             when (val outcome = resolveClipboardPaste(platform.readClipboardText(), activeTab.buffer.bracketedPasteMode)) {
                                 PasteOutcome.None -> Unit
@@ -861,7 +566,7 @@ internal fun TerminalContent(
                             )
                             selectionRange = TerminalSelectionController.selectLineAt(activeTab.buffer, targetRow)
                         },
-                        onSearchScrollback = { showScrollbackSearchBar = true },
+                        onSearchScrollback = { sheets.showScrollbackSearchBar = true },
                     ),
                 )
 
@@ -891,70 +596,21 @@ internal fun TerminalContent(
         }
 
         // Customisable Keybar above the touch keyboard with Phase 16 48dp ergonomics, Latch/Lock modifiers & Trackpad
-        QuickKeysBar(
+        TerminalKeybar(
+            router = keyRouter,
             keys = customKeys,
-            isCtrlActive = isCtrlActive,
-            onToggleCtrl = {
-                modifierMachine.tapCtrl()
-                syncModifierStates()
-            },
-            isAltActive = isAltActive,
-            onToggleAlt = {
-                modifierMachine.tapAlt()
-                syncModifierStates()
-            },
-            ctrlLatchState = ctrlLatchState,
-            altLatchState = altLatchState,
-            shiftLatchState = shiftLatchState,
-            onToggleShift = {
-                modifierMachine.tapShift()
-                syncModifierStates()
-            },
-            onKeySend = { unicodeKey ->
-                if (paletteTriggerConfig.matchesTerminalKeybarShortcut(unicodeKey, isCtrlActive)) {
-                    modifierMachine.clearAll()
-                    syncModifierStates()
-                    launchCommandPalette()
-                    return@QuickKeysBar
-                }
-                sessionManager.sendKeyToActiveTab(
-                    unicodeKey = unicodeKey,
-                    shift = isShiftActive,
-                    alt = isAltActive,
-                    ctrl = isCtrlActive
-                )
-                consumeLatchedModifiers()
-            },
-            onTextSend = { text ->
-                sessionManager.sendTextToActiveTab(text)
-                consumeLatchedModifiers()
-            },
-            onRawBytesSend = { bytes ->
-                sessionManager.sendBytesToActiveTab(bytes, normalizeNewlinesToCr = false)
-                consumeLatchedModifiers()
-            },
-            onTriggerMacro = { macroId ->
-                executeMacro(macroId)
-            },
             pinnedShortcuts = yamlShortcuts.filter { it.pinToKeybar },
-            onTriggerShortcutEntry = { entry ->
-                executeShortcutEntry(entry)
-            },
-            showCommandPaletteButton = paletteTriggerConfig.keybarButtonEnabled,
-            onOpenCommandPalette = { launchCommandPalette() },
-            onOpenCustomize = {
-                showCustomizeKeybarSheet = true
-            }
+            showPaletteButton = paletteTriggerConfig.keybarButtonEnabled,
+            actions = TerminalKeybarActions(
+                onTriggerMacro = { macroId -> executeMacro(macroId) },
+                onTriggerShortcut = { entry -> executeShortcutEntry(entry) },
+                onOpenPalette = { launchCommandPalette() },
+                onOpenCustomize = { sheets.showCustomizeKeybarSheet = true },
+            ),
         )
     }
 
-    // Phase 14 Copy Output Sheet (Immutable Snapshot + Native Selection + Redact Secrets)
-    if (showCopyOutputSheet && activeTab != null) {
-        CopyOutputSheet(
-            buffer = activeTab.buffer,
-            onDismiss = { showCopyOutputSheet = false }
-        )
-    }
+    TerminalSessionSheets(sheets, activeTab, sessionManager)
 
     // Phase 16 Multi-Line Paste Confirmation Dialog when Bracketed Paste Mode (2004) is OFF
     pendingMultilinePasteText?.let { multilineText ->
@@ -987,178 +643,52 @@ internal fun TerminalContent(
 
     // ConEmu OSC 9;2 In-App Queued Message Box Dialog
     oscSnapshot.messageBoxQueue9.firstOrNull()?.let { msgBox ->
-        AlertDialog(
-            onDismissRequest = { activeTab?.buffer?.oscState?.dismissNextMessageBox9() },
-            title = {
-                val queueBadge = if (oscSnapshot.messageBoxQueue9.size > 1) {
-                    " (1 of ${oscSnapshot.messageBoxQueue9.size})"
-                } else {
-                    ""
-                }
-                Text("Terminal Message (OSC 9;2)$queueBadge")
-            },
-            text = {
-                Text(
-                    text = msgBox.text,
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = { activeTab?.buffer?.oscState?.dismissNextMessageBox9() },
-                    modifier = Modifier.testTag("osc9_message_box_ok_button")
-                ) {
-                    Text("OK")
-                }
-            },
-            dismissButton = if (oscSnapshot.messageBoxQueue9.size > 1) {
-                {
-                    TextButton(
-                        onClick = { activeTab?.buffer?.oscState?.clearMessageBoxes9() },
-                        modifier = Modifier.testTag("osc9_message_box_dismiss_all_button")
-                    ) {
-                        Text("Dismiss All")
-                    }
-                }
-            } else {
-                null
-            },
-            modifier = Modifier.testTag("osc9_message_box_dialog")
+        TerminalMessageBoxDialog(
+            text = msgBox.text,
+            queueSize = oscSnapshot.messageBoxQueue9.size,
+            onOk = { activeTab?.buffer?.oscState?.dismissNextMessageBox9() },
+            onDismissAll = { activeTab?.buffer?.oscState?.clearMessageBoxes9() },
         )
     }
 
     // Voice Dictation, Multi-Line Paste & OSC Inspector Overlay
-    if (showCommandMenuOverlay) {
-        TerminalCommandMenuOverlay(
-            voiceShell = voiceShell,
-            shortcutLabel = shortcutLabel,
-            bracketedPasteActive = activeTab?.buffer?.bracketedPasteMode == true,
-            initialTab = commandMenuInitialTab,
-            oscSnapshot = oscSnapshot,
-            onJumpToMark = { absRow ->
-                activeTab?.buffer?.scrollToAbsoluteRow(absRow)
-            },
-            onExecuteOsc88Resume = {
-                sessionManager.executeOsc88Resume()
-            },
-            onClearOsc88Resume = {
-                sessionManager.clearOsc88Resume()
-            },
-            onSimulateOscSequence = { seq ->
-                activeTab?.parser?.processString(seq)
-            },
-            onSendText = { text ->
-                sessionManager.sendTextToActiveTab(text)
-            },
-            onSendRawBytes = { bytes ->
-                sessionManager.sendBytesToActiveTab(bytes, normalizeNewlinesToCr = false)
-            },
-            onDismiss = { showCommandMenuOverlay = false }
-        )
-    }
+    TerminalCommandMenuHost(sheets, activeTab, sessionManager, voiceShell, oscSnapshot, shortcutLabel)
 
     // Fallback Global Command Palette when TerminalContent is hosted standalone
-    if (showLocalCommandPalette) {
+    if (sheets.showLocalCommandPalette) {
         com.example.feature.palette.GlobalCommandPaletteOverlay(
             isTerminalOpen = tabs.isNotEmpty(),
             searchEntries = remember(palette, tabs.isNotEmpty()) {
                 { query -> palette.search(query, tabs.isNotEmpty()) }
             },
             onExecuteEntry = { entry ->
-                showLocalCommandPalette = false
+                sheets.showLocalCommandPalette = false
                 executeShortcutEntry(entry)
             },
             onOpenShortcutManager = {
-                showLocalCommandPalette = false
+                sheets.showLocalCommandPalette = false
                 onOpenShortcutsManager()
             },
             onOpenVoiceAndPasteSheet = {
-                showLocalCommandPalette = false
-                commandMenuInitialTab = 0
-                showCommandMenuOverlay = true
+                sheets.showLocalCommandPalette = false
+                sheets.commandMenuInitialTab = 0
+                sheets.showCommandMenuOverlay = true
             },
-            onDismiss = { showLocalCommandPalette = false }
+            onDismiss = { sheets.showLocalCommandPalette = false }
         )
     }
 
     // Customize Keybar Order Bottom Sheet
-    if (showCustomizeKeybarSheet) {
-        CustomizeKeybarSheet(
-            keys = customKeys,
-            availableMacros = allMacros,
-            onKeysReordered = { newOrder ->
-                customKeys = newOrder
-                KeybarDefaults.saveKeyOrder(context, newOrder)
-            },
-            onResetToDefault = {
-                customKeys = KeybarDefaults.defaultKeys
-                KeybarDefaults.saveKeyOrder(context, KeybarDefaults.defaultKeys)
-            },
-            onDismiss = { showCustomizeKeybarSheet = false }
-        )
-    }
-
-    // Rainglow Theme Selector Modal Sheet
-    if (showThemeSheet && activeTab != null) {
-        ThemeSelectorSheet(
-            currentTheme = activeTab.theme,
-            onSelectTheme = { newTheme ->
-                sessionManager.setTabTheme(activeTab.id, newTheme)
-            },
-            onDismiss = { showThemeSheet = false }
-        )
-    }
-
-    // Rename Tab Dialog
-    if (showRenameDialog && activeTab != null) {
-        TerminalRenameDialog(
-            title = renameInputText,
-            onTitleChange = { renameInputText = it },
-            onSave = {
-                terminalRenamedTitle(renameInputText)?.let { sessionManager.renameTab(activeTab.id, it) }
-                showRenameDialog = false
-            },
-            onCancel = { showRenameDialog = false },
-        )
-    }
-
-    // Session Transcript Log Modal Sheet
-    if (showTranscriptSheet && activeTab != null) {
-        SessionTranscriptSheet(
-            tab = activeTab,
-            onDismiss = { showTranscriptSheet = false }
-        )
-    }
-
-    // Terminal Typography & Font Selection Sheet
-    if (showFontSelectionSheet) {
-        TerminalFontSelectionSheet(
-            theme = activeTab?.theme ?: com.example.theme.RainglowThemes.Aztec,
-            onDismissRequest = { showFontSelectionSheet = false }
-        )
+    TerminalKeybarCustomizer(sheets, customKeys, allMacros) { newOrder ->
+        customKeys = newOrder
+        KeybarDefaults.saveKeyOrder(context, newOrder)
     }
 
     // Phase 21 Multi-Line Prompt Composer Modal Sheet
-    if (showPromptComposerSheet && activeTab != null) {
-        com.example.ui.composer.PromptComposerSheet(
-            promptHistory = promptHistory,
-            targetHostLabel = activeTab.host?.label?.ifBlank { activeTab.host.host } ?: activeTab.title,
-            targetTabTitle = activeTab.title,
-            targetAgentLabel = oscSnapshot.primaryTask7501?.let { "${it.app ?: "agent"} (${it.id})" },
-            initialText = promptComposerInitialText,
-            remoteCwd = oscSnapshot.currentDir1337 ?: oscSnapshot.currentContext3008?.cwd,
-            onSendBracketedPayload = { bracketedPayload ->
-                sessionManager.sendBytesToActiveTab(
-                    bytes = bracketedPayload.toByteArray(Charsets.UTF_8),
-                    normalizeNewlinesToCr = false
-                )
-            },
-            onDismiss = { showPromptComposerSheet = false }
-        )
-    }
+    TerminalPromptComposerHost(sheets, activeTab, oscSnapshot, promptHistory, sessionManager)
 
     // Phase 21 Git Review Surface Modal Sheet
-    if (showGitReviewSheet && activeTab != null) {
+    if (sheets.showGitReviewSheet && activeTab != null) {
         val reviewHost = activeTab.host
         val reviewShell = remember(sessionManager, reviewHost) {
             reviewHost?.let { host -> GitReviewShell { sessionManager.executeReviewCommand(host, it) } }
@@ -1171,48 +701,7 @@ internal fun TerminalContent(
             onOpenInCodeEditor = { filePath ->
                 onOpenEditorWithPath(filePath)
             },
-            onDismiss = { showGitReviewSheet = false },
+            onDismiss = { sheets.showGitReviewSheet = false },
         )
-    }
-
-    // Phase 22 SSH Port Forwarding (-L / -R) & Localhost Dev Preview Sheet
-    if (showPortForwardingSheet && activeTab != null) {
-        com.example.ui.portforward.PortForwardingSheet(
-            sessionManager = sessionManager,
-            activeTab = activeTab,
-            onDismiss = { showPortForwardingSheet = false }
-        )
-    }
-}
-
-/**
- * Processes text diffs from the Android soft keyboard IME bridge and feeds them into the
- * Flow-based `stdin` input pipeline ([TerminalStdinFlow]):
- * - Bypasses Android `EditorInfo` IME composition lag by immediately resetting the sentinel buffer.
- * - Detects Backspace when the sentinel character (\u200B) is deleted.
- * - Translates all soft-keyboard Enter/newline events (\n or \r) into immediate Carriage Return (\r).
- */
-internal fun processTerminalImeInput(
-    newText: String,
-    isCtrlActive: Boolean,
-    isAltActive: Boolean,
-    onClearModifiers: () -> Unit,
-    sessionManager: SessionManager
-) {
-    when (val input = decodeTerminalImeInput(newText)) {
-        null -> return
-        TerminalImeInput.Backspace -> sessionManager.sendKeyToActiveTab(
-            unicodeKey = KittyProtocol.KEY_BACKSPACE,
-            alt = isAltActive,
-            ctrl = isCtrlActive
-        )
-        is TerminalImeInput.Text -> sessionManager.sendTextToActiveTab(
-            text = input.payload,
-            ctrl = isCtrlActive,
-            alt = isAltActive
-        )
-    }
-    if (isCtrlActive || isAltActive) {
-        onClearModifiers()
     }
 }
