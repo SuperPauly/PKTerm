@@ -103,6 +103,8 @@ import com.example.core.terminal.TerminalSelectionRange
 import com.example.data.db.AppDatabase
 import com.example.data.model.MacroStepType
 import com.example.data.ssh.SessionManager
+import com.example.data.ssh.executeReviewCommand
+import com.example.feature.gitreview.GitReviewShell
 import com.example.feature.terminal.ScrollbackSearchBar
 import com.example.feature.voice.VoiceShell
 import com.example.kitty.KittyProtocol
@@ -2580,10 +2582,15 @@ internal fun TerminalScreen(
 
     // Phase 21 Git Review Surface Modal Sheet
     if (showGitReviewSheet && activeTab != null) {
+        val reviewHost = activeTab.host
+        val reviewShell = remember(sessionManager, reviewHost) {
+            reviewHost?.let { host -> GitReviewShell { sessionManager.executeReviewCommand(host, it) } }
+        }
+        val reviewDirectory = oscSnapshot.currentDir1337 ?: oscSnapshot.currentContext3008?.cwd
         com.example.feature.gitreview.GitReviewSheet(
-            shell = null,
-            cwd = null,
-            targetLabel = activeTab.title,
+            shell = reviewShell,
+            cwd = reviewDirectory,
+            targetLabel = listOfNotNull(activeTab.title, reviewDirectory?.takeUnless(String::isBlank)).joinToString(" • "),
             onOpenInCodeEditor = { filePath ->
                 onOpenEditorWithPath(filePath)
             },
