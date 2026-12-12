@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class NavDestination(val label: String, val icon: ImageVector) {
@@ -23,5 +24,6 @@ enum class NavDestination(val label: String, val icon: ImageVector) {
     SERVERS("Host Keys", Icons.Default.Lock),
     KEYS("SSH Keys & Verification", Icons.Default.Key),
     SETTINGS("Settings", Icons.Default.Settings),
-    MACROS("Macros", Icons.Default.PlayArrow)
+    MACROS("Macros", Icons.Default.PlayArrow),
+    WORKSPACE("Workspace", Icons.Default.ViewColumn),
 }

@@ -15,6 +15,7 @@ import com.example.data.ssh.SshKeepAliveController
 import com.example.feature.gitreview.GitReviewPlugin
 import com.example.feature.sshvault.SshVaultPlugin
 import com.example.feature.terminal.TerminalPlugin
+import com.example.feature.workspace.WorkspacePlugin
 import com.example.ui.terminal.OscEventBus
 import com.example.ui.terminal.TerminalFontManager
 import com.example.ui.terminal.TerminalNotificationManager
@@ -26,7 +27,9 @@ class PkTermApplication : Application() {
     private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val machineSessions = MachineSessionHub(sessionScope)
 
-    val registry: AppRegistry = buildAppContributions(listOf(TerminalPlugin, GitReviewPlugin, SshVaultPlugin))
+    val registry: AppRegistry = buildAppContributions(
+        listOf(TerminalPlugin, GitReviewPlugin, SshVaultPlugin, WorkspacePlugin),
+    )
 
     val biometricKeyGate = BiometricKeyGate()
     val terminalFonts = TerminalFontManager()
