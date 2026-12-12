@@ -6,6 +6,7 @@ import com.example.data.ssh.ReconnectPhase
 import com.example.data.ssh.ReconnectSnapshot
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.SessionTab
+import com.example.theme.RainglowTheme
 import kotlinx.coroutines.delay
 
 class TerminalShell {
@@ -26,6 +27,23 @@ class TerminalShell {
             ?: sessions.createTestingSession("${active.title} (2)", active.theme)
         sessions.selectTab(active.id)
         return tab.id
+    }
+
+    internal fun selectTab(sessions: SessionManager, tabId: String) {
+        sessions.selectTab(tabId)
+    }
+
+    internal fun closeTab(sessions: SessionManager, tabId: String) {
+        sessions.closeTab(tabId)
+    }
+
+    /** Renames a tab to the trimmed [rawTitle]; a blank title leaves it unchanged. */
+    internal fun renameTab(sessions: SessionManager, tabId: String, rawTitle: String) {
+        terminalRenamedTitle(rawTitle)?.let { sessions.renameTab(tabId, it) }
+    }
+
+    internal fun setTabTheme(sessions: SessionManager, tabId: String, theme: RainglowTheme) {
+        sessions.setTabTheme(tabId, theme)
     }
 
     /** Runs a saved macro's steps against the active tab, in order. */

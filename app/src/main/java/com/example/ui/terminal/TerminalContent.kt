@@ -32,11 +32,7 @@ import com.example.core.terminal.TerminalSelectionRange
 import com.example.data.model.MacroEntity
 import com.example.data.model.SavedSessionEntity
 import com.example.data.ssh.SessionManager
-import com.example.data.ssh.executeReviewCommand
-import com.example.feature.gitreview.GitReviewShell
 import com.example.feature.terminal.PasteOutcome
-import com.example.feature.terminal.SplitPaneLayout
-import com.example.feature.terminal.SplitPaneSelection
 import com.example.feature.terminal.TerminalActionBar
 import com.example.feature.terminal.TerminalActionBarCallbacks
 import com.example.feature.terminal.TerminalActionBarState
@@ -45,6 +41,7 @@ import com.example.feature.terminal.TerminalCommandMenuHost
 import com.example.feature.terminal.TerminalContextMenu
 import com.example.feature.terminal.TerminalContextMenuActions
 import com.example.feature.terminal.TerminalEmptyState
+import com.example.feature.terminal.TerminalGitReviewHost
 import com.example.feature.terminal.TerminalHoldActions
 import com.example.feature.terminal.TerminalHoldGestureBox
 import com.example.feature.terminal.TerminalHyperlinkDialog
@@ -59,24 +56,24 @@ import com.example.feature.terminal.TerminalModifierLatches
 import com.example.feature.terminal.TerminalMultilinePasteDialog
 import com.example.feature.terminal.TerminalOscBannerActions
 import com.example.feature.terminal.TerminalOscBannerStack
-import com.example.feature.terminal.TerminalPaneContent
+import com.example.feature.terminal.TerminalPaletteOverlayHost
 import com.example.feature.terminal.TerminalPlatform
-import com.example.feature.terminal.TerminalPrimaryCanvas
 import com.example.feature.terminal.TerminalPromptComposerHost
 import com.example.feature.terminal.TerminalPromptNavPill
 import com.example.feature.terminal.TerminalQuickCopyMenu
 import com.example.feature.terminal.TerminalScrollbackSearch
 import com.example.feature.terminal.TerminalScrollbackSearchState
-import com.example.feature.terminal.TerminalSecondaryPane
 import com.example.feature.terminal.TerminalSelectionPill
 import com.example.feature.terminal.TerminalSessionSheets
 import com.example.feature.terminal.TerminalSheetFlags
 import com.example.feature.terminal.TerminalShortcutPort
+import com.example.feature.terminal.TerminalSplitCanvas
+import com.example.feature.terminal.TerminalSplitState
+import com.example.feature.terminal.clearTerminalScreen
 import com.example.feature.terminal.copyText
-import com.example.feature.terminal.cycleSplitPane
+import com.example.feature.terminal.executeTerminalShortcut
 import com.example.feature.terminal.multilinePastePreview
 import com.example.feature.terminal.resolveClipboardPaste
-import com.example.feature.terminal.resolveSecondaryTabId
 import com.example.feature.terminal.toPillModel
 import com.example.kitty.KittyProtocol
 import com.example.kitty.OscSessionSnapshot
@@ -143,6 +140,7 @@ internal fun TerminalContent(
     val paletteTriggerConfig by (context.applicationContext as com.example.PkTermApplication).shortcutsStore.triggerConfigFlow.collectAsState()
     val yamlShortcuts by (context.applicationContext as com.example.PkTermApplication).shortcutsStore.shortcutsFlow.collectAsState()
     val palette = remember(yamlShortcuts) { com.example.feature.palette.PaletteShell(yamlShortcuts) }
+    val overlayPorts = rememberTerminalOverlayPorts(sessionManager, palette)
     val latestInAppAlert by context.terminalNotifications.latestInAppAlert.collectAsState()
 
     // Synchronize OSC 9 policies, cursor style & remote macro lookup across tabs
@@ -162,8 +160,7 @@ internal fun TerminalContent(
 
     val sheets = remember { TerminalSheetFlags() }
     val scrollbackSearch = remember { TerminalScrollbackSearchState() }
-    var splitPaneLayout by remember { mutableStateOf(SplitPaneLayout.NONE) }
-    var secondarySplitTabId by remember { mutableStateOf<String?>(null) }
+    val split = remember { TerminalSplitState() }
     var showContextMenuPopup by remember { mutableStateOf(false) }
     var contextMenuOffset by remember { mutableStateOf(Offset.Zero) }
     var selectionRange by remember(activeTabId) { mutableStateOf<TerminalSelectionRange?>(null) }
@@ -180,37 +177,8 @@ internal fun TerminalContent(
         }
     }
 
-    fun cycleSplit(createSession: (() -> String)? = null) {
-        val next = cycleSplitPane(SplitPaneSelection(splitPaneLayout, secondarySplitTabId), tabs.map { it.id }, activeTabId, createSession)
-        splitPaneLayout = next.layout
-        secondarySplitTabId = next.secondaryTabId
-    }
-
-    fun executeShortcutEntry(entry: com.example.data.shortcuts.ShortcutEntry) = com.example.feature.palette.executePaletteShortcut(
-        entry = entry,
-        actions = mapOf(
-            com.example.data.shortcuts.InAppActionId.SPLIT_TERMINAL to {
-                cycleSplit { sessionManager.createTestingSession("Shell ${tabs.size + 1}").id }
-            },
-            com.example.data.shortcuts.InAppActionId.SEARCH_SCROLLBACK to { sheets.showScrollbackSearchBar = true },
-            com.example.data.shortcuts.InAppActionId.VOICE_PROMPT_COMPOSER to {
-                sheets.commandMenuInitialTab = 0
-                sheets.showCommandMenuOverlay = true
-            },
-            com.example.data.shortcuts.InAppActionId.CLEAR_TERMINAL to {
-                activeTab?.buffer?.let { buffer ->
-                    buffer.eraseScreen(2)
-                    buffer.cursorRow = 0
-                    buffer.cursorCol = 0
-                    buffer.markAllDirty()
-                    Unit
-                }
-            },
-        ),
-        onUnhandledAction = { onExecuteGlobalShortcut?.invoke(entry) },
-        sendBytes = { sessionManager.sendBytesToActiveTab(it, normalizeNewlinesToCr = false) },
-        sendText = { sessionManager.sendTextToActiveTab(it) },
-    )
+    fun executeShortcutEntry(entry: com.example.data.shortcuts.ShortcutEntry) =
+        overlayPorts.executeTerminalShortcut(entry, sessionManager, sheets, split) { onExecuteGlobalShortcut?.invoke(it) }
 
     val consumeShortcut by rememberUpdatedState(onConsumeShortcut)
     LaunchedEffect(pendingShortcut) {
@@ -301,6 +269,7 @@ internal fun TerminalContent(
         // Compose TabbedSessionManager enabling seamless multi-tab SSH connections
         TabbedSessionManager(
             sessionManager = sessionManager,
+            shell = terminalShell,
             savedSessions = savedSessions,
             onOpenMenu = onOpenMenu,
             onOpenSettings = onOpenSettings,
@@ -318,7 +287,7 @@ internal fun TerminalContent(
                 sbqueryEnabled = oscSnapshot.sbqueryEnabled,
                 attentionAgentsCount = crossTabAgents.count { it.isAttentionNeeded },
                 portForwardCount = activePortForwardsCount,
-                splitPaneLayout = splitPaneLayout,
+                splitPaneLayout = split.layout,
                 searchOpen = sheets.showScrollbackSearchBar,
                 paletteButtonEnabled = paletteTriggerConfig.topBarButtonEnabled,
                 shortcutLabel = shortcutLabel,
@@ -336,15 +305,11 @@ internal fun TerminalContent(
                 },
                 onOpenGit = { sheets.showGitReviewSheet = true },
                 onOpenPorts = { sheets.showPortForwardingSheet = true },
-                onCycleSplit = { cycleSplit() },
+                onCycleSplit = { split.cycle(tabs.map { it.id }, activeTabId) },
                 onToggleSearch = { sheets.showScrollbackSearchBar = !sheets.showScrollbackSearchBar },
                 onOpenPalette = { launchCommandPalette() },
-                onClearScreen = {
-                    activeTab?.buffer?.eraseScreen(2)
-                    activeTab?.buffer?.cursorRow = 0
-                    activeTab?.buffer?.cursorCol = 0
-                    activeTab?.buffer?.markAllDirty()
-                },
+                onClearScreen = { activeTab?.let { clearTerminalScreen(it) } },
+
                 onOpenTranscript = { sheets.showTranscriptSheet = true },
                 onShowKeyboard = {
                     runCatching { focusRequester.requestFocus() }.let {}
@@ -435,7 +400,7 @@ internal fun TerminalContent(
                     contextMenuOffset = it
                     showContextMenuPopup = true
                 },
-                onSwitchTab = { sessionManager.selectTab(it) },
+                onSwitchTab = { terminalShell.selectTab(sessionManager, it) },
                 onOpenMenu = onOpenMenu,
                 onOpenSettings = onOpenSettings,
             ),
@@ -448,67 +413,27 @@ internal fun TerminalContent(
                 // Single-line sentinel input bridge for Android soft and hardware keyboards
                 TerminalImeBridge(keyRouter, focusRequester)
 
-                // Native Hardware-Accelerated Canvas with Phase 15 Selection, Mouse Mode, Scrollbar Thumb, and Phase 22 Split Panes
-                val secondarySplitTab = remember(tabs, activeTabId, secondarySplitTabId, splitPaneLayout) {
-                    resolveSecondaryTabId(splitPaneLayout, tabs.map { it.id }, activeTabId, secondarySplitTabId)
-                        ?.let { id -> tabs.find { it.id == id } }
-                }
-
-                @Composable
-                fun RenderPrimaryCanvas(paneModifier: Modifier) {
-                    TerminalPrimaryCanvas(
-                        tab = activeTab,
-                        font = TerminalCanvasFont(
-                            fontSizeSp = typographyConfig.fontSizeSp,
-                            typeface = activeTypeface,
-                            lineSpacingMultiplier = typographyConfig.lineSpacingMultiplier,
-                            invertScrollDirection = typographyConfig.invertScrollDirection,
-                            onFontSizeChanged = { context.terminalFonts.updateConfig(context, fontSizeSp = it) },
-                        ),
-                        selectionRange = selectionRange,
-                        onSelectionChange = { selectionRange = it },
-                        platform = platform,
-                        onAlternateScreenScroll = { linesDelta, col, row ->
-                            sessionManager.sendAlternateScreenScrollToActiveTab(linesDelta, col, row)
-                        },
-                        onSendRawBytes = { bytes ->
-                            sessionManager.sendBytesToActiveTab(bytes, normalizeNewlinesToCr = false)
-                        },
-                        onHyperlinkTap = { pendingHyperlinkConfirmation = it },
-                        onTap = {
-                            runCatching { focusRequester.requestFocus() }.let {}
-                            keyboardController?.show()
-                        },
-                        modifier = paneModifier,
-                    )
-                }
-
-                @Composable
-                fun RenderSecondarySplitPane(paneModifier: Modifier) {
-                    TerminalSecondaryPane(
-                        tab = secondarySplitTab,
-                        font = TerminalCanvasFont(
-                            fontSizeSp = typographyConfig.fontSizeSp,
-                            typeface = activeTypeface,
-                            lineSpacingMultiplier = typographyConfig.lineSpacingMultiplier,
-                            invertScrollDirection = typographyConfig.invertScrollDirection,
-                            onFontSizeChanged = { context.terminalFonts.updateConfig(context, fontSizeSp = it) },
-                        ),
-                        onFocus = { id ->
-                            secondarySplitTabId = activeTab.id
-                            sessionManager.selectTab(id)
-                        },
-                        onOpenSecondTab = {
-                            secondarySplitTabId = terminalShell.openSecondSplitTab(sessionManager, activeTab)
-                        },
-                        modifier = paneModifier,
-                    )
-                }
-
-                TerminalPaneContent(
-                    layout = splitPaneLayout,
-                    primary = { RenderPrimaryCanvas(it) },
-                    secondary = { RenderSecondarySplitPane(it) },
+                TerminalSplitCanvas(
+                    split = split,
+                    tabs = tabs,
+                    activeTab = activeTab,
+                    font = TerminalCanvasFont(
+                        fontSizeSp = typographyConfig.fontSizeSp,
+                        typeface = activeTypeface,
+                        lineSpacingMultiplier = typographyConfig.lineSpacingMultiplier,
+                        invertScrollDirection = typographyConfig.invertScrollDirection,
+                        onFontSizeChanged = { context.terminalFonts.updateConfig(context, fontSizeSp = it) },
+                    ),
+                    selectionRange = selectionRange,
+                    onSelectionChange = { selectionRange = it },
+                    platform = platform,
+                    sessions = sessionManager,
+                    shell = terminalShell,
+                    onHyperlinkTap = { pendingHyperlinkConfirmation = it },
+                    onTap = {
+                        runCatching { focusRequester.requestFocus() }.let {}
+                        keyboardController?.show()
+                    },
                 )
 
                 // Phase 14 Stationary Long-Press Context Menu Popup
@@ -577,7 +502,7 @@ internal fun TerminalContent(
         )
     }
 
-    TerminalSessionSheets(sheets, activeTab, sessionManager)
+    TerminalSessionSheets(sheets, activeTab, sessionManager, terminalShell)
 
     // Phase 16 Multi-Line Paste Confirmation Dialog when Bracketed Paste Mode (2004) is OFF
     pendingMultilinePasteText?.let { multilineText ->
@@ -622,28 +547,7 @@ internal fun TerminalContent(
     TerminalCommandMenuHost(sheets, activeTab, sessionManager, voiceShell, oscSnapshot, shortcutLabel)
 
     // Fallback Global Command Palette when TerminalContent is hosted standalone
-    if (sheets.showLocalCommandPalette) {
-        com.example.feature.palette.GlobalCommandPaletteOverlay(
-            isTerminalOpen = tabs.isNotEmpty(),
-            searchEntries = remember(palette, tabs.isNotEmpty()) {
-                { query -> palette.search(query, tabs.isNotEmpty()) }
-            },
-            onExecuteEntry = { entry ->
-                sheets.showLocalCommandPalette = false
-                executeShortcutEntry(entry)
-            },
-            onOpenShortcutManager = {
-                sheets.showLocalCommandPalette = false
-                onOpenShortcutsManager()
-            },
-            onOpenVoiceAndPasteSheet = {
-                sheets.showLocalCommandPalette = false
-                sheets.commandMenuInitialTab = 0
-                sheets.showCommandMenuOverlay = true
-            },
-            onDismiss = { sheets.showLocalCommandPalette = false }
-        )
-    }
+    TerminalPaletteOverlayHost(sheets, tabs.isNotEmpty(), overlayPorts, { executeShortcutEntry(it) }, onOpenShortcutsManager)
 
     // Customize Keybar Order Bottom Sheet
     TerminalKeybarCustomizer(sheets, customKeys, allMacros) { newOrder ->
@@ -655,20 +559,5 @@ internal fun TerminalContent(
     TerminalPromptComposerHost(sheets, activeTab, oscSnapshot, promptHistory, sessionManager)
 
     // Phase 21 Git Review Surface Modal Sheet
-    if (sheets.showGitReviewSheet && activeTab != null) {
-        val reviewHost = activeTab.host
-        val reviewShell = remember(sessionManager, reviewHost) {
-            reviewHost?.let { host -> GitReviewShell { sessionManager.executeReviewCommand(host, it) } }
-        }
-        val reviewDirectory = oscSnapshot.currentDir1337 ?: oscSnapshot.currentContext3008?.cwd
-        com.example.feature.gitreview.GitReviewSheet(
-            shell = reviewShell,
-            cwd = reviewDirectory,
-            targetLabel = listOfNotNull(activeTab.title, reviewDirectory?.takeUnless(String::isBlank)).joinToString(" • "),
-            onOpenInCodeEditor = { filePath ->
-                onOpenEditorWithPath(filePath)
-            },
-            onDismiss = { sheets.showGitReviewSheet = false },
-        )
-    }
+    TerminalGitReviewHost(sheets, activeTab, oscSnapshot, overlayPorts, onOpenEditorWithPath)
 }
