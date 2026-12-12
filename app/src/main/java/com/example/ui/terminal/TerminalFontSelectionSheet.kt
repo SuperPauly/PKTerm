@@ -73,8 +73,8 @@ fun TerminalFontSelectionSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    val availableFonts by TerminalFontManager.availableFontsFlow.collectAsState()
-    val typographyConfig by TerminalFontManager.configFlow.collectAsState()
+    val availableFonts by context.terminalFonts.availableFontsFlow.collectAsState()
+    val typographyConfig by context.terminalFonts.configFlow.collectAsState()
 
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isErrorStatus by remember { mutableStateOf(false) }
@@ -84,7 +84,7 @@ fun TerminalFontSelectionSheet(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            val result = TerminalFontManager.importFontFromUri(context, uri)
+            val result = context.terminalFonts.importFontFromUri(context, uri)
             result.onSuccess { importedFont ->
                 statusMessage = "Successfully imported: ${importedFont.name}"
                 isErrorStatus = false
@@ -222,7 +222,7 @@ fun TerminalFontSelectionSheet(
                 IconButton(
                     onClick = {
                         val newSize = (typographyConfig.fontSizeSp - 0.5f).coerceAtLeast(8.5f)
-                        TerminalFontManager.updateConfig(context, fontSizeSp = newSize)
+                        context.terminalFonts.updateConfig(context, fontSizeSp = newSize)
                     }
                 ) {
                     Text("-", fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -230,7 +230,7 @@ fun TerminalFontSelectionSheet(
 
                 Slider(
                     value = typographyConfig.fontSizeSp,
-                    onValueChange = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
+                    onValueChange = { context.terminalFonts.updateConfig(context, fontSizeSp = it) },
                     valueRange = 9f..24f,
                     steps = 30,
                     modifier = Modifier.weight(1f)
@@ -239,7 +239,7 @@ fun TerminalFontSelectionSheet(
                 IconButton(
                     onClick = {
                         val newSize = (typographyConfig.fontSizeSp + 0.5f).coerceAtMost(24f)
-                        TerminalFontManager.updateConfig(context, fontSizeSp = newSize)
+                        context.terminalFonts.updateConfig(context, fontSizeSp = newSize)
                     }
                 ) {
                     Text("+", fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -269,7 +269,7 @@ fun TerminalFontSelectionSheet(
 
             Slider(
                 value = typographyConfig.lineSpacingMultiplier,
-                onValueChange = { TerminalFontManager.updateConfig(context, lineSpacingMultiplier = it) },
+                onValueChange = { context.terminalFonts.updateConfig(context, lineSpacingMultiplier = it) },
                 valueRange = 0.95f..1.55f,
                 steps = 12,
                 modifier = Modifier.fillMaxWidth()
@@ -290,7 +290,7 @@ fun TerminalFontSelectionSheet(
                     val isSelected = Math.abs(typographyConfig.lineSpacingMultiplier - mult) < 0.04f
                     FilterChip(
                         selected = isSelected,
-                        onClick = { TerminalFontManager.updateConfig(context, lineSpacingMultiplier = mult) },
+                        onClick = { context.terminalFonts.updateConfig(context, lineSpacingMultiplier = mult) },
                         label = { Text(label, fontSize = 11.sp) }
                     )
                 }
@@ -350,10 +350,10 @@ fun TerminalFontSelectionSheet(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (font in availableFonts) {
                     val isSelected = font.id == typographyConfig.fontId
-                    val itemTypeface = TerminalFontManager.getTypeface(context, font.id)
+                    val itemTypeface = context.terminalFonts.getTypeface(context, font.id)
 
                     Surface(
-                        onClick = { TerminalFontManager.updateConfig(context, fontId = font.id) },
+                        onClick = { context.terminalFonts.updateConfig(context, fontId = font.id) },
                         shape = RoundedCornerShape(10.dp),
                         color = if (isSelected) {
                             MaterialTheme.colorScheme.primaryContainer.copy(
@@ -380,7 +380,7 @@ fun TerminalFontSelectionSheet(
                         ) {
                             RadioButton(
                                 selected = isSelected,
-                                onClick = { TerminalFontManager.updateConfig(context, fontId = font.id) },
+                                onClick = { context.terminalFonts.updateConfig(context, fontId = font.id) },
                                 modifier = Modifier.size(24.dp)
                             )
 
@@ -430,7 +430,7 @@ fun TerminalFontSelectionSheet(
                             if (font.isDeletable) {
                                 IconButton(
                                     onClick = {
-                                        val deleted = TerminalFontManager.deleteCustomFont(context, font.id)
+                                        val deleted = context.terminalFonts.deleteCustomFont(context, font.id)
                                         if (deleted) {
                                             statusMessage = "Removed font: ${font.name}"
                                             isErrorStatus = false
@@ -460,7 +460,7 @@ fun TerminalFontSelectionSheet(
             ) {
                 TextButton(
                     onClick = {
-                        TerminalFontManager.updateConfig(
+                        context.terminalFonts.updateConfig(
                             context = context,
                             fontId = TerminalFontManager.FONT_JETBRAINS_MONO,
                             fontSizeSp = 13.5f,
@@ -489,7 +489,7 @@ private fun TerminalTypographyPreview(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val typeface = remember(fontId) { TerminalFontManager.getTypeface(context, fontId) }
+    val typeface = remember(fontId) { context.terminalFonts.getTypeface(context, fontId) }
 
     val sampleLines = listOf(
         "user@termshark:~$ uname -a",

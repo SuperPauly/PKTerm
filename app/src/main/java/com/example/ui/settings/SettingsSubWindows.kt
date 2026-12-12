@@ -35,9 +35,9 @@ import com.example.speech.CpuCorePreference
 import com.example.theme.RainglowTheme
 import com.example.ui.terminal.NotificationDisplayMode
 import com.example.ui.terminal.TerminalNotificationConfig
-import com.example.ui.terminal.TerminalNotificationManager
 import com.example.ui.terminal.TerminalOscNotification
 import com.example.ui.terminal.TerminalSoundPlayer
+import com.example.ui.terminal.terminalNotifications
 
 @Composable
 fun SettingsSubmenuNavigationCard(
@@ -220,7 +220,7 @@ fun OscSettingsSubWindow(
 
     fun updateOsc9Policies(transform: (Osc9PolicyConfig) -> Osc9PolicyConfig) {
         val next = transform(policyConfig)
-        TerminalNotificationManager.updateConfig(context, osc9PolicyConfig = next)
+        context.terminalNotifications.updateConfig(context, osc9PolicyConfig = next)
     }
 
     Column(
@@ -255,7 +255,7 @@ fun OscSettingsSubWindow(
                 theme = theme,
                 testTag = "osc_notifications_master_switch"
             ) { enabled ->
-                TerminalNotificationManager.updateConfig(context, popupEnabled = enabled)
+                context.terminalNotifications.updateConfig(context, popupEnabled = enabled)
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -271,7 +271,7 @@ fun OscSettingsSubWindow(
                     FilterChip(
                         selected = notifConfig.displayMode == mode,
                         onClick = {
-                            TerminalNotificationManager.updateConfig(context, displayMode = mode)
+                            context.terminalNotifications.updateConfig(context, displayMode = mode)
                         },
                         enabled = notifConfig.popupEnabled,
                         label = { Text(mode.name.replace('_', ' '), fontSize = 10.sp) },
@@ -302,7 +302,7 @@ fun OscSettingsSubWindow(
                 theme = theme,
                 testTag = "osc99_protocol_switch"
             ) { enabled ->
-                TerminalNotificationManager.updateConfig(context, osc99Enabled = enabled)
+                context.terminalNotifications.updateConfig(context, osc99Enabled = enabled)
             }
 
             OscToggleRow(
@@ -313,7 +313,7 @@ fun OscSettingsSubWindow(
                 theme = theme,
                 testTag = "osc9_protocol_switch"
             ) { enabled ->
-                TerminalNotificationManager.updateConfig(context, osc9Enabled = enabled)
+                context.terminalNotifications.updateConfig(context, osc9Enabled = enabled)
             }
 
             OscToggleRow(
@@ -324,7 +324,7 @@ fun OscSettingsSubWindow(
                 theme = theme,
                 testTag = "osc777_protocol_switch"
             ) { enabled ->
-                TerminalNotificationManager.updateConfig(context, osc777Enabled = enabled)
+                context.terminalNotifications.updateConfig(context, osc777Enabled = enabled)
             }
 
             OscToggleRow(
@@ -335,7 +335,7 @@ fun OscSettingsSubWindow(
                 theme = theme,
                 testTag = "osc8_hyperlinks_switch"
             ) { enabled ->
-                TerminalNotificationManager.updateConfig(context, osc8HyperlinksEnabled = enabled)
+                context.terminalNotifications.updateConfig(context, osc8HyperlinksEnabled = enabled)
             }
 
             OscToggleRow(
@@ -346,7 +346,7 @@ fun OscSettingsSubWindow(
                 theme = theme,
                 testTag = "osc7501_alerts_switch"
             ) { enabled ->
-                TerminalNotificationManager.updateConfig(context, osc7501Notifications = enabled)
+                context.terminalNotifications.updateConfig(context, osc7501Notifications = enabled)
             }
 
             OscToggleRow(
@@ -357,13 +357,13 @@ fun OscSettingsSubWindow(
                 theme = theme,
                 testTag = "osc133_alerts_switch"
             ) { enabled ->
-                TerminalNotificationManager.updateConfig(context, osc133Notifications = enabled)
+                context.terminalNotifications.updateConfig(context, osc133Notifications = enabled)
             }
 
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
                 onClick = {
-                    TerminalNotificationManager.dispatchNotification(
+                    context.terminalNotifications.dispatchNotification(
                         context = context,
                         event = TerminalOscNotification(
                             oscCode = 99,
@@ -398,7 +398,7 @@ fun OscSettingsSubWindow(
                 Text("Sub-code Policy Controls", color = theme.ansiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 TextButton(
                     onClick = {
-                        TerminalNotificationManager.updateConfig(context, osc9PolicyConfig = Osc9PolicyConfig())
+                        context.terminalNotifications.updateConfig(context, osc9PolicyConfig = Osc9PolicyConfig())
                     },
                     modifier = Modifier.testTag("reset_osc9_policies_button")
                 ) {
@@ -480,7 +480,7 @@ fun OscSettingsSubWindow(
                 theme = theme,
                 testTag = "osc52_write_switch"
             ) { enabled ->
-                TerminalNotificationManager.updateConfig(context, osc52ClipboardWriteEnabled = enabled)
+                context.terminalNotifications.updateConfig(context, osc52ClipboardWriteEnabled = enabled)
             }
             OscToggleRow(
                 title = "Require Confirmation on Clipboard Read (OSC 52;c;?)",
@@ -490,7 +490,7 @@ fun OscSettingsSubWindow(
                 theme = theme,
                 testTag = "osc52_read_prompt_switch"
             ) { enabled ->
-                TerminalNotificationManager.updateConfig(context, osc52ReadPromptEnabled = enabled)
+                context.terminalNotifications.updateConfig(context, osc52ReadPromptEnabled = enabled)
             }
             OscToggleRow(
                 title = "Prompt Before OSC 88 Session Resume",
@@ -500,7 +500,7 @@ fun OscSettingsSubWindow(
                 theme = theme,
                 testTag = "osc88_resume_prompt_switch"
             ) { enabled ->
-                TerminalNotificationManager.updateConfig(context, osc88ResumePromptEnabled = enabled)
+                context.terminalNotifications.updateConfig(context, osc88ResumePromptEnabled = enabled)
             }
         }
 
@@ -520,7 +520,7 @@ fun OscSettingsSubWindow(
                 theme = theme,
                 tagPrefix = "sbquery"
             ) { policy ->
-                TerminalNotificationManager.updateConfig(context, decMode2034Policy = policy)
+                context.terminalNotifications.updateConfig(context, decMode2034Policy = policy)
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -532,7 +532,7 @@ fun OscSettingsSubWindow(
             Slider(
                 value = notifConfig.decMode2034MaxLines.toFloat(),
                 onValueChange = {
-                    TerminalNotificationManager.updateConfig(context, decMode2034MaxLines = it.toInt())
+                    context.terminalNotifications.updateConfig(context, decMode2034MaxLines = it.toInt())
                 },
                 valueRange = 50f..2000f,
                 modifier = Modifier.testTag("sbquery_max_lines_slider")
@@ -820,7 +820,7 @@ fun SecurityAndPrivacySubWindow(
                     theme = theme,
                     testTag = "flag_secure_switch"
                 ) { enabled ->
-                    TerminalNotificationManager.updateConfig(context, flagSecureEnabled = enabled)
+                    context.terminalNotifications.updateConfig(context, flagSecureEnabled = enabled)
                     BiometricKeyGate.applyWindowFlagSecure((context as? Activity)?.window, enabled)
                 }
                 HorizontalDivider(
@@ -835,7 +835,7 @@ fun SecurityAndPrivacySubWindow(
                     theme = theme,
                     testTag = "biometric_key_gate_switch"
                 ) { enabled ->
-                    TerminalNotificationManager.updateConfig(context, biometricKeyGateEnabled = enabled)
+                    context.terminalNotifications.updateConfig(context, biometricKeyGateEnabled = enabled)
                 }
             }
         }
@@ -886,7 +886,7 @@ fun AudioAndSpeechSubWindow(
                     theme,
                     "terminal_audio_enabled_switch"
                 ) {
-                    TerminalNotificationManager.updateConfig(context, soundEnabled = it)
+                    context.terminalNotifications.updateConfig(context, soundEnabled = it)
                 }
                 OscToggleRow(
                     "Audible Terminal Bell (BEL / \\a)",
@@ -896,7 +896,7 @@ fun AudioAndSpeechSubWindow(
                     theme,
                     "terminal_bell_sound_switch"
                 ) {
-                    TerminalNotificationManager.updateConfig(context, speakerBellEnabled = it)
+                    context.terminalNotifications.updateConfig(context, speakerBellEnabled = it)
                 }
                 OscToggleRow(
                     "Haptic Vibration on Bell",
@@ -906,7 +906,7 @@ fun AudioAndSpeechSubWindow(
                     theme,
                     "terminal_bell_vibrate_switch"
                 ) {
-                    TerminalNotificationManager.updateConfig(context, vibrateOnBell = it)
+                    context.terminalNotifications.updateConfig(context, vibrateOnBell = it)
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
@@ -916,7 +916,7 @@ fun AudioAndSpeechSubWindow(
                 )
                 Slider(
                     value = notifConfig.bellFrequencyHz.toFloat(),
-                    onValueChange = { TerminalNotificationManager.updateConfig(context, bellFrequencyHz = it.toInt()) },
+                    onValueChange = { context.terminalNotifications.updateConfig(context, bellFrequencyHz = it.toInt()) },
                     valueRange = 400f..1600f
                 )
                 OutlinedButton(

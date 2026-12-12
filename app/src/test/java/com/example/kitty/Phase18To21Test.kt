@@ -193,11 +193,12 @@ private class FakeMigrationSqliteDatabase(
 }
 
 class Phase18To21Test {
+    private val notifications = TerminalNotificationManager()
     private val keyGate = BiometricKeyGate()
 
     @Before
     fun setUp() {
-        TerminalNotificationManager.resetDeduplicationState()
+        notifications.resetDeduplicationState()
         keyGate.lockNow()
     }
 
@@ -458,7 +459,7 @@ class Phase18To21Test {
         )
 
         // First transition while unfocused -> builds Needs you notification targeting session-42
-        val spec = TerminalNotificationManager.buildAdeNotificationSpecForTransition(
+        val spec = notifications.buildAdeNotificationSpecForTransition(
             record = blockedRecord,
             actions = actions,
             isTabFocused = false,
@@ -476,7 +477,7 @@ class Phase18To21Test {
         assertNotNull(spec.actionToken)
 
         // Duplicate re-report of the identical state/payload is suppressed
-        val duplicateSpec = TerminalNotificationManager.buildAdeNotificationSpecForTransition(
+        val duplicateSpec = notifications.buildAdeNotificationSpecForTransition(
             record = blockedRecord,
             actions = actions,
             isTabFocused = false,
@@ -489,21 +490,21 @@ class Phase18To21Test {
 
     private fun assertLegacyNotificationsSuppressed() {
         assertTrue(
-            TerminalNotificationManager.shouldSuppressLegacyOscNotification(
+            notifications.shouldSuppressLegacyOscNotification(
                 oscCode = 9,
                 tabId = "session-42",
                 nowMs = 6_000L
             )
         )
         assertTrue(
-            TerminalNotificationManager.shouldSuppressLegacyOscNotification(
+            notifications.shouldSuppressLegacyOscNotification(
                 oscCode = 777,
                 tabId = "session-42",
                 nowMs = 6_000L
             )
         )
         assertFalse(
-            TerminalNotificationManager.shouldSuppressLegacyOscNotification(
+            notifications.shouldSuppressLegacyOscNotification(
                 oscCode = 9,
                 tabId = "other-tab",
                 nowMs = 6_000L

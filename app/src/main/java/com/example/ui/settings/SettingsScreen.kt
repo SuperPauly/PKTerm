@@ -32,10 +32,10 @@ import com.example.feature.voice.VoiceShell
 import com.example.kitty.CursorStyle
 import com.example.theme.RainglowTheme
 import com.example.theme.RainglowThemes
-import com.example.ui.terminal.TerminalFontManager
 import com.example.ui.terminal.TerminalFontSelectionSheet
-import com.example.ui.terminal.TerminalNotificationManager
 import com.example.ui.terminal.UiScalePreset
+import com.example.ui.terminal.terminalFonts
+import com.example.ui.terminal.terminalNotifications
 
 enum class SettingsSubWindow(val title: String, val subtitle: String) {
     ROOT("Settings", "General options, UI scale, theme, and modular category windows"),
@@ -74,12 +74,12 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     var activeSubWindow by remember { mutableStateOf(SettingsSubWindow.ROOT) }
-    val typographyConfig by TerminalFontManager.configFlow.collectAsState()
-    val availableFonts by TerminalFontManager.availableFontsFlow.collectAsState()
+    val typographyConfig by context.terminalFonts.configFlow.collectAsState()
+    val availableFonts by context.terminalFonts.availableFontsFlow.collectAsState()
     var showFontPickerSheet by remember { mutableStateOf(false) }
     var showAllThemes by remember { mutableStateOf(false) }
 
-    val notifConfig by TerminalNotificationManager.configFlow.collectAsState()
+    val notifConfig by context.terminalNotifications.configFlow.collectAsState()
     val triggerConfig by context.shortcutsStore().triggerConfigFlow.collectAsState()
 
     val selectedFontObj = remember(typographyConfig.fontId, availableFonts) {
@@ -91,8 +91,8 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(Unit) {
-        TerminalFontManager.init(context)
-        TerminalNotificationManager.init(context)
+        context.terminalFonts.init(context)
+        context.terminalNotifications.init(context)
         context.shortcutsStore().init(context)
     }
 
@@ -240,7 +240,7 @@ fun SettingsScreen(
                                         if (typographyConfig.uiScalePreset != UiScalePreset.XSMALL) {
                                             TextButton(
                                                 onClick = {
-                                                    TerminalFontManager.updateConfig(
+                                                    context.terminalFonts.updateConfig(
                                                         context,
                                                         uiScalePreset = UiScalePreset.XSMALL
                                                     )
@@ -267,7 +267,7 @@ fun SettingsScreen(
                                         FilterChip(
                                             selected = isSelected,
                                             onClick = {
-                                                TerminalFontManager.updateConfig(
+                                                context.terminalFonts.updateConfig(
                                                     context,
                                                     uiScalePreset = preset
                                                 )
@@ -467,7 +467,7 @@ fun SettingsScreen(
                                         FilterChip(
                                             selected = isSelected,
                                             onClick = {
-                                                TerminalFontManager.updateConfig(
+                                                context.terminalFonts.updateConfig(
                                                     context,
                                                     cursorStyle = style
                                                 )
@@ -486,7 +486,7 @@ fun SettingsScreen(
                                 )
                                 Slider(
                                     value = typographyConfig.fontSizeSp,
-                                    onValueChange = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
+                                    onValueChange = { context.terminalFonts.updateConfig(context, fontSizeSp = it) },
                                     valueRange = 8.5f..26f,
                                     modifier = Modifier.testTag("settings_font_size_slider")
                                 )
@@ -499,7 +499,7 @@ fun SettingsScreen(
                                 Slider(
                                     value = typographyConfig.lineSpacingMultiplier,
                                     onValueChange = {
-                                        TerminalFontManager.updateConfig(
+                                        context.terminalFonts.updateConfig(
                                             context,
                                             lineSpacingMultiplier = it
                                         )
@@ -533,7 +533,7 @@ fun SettingsScreen(
                                     Switch(
                                         checked = typographyConfig.invertScrollDirection,
                                         onCheckedChange = {
-                                            TerminalFontManager.updateConfig(
+                                            context.terminalFonts.updateConfig(
                                                 context,
                                                 invertScrollDirection = it
                                             )

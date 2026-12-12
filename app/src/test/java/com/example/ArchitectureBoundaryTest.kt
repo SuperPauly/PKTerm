@@ -28,10 +28,7 @@ class ArchitectureBoundaryTest {
          * `ConcurrentHashMap`, mutable collections, atomics, etc.).
          * Remove each entry as its phase migrates state into scoped containers/runtime (P1–P4).
          */
-        internal val LEGACY_MUTABLE_SINGLETON_ALLOWLIST: Set<String> = setOf(
-            "com.example.ui.terminal.TerminalFontManager",
-            "com.example.ui.terminal.TerminalNotificationManager",
-        )
+        internal val LEGACY_MUTABLE_SINGLETON_ALLOWLIST: Set<String> = emptySet()
 
         /**
          * Explicit shrinking allowlist for pre-existing `*Screen`, `*Sheet`, and `*Dialog(s)` UI

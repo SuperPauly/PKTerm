@@ -19,7 +19,8 @@ class AnsiParser(
         (oscCode: Int, title: String, message: String, uri: String?, clipboardText: String?) -> Unit
     )? = null,
     private val onResponseNeeded: ((ByteArray) -> Unit)? = null,
-    var onRemoteMacroLookup: ((macroName: String) -> String?)? = null
+    var onRemoteMacroLookup: ((macroName: String) -> String?)? = null,
+    private val isAppInForeground: () -> Boolean = { true }
 ) {
     private enum class State {
         NORMAL,
@@ -1535,7 +1536,7 @@ class AnsiParser(
                             return
                         }
                         val req = buffer.oscState.enqueueMessageBox9(parsed.args.firstOrNull().orEmpty())
-                        if (req != null && !com.example.ui.terminal.TerminalNotificationManager.isAppInForeground.value) {
+                        if (req != null && !isAppInForeground()) {
                             onOscNotification?.invoke(
                                 9,
                                 "Terminal Message (OSC 9;2)",

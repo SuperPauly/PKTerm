@@ -16,6 +16,8 @@ import com.example.feature.gitreview.GitReviewPlugin
 import com.example.feature.sshvault.SshVaultPlugin
 import com.example.feature.terminal.TerminalPlugin
 import com.example.ui.terminal.OscEventBus
+import com.example.ui.terminal.TerminalFontManager
+import com.example.ui.terminal.TerminalNotificationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,13 +29,15 @@ class PkTermApplication : Application() {
     val registry: AppRegistry = buildAppContributions(listOf(TerminalPlugin, GitReviewPlugin, SshVaultPlugin))
 
     val biometricKeyGate = BiometricKeyGate()
-    val oscEvents = OscEventBus()
+    val terminalFonts = TerminalFontManager()
+    val terminalNotifications = TerminalNotificationManager()
+    val oscEvents = OscEventBus(terminalNotifications)
     val sshKeepAlive = SshKeepAliveController()
     val shortcutsStore = ShortcutsYamlStore()
 
     val database: AppDatabase by lazy { AppDatabase.create(this) }
     val sessionManager: SessionManager by lazy {
-        SessionManager(sessionScope, database, this, machineSessions, oscEvents, sshKeepAlive)
+        SessionManager(sessionScope, database, this, machineSessions, terminalNotifications, oscEvents, sshKeepAlive)
     }
 
     val notificationActions = NotificationActionBridge { tab, agent, action ->

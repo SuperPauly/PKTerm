@@ -202,7 +202,9 @@ class SessionManager(
     private val database: AppDatabase? = null,
     private val appContext: android.content.Context? = null,
     private val machineSessions: MachineSessionHub = MachineSessionHub(scope),
-    private val oscEvents: com.example.ui.terminal.OscEventBus = com.example.ui.terminal.OscEventBus(),
+    private val notifications: com.example.ui.terminal.TerminalNotificationManager =
+        com.example.ui.terminal.TerminalNotificationManager(),
+    private val oscEvents: com.example.ui.terminal.OscEventBus = com.example.ui.terminal.OscEventBus(notifications),
     private val keepAlive: SshKeepAliveController = SshKeepAliveController(),
 ) {
     @Volatile
@@ -348,6 +350,7 @@ class SessionManager(
         tab.parser = AnsiParser(
             buffer = tab.buffer,
             theme = theme,
+            isAppInForeground = { notifications.isAppInForeground.value },
             onTitleChanged = { newTitle ->
                 val resolvedTitle = newTitle.ifEmpty { tab.defaultTitle }
                 if (tab.title != resolvedTitle) {
@@ -412,6 +415,7 @@ class SessionManager(
         tab.parser = AnsiParser(
             buffer = tab.buffer,
             theme = theme,
+            isAppInForeground = { notifications.isAppInForeground.value },
             onTitleChanged = { newTitle ->
                 val resolvedTitle = newTitle.ifEmpty { tab.defaultTitle }
                 if (tab.title != resolvedTitle) {
@@ -490,6 +494,7 @@ class SessionManager(
         tab.parser = AnsiParser(
             buffer = tab.buffer,
             theme = theme,
+            isAppInForeground = { notifications.isAppInForeground.value },
             onTitleChanged = { newTitle ->
                 val resolvedTitle = newTitle.ifEmpty { tab.defaultTitle }
                 if (tab.title != resolvedTitle) {
@@ -781,7 +786,7 @@ class SessionManager(
                     if (newStatus == SshConnectionStatus.ERROR && errorMsg != null) {
                         tab.parser.processString("\r\n\u001b[1;31m[Error: $errorMsg]\u001b[0m\r\n")
                         tab.appendTranscript("[Error: $errorMsg]")
-                        if (!com.example.ui.terminal.TerminalNotificationManager.isAppInForeground.value) {
+                        if (!notifications.isAppInForeground.value) {
                             oscEvents.emit(
                                 appContext,
                                 com.example.ui.terminal.TerminalOscNotification(
@@ -1096,7 +1101,7 @@ class SessionManager(
     fun approveOsc52ClipboardRead(tabId: String = _activeTabId.value) {
         val tab = _tabs.value.find { it.id == tabId } ?: getActiveTab() ?: return
         val req = tab.buffer.oscState.consumeOsc52ClipboardRead() ?: return
-        val clipText = com.example.ui.terminal.TerminalNotificationManager.readSystemClipboard(appContext)
+        val clipText = notifications.readSystemClipboard(appContext)
         val encoded = com.example.kitty.TerminalOscState.encodeBase64(clipText)
         val response = "\u001b]52;${req.selectionTarget};$encoded\u001b\\"
         val bytes = response.toByteArray(Charsets.UTF_8)

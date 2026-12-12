@@ -288,7 +288,7 @@ object TerminalSoundPlayer {
      */
     fun onTerminalBell(context: Context?) {
         val config = if (context != null) {
-            TerminalNotificationManager.getConfig(context)
+            context.terminalNotifications.getConfig(context)
         } else {
             TerminalNotificationConfig()
         }
