@@ -14,6 +14,21 @@ internal class TerminalModifierLatches(val machine: ModifierStateMachine = Modif
     var shift by mutableStateOf(machine.shiftState)
         private set
 
+    fun tapCtrl() {
+        machine.tapCtrl()
+        sync()
+    }
+
+    fun tapAlt() {
+        machine.tapAlt()
+        sync()
+    }
+
+    fun tapShift() {
+        machine.tapShift()
+        sync()
+    }
+
     fun sync() {
         ctrl = machine.ctrlState
         alt = machine.altState
