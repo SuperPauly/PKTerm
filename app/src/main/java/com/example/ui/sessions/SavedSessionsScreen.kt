@@ -78,7 +78,7 @@ import com.example.data.model.SshAuthType
 import com.example.data.repository.SavedSessionRepository
 import com.example.data.ssh.SessionManager
 import com.example.theme.RainglowThemes
-import com.example.ui.terminal.TerminalNotificationManager
+import com.example.ui.terminal.terminalNotifications
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -103,7 +103,7 @@ fun SavedSessionsScreen(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
-        TerminalNotificationManager.ensureNotificationChannels(context)
+        context.terminalNotifications.ensureNotificationChannels(context)
     }
     val viewModel = remember { SavedSessionsViewModel(repository) }
     val uiState by viewModel.uiState.collectAsState()
@@ -572,9 +572,9 @@ fun SavedSessionsScreen(
                             associatedKeyType = associatedKey?.keyType,
                             onConnect = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                    TerminalNotificationManager.shouldRequestNotificationPermissionOnSessionInit(context)
+                                    context.terminalNotifications.shouldRequestNotificationPermissionOnSessionInit(context)
                                 ) {
-                                    TerminalNotificationManager.markNotificationPermissionRequestedOnSessionInit(
+                                    context.terminalNotifications.markNotificationPermissionRequestedOnSessionInit(
                                         context
                                     )
                                     runCatching {

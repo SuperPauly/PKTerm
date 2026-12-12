@@ -104,17 +104,19 @@ data class AdeNotificationSpec(
     val authenticationRequiredOnApprove: Boolean
 )
 
-object TerminalNotificationManager {
-    const val CHANNEL_ID_ALERTS = "kitty_terminal_osc_alerts"
-    const val CHANNEL_ID_CLIPBOARD = "kitty_terminal_osc_clipboard"
+class TerminalNotificationManager {
+    companion object {
+        const val CHANNEL_ID_ALERTS = "kitty_terminal_osc_alerts"
+        const val CHANNEL_ID_CLIPBOARD = "kitty_terminal_osc_clipboard"
 
-    // Phase 20 Dedicated ADE Notification Channels
-    const val CHANNEL_ADE_NEEDS_YOU = "kitty_ade_needs_you_channel"
-    const val CHANNEL_ADE_FINISHED = "kitty_ade_finished_channel"
-    const val CHANNEL_ADE_RUNNING = "kitty_ade_running_channel"
+        // Phase 20 Dedicated ADE Notification Channels
+        const val CHANNEL_ADE_NEEDS_YOU = "kitty_ade_needs_you_channel"
+        const val CHANNEL_ADE_FINISHED = "kitty_ade_finished_channel"
+        const val CHANNEL_ADE_RUNNING = "kitty_ade_running_channel"
 
-    private const val PREFS_NAME = "kitty_terminal_notifications_prefs"
-    private const val TAB_RATE_LIMIT_WINDOW_MS = 1_500L
+        private const val PREFS_NAME = "kitty_terminal_notifications_prefs"
+        private const val TAB_RATE_LIMIT_WINDOW_MS = 1_500L
+    }
 
     private val notificationIdGenerator = AtomicInteger(4000)
 

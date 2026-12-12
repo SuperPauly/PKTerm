@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
  * the application is in the background or unfocused.
  */
 class OscNotificationMonitorService : Service() {
+    private val notifications by lazy { (applicationContext as PkTermApplication).terminalNotifications }
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private var monitorJob: Job? = null
@@ -28,7 +29,7 @@ class OscNotificationMonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        TerminalNotificationManager.init(applicationContext)
+        notifications.init(applicationContext)
         startMonitoringSessionOscEvents()
     }
 
@@ -38,7 +39,7 @@ class OscNotificationMonitorService : Service() {
             return START_NOT_STICKY
         }
 
-        TerminalNotificationManager.ensureNotificationChannels(applicationContext)
+        notifications.ensureNotificationChannels(applicationContext)
 
         // If an explicit OSC event was forwarded via Intent, process it immediately
         if (intent?.action == ACTION_DISPATCH_OSC_EVENT) {
@@ -61,7 +62,7 @@ class OscNotificationMonitorService : Service() {
                 isErrorState = isErrorState,
                 isTaskCompletion = isTaskCompletion
             )
-            TerminalNotificationManager.dispatchNotification(
+            notifications.dispatchNotification(
                 context = applicationContext,
                 event = event,
                 fromBackgroundMonitor = true
@@ -81,9 +82,9 @@ class OscNotificationMonitorService : Service() {
             bus.events.collect { event ->
                 // When the app is in the background (or for high-priority OSC 9, 99, 777, 7501, 133 codes),
                 // ensure the system notification is posted through the appropriate NotificationChannel.
-                val inBackground = !TerminalNotificationManager.isAppInForeground.value
+                val inBackground = !notifications.isAppInForeground.value
                 if (inBackground || event.oscCode in MONITORED_OSC_CODES) {
-                    TerminalNotificationManager.dispatchNotification(
+                    notifications.dispatchNotification(
                         context = applicationContext,
                         event = event,
                         fromBackgroundMonitor = inBackground

@@ -73,7 +73,7 @@ import com.example.ui.sessions.SavedSessionsScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.sftp.SftpExplorerScreen
 import com.example.ui.terminal.TerminalCommandMenuOverlay
-import com.example.ui.terminal.TerminalNotificationManager
+import com.example.ui.terminal.terminalNotifications
 import kotlinx.coroutines.launch
 
 @Composable
@@ -199,16 +199,16 @@ fun VtNeoApp(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
-        TerminalNotificationManager.ensureNotificationChannels(context)
+        context.terminalNotifications.ensureNotificationChannels(context)
     }
 
     // Request POST_NOTIFICATIONS runtime permission on Android 13+ when the user first initiates a session
     LaunchedEffect(notifPermPromptTrigger) {
         if (notifPermPromptTrigger > 0L &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            TerminalNotificationManager.shouldRequestNotificationPermissionOnSessionInit(context)
+            context.terminalNotifications.shouldRequestNotificationPermissionOnSessionInit(context)
         ) {
-            TerminalNotificationManager.markNotificationPermissionRequestedOnSessionInit(context)
+            context.terminalNotifications.markNotificationPermissionRequestedOnSessionInit(context)
             runCatching {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }.let {}

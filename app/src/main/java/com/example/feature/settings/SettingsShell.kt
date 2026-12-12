@@ -3,8 +3,8 @@ package com.example.feature.settings
 import android.content.Context
 import com.example.core.contracts.SettingsStore
 import com.example.kitty.OscCommandPolicy
-import com.example.ui.terminal.TerminalFontManager
-import com.example.ui.terminal.TerminalNotificationManager
+import com.example.ui.terminal.terminalFonts
+import com.example.ui.terminal.terminalNotifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
@@ -30,24 +30,24 @@ class SettingsShell(
     private fun observeTypedSettings() {
         jobs += scope.launch {
             settings.observe(SettingsPlugin.osc8HyperlinksEnabled).collectLatest { value ->
-                TerminalNotificationManager.updateConfig(appContext, osc8HyperlinksEnabled = value)
+                appContext.terminalNotifications.updateConfig(appContext, osc8HyperlinksEnabled = value)
             }
         }
         jobs += scope.launch {
             settings.observe(SettingsPlugin.decMode2034Policy).collectLatest { value ->
-                TerminalNotificationManager.updateConfig(appContext, decMode2034Policy = value)
+                appContext.terminalNotifications.updateConfig(appContext, decMode2034Policy = value)
             }
         }
         jobs += scope.launch {
             settings.observe(SettingsPlugin.decMode2034MaxLines).collectLatest { value ->
-                TerminalNotificationManager.updateConfig(appContext, decMode2034MaxLines = value)
+                appContext.terminalNotifications.updateConfig(appContext, decMode2034MaxLines = value)
             }
         }
         SettingsPlugin.osc9Policy.forEach { spec ->
             jobs += scope.launch {
                 settings.observe(spec).collectLatest { value ->
-                    val current = TerminalNotificationManager.getConfig(appContext).osc9PolicyConfig
-                    TerminalNotificationManager.updateConfig(
+                    val current = appContext.terminalNotifications.getConfig(appContext).osc9PolicyConfig
+                    appContext.terminalNotifications.updateConfig(
                         appContext,
                         osc9PolicyConfig = current.withPolicy(spec.key.value.substringAfterLast('_'), value),
                     )
@@ -56,12 +56,12 @@ class SettingsShell(
         }
         jobs += scope.launch {
             settings.observe(SettingsPlugin.fontSizeSp).collectLatest { value ->
-                TerminalFontManager.updateConfig(appContext, fontSizeSp = value / FONT_SIZE_SCALE.toFloat())
+                appContext.terminalFonts.updateConfig(appContext, fontSizeSp = value / FONT_SIZE_SCALE.toFloat())
             }
         }
         jobs += scope.launch {
             settings.observe(SettingsPlugin.uiScalePreset).collectLatest { value ->
-                TerminalFontManager.updateConfig(
+                appContext.terminalFonts.updateConfig(
                     appContext,
                     uiScalePreset = LegacyUiScalePreset.fromId(value.legacyId),
                 )
@@ -71,7 +71,7 @@ class SettingsShell(
 
     private fun observeRuntimeSettings() {
         jobs += scope.launch {
-            TerminalNotificationManager.configFlow.collectLatest { config ->
+            appContext.terminalNotifications.configFlow.collectLatest { config ->
                 settings.write(SettingsPlugin.osc8HyperlinksEnabled, config.osc8HyperlinksEnabled)
                 settings.write(SettingsPlugin.decMode2034Policy, config.decMode2034Policy)
                 settings.write(SettingsPlugin.decMode2034MaxLines, config.decMode2034MaxLines)
@@ -85,7 +85,7 @@ class SettingsShell(
             }
         }
         jobs += scope.launch {
-            TerminalFontManager.configFlow.collectLatest { config ->
+            appContext.terminalFonts.configFlow.collectLatest { config ->
                 settings.write(SettingsPlugin.fontSizeSp, (config.fontSizeSp * FONT_SIZE_SCALE).toInt())
                 settings.write(
                     SettingsPlugin.uiScalePreset,

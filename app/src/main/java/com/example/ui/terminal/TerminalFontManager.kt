@@ -94,21 +94,23 @@ data class TerminalTypographyConfig(
     val cursorStyle: CursorStyle = CursorStyle.BLOCK
 )
 
-object TerminalFontManager {
-    const val PREFS_NAME = "terminal_font_preferences"
-    private const val KEY_SELECTED_FONT_ID = "selected_font_id"
-    private const val KEY_FONT_SIZE_SP = "font_size_sp"
-    private const val KEY_LINE_SPACING = "line_spacing_multiplier"
-    private const val KEY_INVERT_SCROLL = "invert_scroll_direction"
-    private const val KEY_UI_SCALE_PRESET = "ui_scale_preset"
-    private const val KEY_CURSOR_STYLE = "cursor_style"
-    private const val KEY_CUSTOM_FONTS = "custom_fonts_json"
+class TerminalFontManager {
+    companion object {
+        const val PREFS_NAME = "terminal_font_preferences"
+        private const val KEY_SELECTED_FONT_ID = "selected_font_id"
+        private const val KEY_FONT_SIZE_SP = "font_size_sp"
+        private const val KEY_LINE_SPACING = "line_spacing_multiplier"
+        private const val KEY_INVERT_SCROLL = "invert_scroll_direction"
+        private const val KEY_UI_SCALE_PRESET = "ui_scale_preset"
+        private const val KEY_CURSOR_STYLE = "cursor_style"
+        private const val KEY_CUSTOM_FONTS = "custom_fonts_json"
 
-    const val FONT_SYSTEM = "system_mono"
-    const val FONT_JETBRAINS_NERD = "jetbrains_mono_nerd"
-    const val FONT_JETBRAINS_MONO = "jetbrains_mono"
-    const val FONT_FIRA_CODE = "fira_code"
-    const val FONT_ROBOTO_MONO = "roboto_mono"
+        const val FONT_SYSTEM = "system_mono"
+        const val FONT_JETBRAINS_NERD = "jetbrains_mono_nerd"
+        const val FONT_JETBRAINS_MONO = "jetbrains_mono"
+        const val FONT_FIRA_CODE = "fira_code"
+        const val FONT_ROBOTO_MONO = "roboto_mono"
+    }
 
     private val builtInFonts = listOf(
         TerminalFont(

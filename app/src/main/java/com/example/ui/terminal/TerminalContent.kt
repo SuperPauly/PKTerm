@@ -138,16 +138,16 @@ internal fun TerminalContent(
 
     // Persistent typography, notification & shortcuts.yml settings
     LaunchedEffect(Unit) {
-        TerminalFontManager.init(context)
-        TerminalNotificationManager.init(context)
+        context.terminalFonts.init(context)
+        context.terminalNotifications.init(context)
         (context.applicationContext as com.example.PkTermApplication).shortcutsStore.init(context)
     }
-    val typographyConfig by TerminalFontManager.configFlow.collectAsState()
-    val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
+    val typographyConfig by context.terminalFonts.configFlow.collectAsState()
+    val notificationConfig by context.terminalNotifications.configFlow.collectAsState()
     val paletteTriggerConfig by (context.applicationContext as com.example.PkTermApplication).shortcutsStore.triggerConfigFlow.collectAsState()
     val yamlShortcuts by (context.applicationContext as com.example.PkTermApplication).shortcutsStore.shortcutsFlow.collectAsState()
     val palette = remember(yamlShortcuts) { com.example.feature.palette.PaletteShell(yamlShortcuts) }
-    val latestInAppAlert by TerminalNotificationManager.latestInAppAlert.collectAsState()
+    val latestInAppAlert by context.terminalNotifications.latestInAppAlert.collectAsState()
 
     // Synchronize OSC 9 policies, cursor style & remote macro lookup across tabs
     LaunchedEffect(tabs, notificationConfig.osc9PolicyConfig, typographyConfig.cursorStyle, allMacros) {
@@ -161,7 +161,7 @@ internal fun TerminalContent(
     }
 
     val activeTypeface = remember(typographyConfig.fontId) {
-        TerminalFontManager.getTypeface(context, typographyConfig.fontId)
+        context.terminalFonts.getTypeface(context, typographyConfig.fontId)
     }
 
     val sheets = remember { TerminalSheetFlags() }
@@ -441,7 +441,7 @@ internal fun TerminalContent(
                 oscCode = alert.oscCode.toString(),
                 title = alert.title,
                 message = alert.message,
-                onDismiss = { TerminalNotificationManager.dismissInAppAlert() }
+                onDismiss = { context.terminalNotifications.dismissInAppAlert() }
             )
         }
 
@@ -496,7 +496,7 @@ internal fun TerminalContent(
                             typeface = activeTypeface,
                             lineSpacingMultiplier = typographyConfig.lineSpacingMultiplier,
                             invertScrollDirection = typographyConfig.invertScrollDirection,
-                            onFontSizeChanged = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
+                            onFontSizeChanged = { context.terminalFonts.updateConfig(context, fontSizeSp = it) },
                         ),
                         selectionRange = selectionRange,
                         onSelectionChange = { selectionRange = it },
@@ -525,7 +525,7 @@ internal fun TerminalContent(
                             typeface = activeTypeface,
                             lineSpacingMultiplier = typographyConfig.lineSpacingMultiplier,
                             invertScrollDirection = typographyConfig.invertScrollDirection,
-                            onFontSizeChanged = { TerminalFontManager.updateConfig(context, fontSizeSp = it) },
+                            onFontSizeChanged = { context.terminalFonts.updateConfig(context, fontSizeSp = it) },
                         ),
                         onFocus = { id ->
                             secondarySplitTabId = activeTab.id

@@ -10,8 +10,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import com.example.data.security.BiometricKeyGate
-import com.example.ui.terminal.TerminalFontManager
-import com.example.ui.terminal.TerminalNotificationManager
+import com.example.ui.terminal.terminalFonts
+import com.example.ui.terminal.terminalNotifications
 import com.example.ui.theme.MyApplicationTheme
 
 class MainActivity : ComponentActivity() {
@@ -22,8 +22,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val database = (application as PkTermApplication).database
-        TerminalFontManager.init(applicationContext)
-        TerminalNotificationManager.init(applicationContext)
+        applicationContext.terminalFonts.init(applicationContext)
+        applicationContext.terminalNotifications.init(applicationContext)
 
         val sharedText = if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             intent.getStringExtra(Intent.EXTRA_TEXT)
@@ -33,8 +33,8 @@ class MainActivity : ComponentActivity() {
         val focusTabId = intent?.getStringExtra("extra_focus_tab_id")
 
         setContent {
-            val notificationConfig by TerminalNotificationManager.configFlow.collectAsState()
-            val typographyConfig by TerminalFontManager.configFlow.collectAsState()
+            val notificationConfig by applicationContext.terminalNotifications.configFlow.collectAsState()
+            val typographyConfig by applicationContext.terminalFonts.configFlow.collectAsState()
             val baseDensity = androidx.compose.ui.platform.LocalDensity.current
             val scaledDensity = remember(baseDensity, typographyConfig.uiScalePreset) {
                 androidx.compose.ui.unit.Density(
@@ -63,11 +63,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        TerminalNotificationManager.setAppInForeground(true)
+        applicationContext.terminalNotifications.setAppInForeground(true)
     }
 
     override fun onStop() {
-        TerminalNotificationManager.setAppInForeground(false)
+        applicationContext.terminalNotifications.setAppInForeground(false)
         super.onStop()
     }
 }
