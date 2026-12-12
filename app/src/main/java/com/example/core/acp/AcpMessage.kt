@@ -91,6 +91,26 @@ object AcpCodec {
 
 /** Client-to-agent frames. */
 object AcpRequests {
+    private const val PROTOCOL_VERSION = 1
+
+    fun initialize(id: Int): AcpMessage.Request = AcpMessage.Request(
+        JsonPrimitive(id),
+        "initialize",
+        buildJsonObject {
+            put("protocolVersion", PROTOCOL_VERSION)
+            put("clientCapabilities", JsonObject(emptyMap()))
+        },
+    )
+
+    fun newSession(id: Int, cwd: String): AcpMessage.Request = AcpMessage.Request(
+        JsonPrimitive(id),
+        "session/new",
+        buildJsonObject {
+            put("cwd", cwd)
+            put("mcpServers", buildJsonArray {})
+        },
+    )
+
     fun cancel(sessionId: String): AcpMessage.Notification =
         AcpMessage.Notification("session/cancel", buildJsonObject { put("sessionId", sessionId) })
 
