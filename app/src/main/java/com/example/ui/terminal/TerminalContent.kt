@@ -57,12 +57,8 @@ import com.example.feature.terminal.TerminalKeybarCustomizer
 import com.example.feature.terminal.TerminalMessageBoxDialog
 import com.example.feature.terminal.TerminalModifierLatches
 import com.example.feature.terminal.TerminalMultilinePasteDialog
-import com.example.feature.terminal.TerminalOsc52ReadBanner
-import com.example.feature.terminal.TerminalOsc88ResumeBanner
-import com.example.feature.terminal.TerminalOsc9MacroBanner
-import com.example.feature.terminal.TerminalOsc9ProgressBar
-import com.example.feature.terminal.TerminalOsc9SleepBanner
-import com.example.feature.terminal.TerminalOsc9WaitKeyBanner
+import com.example.feature.terminal.TerminalOscBannerActions
+import com.example.feature.terminal.TerminalOscBannerStack
 import com.example.feature.terminal.TerminalPaneContent
 import com.example.feature.terminal.TerminalPlatform
 import com.example.feature.terminal.TerminalPrimaryCanvas
@@ -376,64 +372,35 @@ internal fun TerminalContent(
             )
         }
 
-        // OSC 9;4 Progress Indicator Bar
-        TerminalOsc9ProgressBar(oscSnapshot.progress9)
-
-        // Security Confirmation Prompt for Remote Clipboard Read (OSC 52 ; c ; ?)
-        oscSnapshot.pendingOsc52Read?.let { readReq ->
-            if (notificationConfig.osc52ReadPromptEnabled) {
-                TerminalOsc52ReadBanner(
-                    selectionTarget = readReq.selectionTarget,
-                    onDeny = { sessionManager.denyOsc52ClipboardRead() },
-                    onAllow = { sessionManager.approveOsc52ClipboardRead() },
-                )
-            }
-        }
-
-        // Terminal Resume Protocol (OSC 88) Confirmation Banner
-        oscSnapshot.resumeSpec88?.takeIf {
-            !it.userDismissedPrompt && !it.isExpired() && notificationConfig.osc88ResumePromptEnabled
-        }?.let { spec ->
-            TerminalOsc88ResumeBanner(
-                label = "${spec.label ?: spec.id}",
-                command = spec.command,
-                onLater = { sessionManager.dismissOsc88ResumePrompt() },
-                onResume = { sessionManager.executeOsc88Resume() }
-            )
-        }
-
-        // ConEmu OSC 9;1 Sleep Indicator Banner (when honored by policy)
-        oscSnapshot.sleep9?.takeIf { it.durationMs > 0 }?.let { sleep ->
-            TerminalOsc9SleepBanner(sleep) { activeTab?.buffer?.oscState?.clearSleep9() }
-        }
-
-        // ConEmu OSC 9;5 Wait for Key Non-Blocking Banner
-        if (oscSnapshot.waitKey9.active) {
-            TerminalOsc9WaitKeyBanner(
-                message = oscSnapshot.waitKey9.message,
-                onDismiss = { activeTab?.buffer?.oscState?.clearWaitKey9() },
-                onContinue = {
+        // OSC 9;4 progress bar and OSC 52 / 88 / 9;1 / 9;5 / 9;6 confirmation banners
+        TerminalOscBannerStack(
+            snapshot = oscSnapshot,
+            osc52PromptEnabled = notificationConfig.osc52ReadPromptEnabled,
+            osc88PromptEnabled = notificationConfig.osc88ResumePromptEnabled,
+            actions = TerminalOscBannerActions(
+                onDenyOsc52Read = { sessionManager.denyOsc52ClipboardRead() },
+                onAllowOsc52Read = { sessionManager.approveOsc52ClipboardRead() },
+                onDismissResume = { sessionManager.dismissOsc88ResumePrompt() },
+                onResume = { sessionManager.executeOsc88Resume() },
+                onSkipSleep = { activeTab?.buffer?.oscState?.clearSleep9() },
+                onDismissWaitKey = { activeTab?.buffer?.oscState?.clearWaitKey9() },
+                onContinueWaitKey = {
                     activeTab?.buffer?.oscState?.clearWaitKey9()
                     sessionManager.sendKeyToActiveTab(KittyProtocol.KEY_ENTER)
-                }
-            )
-        }
-
-        // ConEmu OSC 9;6 Remote Macro Confirmation Banner
-        oscSnapshot.pendingMacro9_6?.let { macroReq ->
-            TerminalOsc9MacroBanner(
-                macroName = macroReq.macroName,
-                onIgnore = { activeTab?.buffer?.oscState?.consumeMacro9_6() },
-                onRun = {
+                },
+                onIgnoreMacro = { activeTab?.buffer?.oscState?.consumeMacro9_6() },
+                onRunMacro = {
                     val req = activeTab?.buffer?.oscState?.consumeMacro9_6()
                     val targetMacroId = req?.macroId
-                        ?: allMacros.find { it.allowRemoteTrigger && it.name.equals(macroReq.macroName, ignoreCase = true) }?.id
+                        ?: oscSnapshot.pendingMacro9_6?.macroName?.let { name ->
+                            allMacros.find { it.allowRemoteTrigger && it.name.equals(name, ignoreCase = true) }?.id
+                        }
                     if (targetMacroId != null) {
                         executeMacro(targetMacroId)
                     }
-                }
-            )
-        }
+                },
+            ),
+        )
 
         // In-App OSC Notification Popup Banner (OSC 9, 99, 777, 52, 7501, 133)
         latestInAppAlert?.let { alert ->
