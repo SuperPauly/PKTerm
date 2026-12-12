@@ -4,7 +4,7 @@ import com.example.data.shortcuts.InAppActionId
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class TerminalShortcutActionsTest {
+class TerminalShortcutActionTest {
     @Test
     fun `maps exactly the four terminal-owned in-app actions`() {
         val actions = terminalShortcutActions { }

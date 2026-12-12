@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -17,72 +15,54 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.unit.dp
 import com.example.core.contracts.VoiceControls
 import com.example.core.terminal.TerminalSelectionRange
 import com.example.data.model.MacroEntity
 import com.example.data.model.SavedSessionEntity
 import com.example.data.ssh.SessionManager
-import com.example.feature.terminal.PasteOutcome
-import com.example.feature.terminal.TerminalActionBar
-import com.example.feature.terminal.TerminalActionBarCallbacks
-import com.example.feature.terminal.TerminalActionBarState
+import com.example.feature.terminal.TerminalActionBarHost
 import com.example.feature.terminal.TerminalCanvasFont
+import com.example.feature.terminal.TerminalCanvasOverlays
 import com.example.feature.terminal.TerminalCommandMenuHost
+import com.example.feature.terminal.TerminalContentDialogs
 import com.example.feature.terminal.TerminalContextMenu
-import com.example.feature.terminal.TerminalContextMenuActions
 import com.example.feature.terminal.TerminalEmptyState
 import com.example.feature.terminal.TerminalGitReviewHost
 import com.example.feature.terminal.TerminalHoldActions
 import com.example.feature.terminal.TerminalHoldGestureBox
-import com.example.feature.terminal.TerminalHyperlinkDialog
 import com.example.feature.terminal.TerminalImeBridge
 import com.example.feature.terminal.TerminalInAppAlertBanner
 import com.example.feature.terminal.TerminalKeyRouter
 import com.example.feature.terminal.TerminalKeybar
 import com.example.feature.terminal.TerminalKeybarActions
 import com.example.feature.terminal.TerminalKeybarCustomizer
-import com.example.feature.terminal.TerminalMessageBoxDialog
 import com.example.feature.terminal.TerminalModifierLatches
-import com.example.feature.terminal.TerminalMultilinePasteDialog
-import com.example.feature.terminal.TerminalOscBannerActions
 import com.example.feature.terminal.TerminalOscBannerStack
 import com.example.feature.terminal.TerminalPaletteOverlayHost
 import com.example.feature.terminal.TerminalPlatform
 import com.example.feature.terminal.TerminalPromptComposerHost
-import com.example.feature.terminal.TerminalPromptNavPill
-import com.example.feature.terminal.TerminalQuickCopyMenu
 import com.example.feature.terminal.TerminalScrollbackSearch
 import com.example.feature.terminal.TerminalScrollbackSearchState
-import com.example.feature.terminal.TerminalSelectionPill
 import com.example.feature.terminal.TerminalSessionSheets
 import com.example.feature.terminal.TerminalSheetFlags
 import com.example.feature.terminal.TerminalShortcutPort
 import com.example.feature.terminal.TerminalSplitCanvas
 import com.example.feature.terminal.TerminalSplitState
-import com.example.feature.terminal.clearTerminalScreen
-import com.example.feature.terminal.copyText
 import com.example.feature.terminal.executeTerminalShortcut
-import com.example.feature.terminal.multilinePastePreview
-import com.example.feature.terminal.resolveClipboardPaste
-import com.example.feature.terminal.toPillModel
-import com.example.kitty.KittyProtocol
+import com.example.feature.terminal.keybarWithPinnedMacros
+import com.example.feature.terminal.remoteMacroId
+import com.example.feature.terminal.terminalContextMenuActions
+import com.example.feature.terminal.terminalOscBannerActions
 import com.example.kitty.OscSessionSnapshot
 import com.example.kitty.ResolvedHyperlink
-import com.example.ui.components.KeyType
 import com.example.ui.components.KeybarDefaults
-import com.example.ui.components.KeybarItem
-import com.example.ui.components.TerminalPasteHelper
-import com.example.ui.components.TerminalSelectionController
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -148,9 +128,7 @@ internal fun TerminalContent(
         tabs.forEach { tab ->
             tab.buffer.oscState.osc9PolicyConfig = notificationConfig.osc9PolicyConfig
             tab.buffer.cursorStyle = typographyConfig.cursorStyle
-            tab.parser.onRemoteMacroLookup = { macroName ->
-                allMacros.find { it.allowRemoteTrigger && it.name.equals(macroName, ignoreCase = true) }?.id
-            }
+            tab.parser.onRemoteMacroLookup = { allMacros.remoteMacroId(it) }
         }
     }
 
@@ -166,8 +144,6 @@ internal fun TerminalContent(
     var selectionRange by remember(activeTabId) { mutableStateOf<TerminalSelectionRange?>(null) }
     var pendingMultilinePasteText by remember { mutableStateOf<String?>(null) }
     var pendingHyperlinkConfirmation by remember { mutableStateOf<ResolvedHyperlink?>(null) }
-
-    fun copyTextToClipboard(label: String, rawText: String) = platform.copyText(label, rawText)
 
     fun launchCommandPalette() {
         if (onOpenCommandPalette != null) {
@@ -213,30 +189,14 @@ internal fun TerminalContent(
             openPalette = { launchCommandPalette() },
         ),
     )
-
     // Persistent customisable keybar keys
     var customKeys by remember { mutableStateOf(KeybarDefaults.loadSavedKeyOrder(context)) }
 
     // Automatically synchronize pinned macros to keybar
     LaunchedEffect(allMacros) {
-        val pinned = allMacros.filter { it.addedToKeybar }
-        val currentMacroIds = customKeys.filter { it.type == KeyType.MACRO }.mapNotNull { it.macroId }.toSet()
-        val missing = pinned.filter { it.id !in currentMacroIds }
-        if (missing.isNotEmpty()) {
-            val updated = customKeys.toMutableList()
-            for (m in missing) {
-                updated.add(
-                    KeybarItem(
-                        id = "macro_${m.id}",
-                        label = m.shortcutLabel,
-                        type = KeyType.MACRO,
-                        macroId = m.id,
-                        colorHex = m.colorHex
-                    )
-                )
-            }
-            customKeys = updated
-            KeybarDefaults.saveKeyOrder(context, updated)
+        keybarWithPinnedMacros(customKeys, allMacros)?.let {
+            customKeys = it
+            KeybarDefaults.saveKeyOrder(context, it)
         }
     }
 
@@ -276,54 +236,23 @@ internal fun TerminalContent(
             onNavigateToSavedSessions = onNavigateToSavedSessions
         )
 
-        val crossTabAgents = remember(tabs, oscSnapshot) {
-            com.example.data.agents.AgentRepository.buildCrossTabRecords(tabs)
-        }
-        val activePortForwardsCount = activeTab?.portForwards?.collectAsState()?.value?.size ?: 0
-        TerminalActionBar(
-            state = TerminalActionBarState(
-                activeTab = activeTab,
-                oscPill = oscSnapshot.toPillModel(),
-                sbqueryEnabled = oscSnapshot.sbqueryEnabled,
-                attentionAgentsCount = crossTabAgents.count { it.isAttentionNeeded },
-                portForwardCount = activePortForwardsCount,
-                splitPaneLayout = split.layout,
-                searchOpen = sheets.showScrollbackSearchBar,
-                paletteButtonEnabled = paletteTriggerConfig.topBarButtonEnabled,
-                shortcutLabel = shortcutLabel,
-            ),
-            callbacks = TerminalActionBarCallbacks(
-                onThemeClick = { sheets.showThemeSheet = true },
-                onOscPillClick = {
-                    sheets.commandMenuInitialTab = 3
-                    sheets.showCommandMenuOverlay = true
-                },
-                onOpenAgents = onOpenAgents,
-                onOpenPrompt = {
-                    sheets.promptComposerInitialText = ""
-                    sheets.showPromptComposerSheet = true
-                },
-                onOpenGit = { sheets.showGitReviewSheet = true },
-                onOpenPorts = { sheets.showPortForwardingSheet = true },
-                onCycleSplit = { split.cycle(tabs.map { it.id }, activeTabId) },
-                onToggleSearch = { sheets.showScrollbackSearchBar = !sheets.showScrollbackSearchBar },
-                onOpenPalette = { launchCommandPalette() },
-                onClearScreen = { activeTab?.let { clearTerminalScreen(it) } },
-
-                onOpenTranscript = { sheets.showTranscriptSheet = true },
-                onShowKeyboard = {
-                    runCatching { focusRequester.requestFocus() }.let {}
-                    keyboardController?.show()
-                },
-            ),
-            quickCopy = {
-                TerminalQuickCopyMenu(
-                    activeTab = activeTab,
-                    selectionRange = selectionRange,
-                    onSelectionChange = { selectionRange = it },
-                    onCopy = { label, text -> copyTextToClipboard(label, text) },
-                    onOpenAdvancedCopy = { sheets.showCopyOutputSheet = true },
-                )
+        TerminalActionBarHost(
+            sheets = sheets,
+            activeTab = activeTab,
+            tabs = tabs,
+            oscSnapshot = oscSnapshot,
+            split = split,
+            platform = platform,
+            selectionRange = selectionRange,
+            onSelectionChange = { selectionRange = it },
+            paletteButtonEnabled = paletteTriggerConfig.topBarButtonEnabled,
+            shortcutLabel = shortcutLabel,
+            onOpenAgents = onOpenAgents,
+            onCycleSplit = { split.cycle(tabs.map { it.id }, activeTabId) },
+            onOpenPalette = { launchCommandPalette() },
+            onShowKeyboard = {
+                runCatching { focusRequester.requestFocus() }.let {}
+                keyboardController?.show()
             },
         )
 
@@ -342,29 +271,9 @@ internal fun TerminalContent(
             snapshot = oscSnapshot,
             osc52PromptEnabled = notificationConfig.osc52ReadPromptEnabled,
             osc88PromptEnabled = notificationConfig.osc88ResumePromptEnabled,
-            actions = TerminalOscBannerActions(
-                onDenyOsc52Read = { sessionManager.denyOsc52ClipboardRead() },
-                onAllowOsc52Read = { sessionManager.approveOsc52ClipboardRead() },
-                onDismissResume = { sessionManager.dismissOsc88ResumePrompt() },
-                onResume = { sessionManager.executeOsc88Resume() },
-                onSkipSleep = { activeTab?.buffer?.oscState?.clearSleep9() },
-                onDismissWaitKey = { activeTab?.buffer?.oscState?.clearWaitKey9() },
-                onContinueWaitKey = {
-                    activeTab?.buffer?.oscState?.clearWaitKey9()
-                    sessionManager.sendKeyToActiveTab(KittyProtocol.KEY_ENTER)
-                },
-                onIgnoreMacro = { activeTab?.buffer?.oscState?.consumeMacro9_6() },
-                onRunMacro = {
-                    val req = activeTab?.buffer?.oscState?.consumeMacro9_6()
-                    val targetMacroId = req?.macroId
-                        ?: oscSnapshot.pendingMacro9_6?.macroName?.let { name ->
-                            allMacros.find { it.allowRemoteTrigger && it.name.equals(name, ignoreCase = true) }?.id
-                        }
-                    if (targetMacroId != null) {
-                        executeMacro(targetMacroId)
-                    }
-                },
-            ),
+            actions = terminalOscBannerActions(sessionManager, activeTab, oscSnapshot, allMacros) {
+                executeMacro(it)
+            },
         )
 
         // In-App OSC Notification Popup Banner (OSC 9, 99, 777, 52, 7501, 133)
@@ -441,44 +350,22 @@ internal fun TerminalContent(
                     expanded = showContextMenuPopup,
                     bracketedPaste = activeTab.buffer.bracketedPasteMode,
                     onDismiss = { showContextMenuPopup = false },
-                    actions = TerminalContextMenuActions(
-                        onCopyOutput = { sheets.showCopyOutputSheet = true },
-                        onPaste = {
-                            when (val outcome = resolveClipboardPaste(platform.readClipboardText(), activeTab.buffer.bracketedPasteMode)) {
-                                PasteOutcome.None -> Unit
-                                is PasteOutcome.Confirm -> pendingMultilinePasteText = outcome.text
-                                is PasteOutcome.Send ->
-                                    sessionManager.sendBytesToActiveTab(outcome.payload, normalizeNewlinesToCr = false)
-                            }
-                        },
-                        onSelectOnScreen = {
-                            val targetRow = activeTab.buffer.cursorRow.coerceIn(
-                                0,
-                                (activeTab.buffer.rows - 1).coerceAtLeast(0)
-                            )
-                            selectionRange = TerminalSelectionController.selectLineAt(activeTab.buffer, targetRow)
-                        },
-                        onSearchScrollback = { sheets.showScrollbackSearchBar = true },
+                    actions = sheets.terminalContextMenuActions(
+                        tab = activeTab,
+                        platform = platform,
+                        sessions = sessionManager,
+                        onSelectionChange = { selectionRange = it },
+                        onConfirmPaste = { pendingMultilinePasteText = it },
                     ),
                 )
 
-                selectionRange?.let { activeSel ->
-                    TerminalSelectionPill(
-                        buffer = activeTab.buffer,
-                        selection = activeSel,
-                        platform = platform,
-                        onClear = { selectionRange = null },
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
-                    )
-                }
-
-                if (oscSnapshot.commandBlocks.isNotEmpty()) {
-                    TerminalPromptNavPill(
-                        buffer = activeTab.buffer,
-                        promptMarks = oscSnapshot.commandBlocks.map { it.promptStartRow },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp),
-                    )
-                }
+                TerminalCanvasOverlays(
+                    tab = activeTab,
+                    selection = selectionRange,
+                    oscSnapshot = oscSnapshot,
+                    platform = platform,
+                    onClearSelection = { selectionRange = null },
+                )
             } else {
                 TerminalEmptyState(
                     onOpenSavedSessions = onNavigateToSavedSessions,
@@ -504,44 +391,16 @@ internal fun TerminalContent(
 
     TerminalSessionSheets(sheets, activeTab, sessionManager, terminalShell)
 
-    // Phase 16 Multi-Line Paste Confirmation Dialog when Bracketed Paste Mode (2004) is OFF
-    pendingMultilinePasteText?.let { multilineText ->
-        val lineCount = TerminalPasteHelper.countPasteLines(multilineText)
-        TerminalMultilinePasteDialog(
-            preview = multilinePastePreview(multilineText),
-            lineCount = lineCount,
-            onConfirm = {
-                pendingMultilinePasteText = null
-                val payload = TerminalPasteHelper.formatPastePayload(multilineText, bracketedPasteEnabled = false)
-                sessionManager.sendBytesToActiveTab(payload, normalizeNewlinesToCr = false)
-            },
-            onCancel = { pendingMultilinePasteText = null },
-        )
-    }
-
-    // OSC 8 Hyperlink Target Verification Dialog
-    pendingHyperlinkConfirmation?.let { link ->
-        TerminalHyperlinkDialog(
-            displayText = link.displayText,
-            uri = link.uri,
-            onOpen = {
-                val targetUri = link.uri
-                pendingHyperlinkConfirmation = null
-                platform.openUri(targetUri)
-            },
-            onCancel = { pendingHyperlinkConfirmation = null },
-        )
-    }
-
-    // ConEmu OSC 9;2 In-App Queued Message Box Dialog
-    oscSnapshot.messageBoxQueue9.firstOrNull()?.let { msgBox ->
-        TerminalMessageBoxDialog(
-            text = msgBox.text,
-            queueSize = oscSnapshot.messageBoxQueue9.size,
-            onOk = { activeTab?.buffer?.oscState?.dismissNextMessageBox9() },
-            onDismissAll = { activeTab?.buffer?.oscState?.clearMessageBoxes9() },
-        )
-    }
+    TerminalContentDialogs(
+        multilinePasteText = pendingMultilinePasteText,
+        hyperlink = pendingHyperlinkConfirmation,
+        oscSnapshot = oscSnapshot,
+        activeTab = activeTab,
+        platform = platform,
+        onSendBytes = { sessionManager.sendBytesToActiveTab(it, normalizeNewlinesToCr = false) },
+        onDismissMultilinePaste = { pendingMultilinePasteText = null },
+        onDismissHyperlink = { pendingHyperlinkConfirmation = null },
+    )
 
     // Voice Dictation, Multi-Line Paste & OSC Inspector Overlay
     TerminalCommandMenuHost(sheets, activeTab, sessionManager, voiceShell, oscSnapshot, shortcutLabel)
