@@ -82,6 +82,7 @@ import com.example.data.model.SavedSessionEntity
 import com.example.data.ssh.SessionManager
 import com.example.data.ssh.SessionTab
 import com.example.data.ssh.SshConnectionStatus
+import com.example.feature.terminal.TerminalShell
 import com.example.ui.components.ThemeSelectorSheet
 import kotlinx.coroutines.launch
 
@@ -94,6 +95,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun TabbedSessionManager(
     sessionManager: SessionManager,
+    shell: TerminalShell,
     savedSessions: kotlinx.coroutines.flow.Flow<List<SavedSessionEntity>>,
     onOpenMenu: () -> Unit,
     onOpenSettings: () -> Unit = {},
@@ -112,8 +114,8 @@ fun TabbedSessionManager(
     TabbedSessionBar(
         tabs = tabs,
         activeTabId = activeTabId,
-        onSelectTab = { sessionManager.selectTab(it) },
-        onCloseTab = { sessionManager.closeTab(it) },
+        onSelectTab = { shell.selectTab(sessionManager, it) },
+        onCloseTab = { shell.closeTab(sessionManager, it) },
         onAddTab = { showQuickConnectSheet = true },
         onOpenOverview = { showOverviewSheet = true },
         onOpenMenu = onOpenMenu,
@@ -134,10 +136,10 @@ fun TabbedSessionManager(
             tabs = tabs,
             activeTabId = activeTabId,
             onSelectTab = {
-                sessionManager.selectTab(it)
+                shell.selectTab(sessionManager, it)
                 showOverviewSheet = false
             },
-            onCloseTab = { sessionManager.closeTab(it) },
+            onCloseTab = { shell.closeTab(sessionManager, it) },
             onDuplicateTab = { sessionManager.duplicateTab(it) },
             onOpenTheme = { tab ->
                 tabToSelectTheme = tab
@@ -195,9 +197,7 @@ fun TabbedSessionManager(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (renameInputText.isNotBlank()) {
-                            sessionManager.renameTab(tab.id, renameInputText.trim())
-                        }
+                        shell.renameTab(sessionManager, tab.id, renameInputText)
                         tabToRename = null
                     },
                     modifier = Modifier.testTag("confirm_rename_tab_button")
@@ -218,7 +218,7 @@ fun TabbedSessionManager(
         ThemeSelectorSheet(
             currentTheme = tab.theme,
             onSelectTheme = { selectedTheme ->
-                sessionManager.setTabTheme(tab.id, selectedTheme)
+                shell.setTabTheme(sessionManager, tab.id, selectedTheme)
                 tabToSelectTheme = null
             },
             onDismiss = { tabToSelectTheme = null }

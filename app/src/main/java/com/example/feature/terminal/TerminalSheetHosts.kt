@@ -28,7 +28,12 @@ import com.example.ui.terminal.TerminalFontSelectionSheet
 
 /** Copy-output, theme, rename, transcript, font and port-forwarding surfaces driven by [flags]. */
 @Composable
-internal fun TerminalSessionSheets(flags: TerminalSheetFlags, activeTab: SessionTab?, sessionManager: SessionManager) {
+internal fun TerminalSessionSheets(
+    flags: TerminalSheetFlags,
+    activeTab: SessionTab?,
+    sessionManager: SessionManager,
+    shell: TerminalShell,
+) {
     // Phase 14 Copy Output Sheet (Immutable Snapshot + Native Selection + Redact Secrets)
     if (flags.showCopyOutputSheet && activeTab != null) {
         CopyOutputSheet(buffer = activeTab.buffer, onDismiss = { flags.showCopyOutputSheet = false })
@@ -37,7 +42,7 @@ internal fun TerminalSessionSheets(flags: TerminalSheetFlags, activeTab: Session
     if (flags.showThemeSheet && activeTab != null) {
         ThemeSelectorSheet(
             currentTheme = activeTab.theme,
-            onSelectTheme = { newTheme -> sessionManager.setTabTheme(activeTab.id, newTheme) },
+            onSelectTheme = { newTheme -> shell.setTabTheme(sessionManager, activeTab.id, newTheme) },
             onDismiss = { flags.showThemeSheet = false }
         )
     }
@@ -47,7 +52,7 @@ internal fun TerminalSessionSheets(flags: TerminalSheetFlags, activeTab: Session
             title = flags.renameInputText,
             onTitleChange = { flags.renameInputText = it },
             onSave = {
-                terminalRenamedTitle(flags.renameInputText)?.let { sessionManager.renameTab(activeTab.id, it) }
+                shell.renameTab(sessionManager, activeTab.id, flags.renameInputText)
                 flags.showRenameDialog = false
             },
             onCancel = { flags.showRenameDialog = false },
