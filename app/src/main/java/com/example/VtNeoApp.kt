@@ -47,11 +47,13 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.contracts.SurfaceKind
 import com.example.data.db.AppDatabase
 import com.example.data.shortcuts.InAppActionId
 import com.example.data.shortcuts.ShortcutEntry
@@ -63,6 +65,9 @@ import com.example.feature.palette.GlobalCommandPaletteOverlay
 import com.example.feature.settings.SettingsShell
 import com.example.feature.terminal.TerminalScreen
 import com.example.feature.voice.VoiceShell
+import com.example.feature.workspace.WorkspaceEvent
+import com.example.feature.workspace.WorkspaceScreen
+import com.example.feature.workspace.WorkspaceShell
 import com.example.theme.RainglowThemes
 import com.example.ui.agents.AgentsScreen
 import com.example.ui.editor.FedCodeEditorScreen
@@ -233,6 +238,7 @@ fun VtNeoApp(
                 NavDestination.SFTP,
                 NavDestination.SETTINGS,
                 NavDestination.MACROS,
+                NavDestination.WORKSPACE,
                 NavDestination.ORCHESTRATOR
             )
         ) {
@@ -317,35 +323,66 @@ fun VtNeoApp(
                     onNavigateBack = { editingFilePath = null }
                 )
             } else {
+                // Full terminal screen with customisable keybar and no bottom bar; shared by TERMINAL and the workspace pane
+                val terminalPane: @Composable () -> Unit = {
+                    TerminalScreen(
+                        macros = remember(database) { database.macroDao().getAllMacros() },
+                        findMacro = remember(database) { database.macroDao()::getMacroById },
+                        savedSessions = remember(database) { database.savedSessionDao().getAllSessions() },
+                        sessionManager = sessionManager,
+                        voiceShell = voiceShell,
+                        onOpenMenu = { currentDestination = NavDestination.APP_MENU },
+                        onOpenSettings = { currentDestination = NavDestination.SETTINGS },
+                        onOpenShortcutsManager = { currentDestination = NavDestination.MACROS },
+                        onOpenCommandPalette = { showGlobalCommandPalette = true },
+                        onExecuteGlobalShortcut = { entry -> executeGlobalShortcutEntry(entry) },
+                        onOpenSftp = { currentDestination = NavDestination.SFTP },
+                        onOpenEditor = {
+                            editingFilePath = "/root/server.py"
+                        },
+                        onOpenEditorWithPath = { targetPath ->
+                            editingFilePath = targetPath
+                        },
+                        onOpenAgents = { currentDestination = NavDestination.AGENTS },
+                        onNavigateToSavedSessions = { currentDestination = NavDestination.SAVED_SESSIONS },
+                        initialSharedPrompt = pendingSharedPrompt,
+                        onConsumeSharedPrompt = { pendingSharedPrompt = null },
+                        promptHistory = promptHistory,
+                        pendingShortcut = pendingTerminalShortcut,
+                        onConsumeShortcut = { pendingTerminalShortcut = null },
+                    )
+                }
+
                 when (currentDestination) {
-                    NavDestination.TERMINAL -> {
-                        // Full terminal screen with customisable keybar and no bottom bar
-                        TerminalScreen(
-                            macros = remember(database) { database.macroDao().getAllMacros() },
-                            findMacro = remember(database) { database.macroDao()::getMacroById },
-                            savedSessions = remember(database) { database.savedSessionDao().getAllSessions() },
-                            sessionManager = sessionManager,
-                            voiceShell = voiceShell,
-                            onOpenMenu = { currentDestination = NavDestination.APP_MENU },
-                            onOpenSettings = { currentDestination = NavDestination.SETTINGS },
-                            onOpenShortcutsManager = { currentDestination = NavDestination.MACROS },
-                            onOpenCommandPalette = { showGlobalCommandPalette = true },
-                            onExecuteGlobalShortcut = { entry -> executeGlobalShortcutEntry(entry) },
-                            onOpenSftp = { currentDestination = NavDestination.SFTP },
-                            onOpenEditor = {
-                                editingFilePath = "/root/server.py"
-                            },
-                            onOpenEditorWithPath = { targetPath ->
-                                editingFilePath = targetPath
-                            },
-                            onOpenAgents = { currentDestination = NavDestination.AGENTS },
-                            onNavigateToSavedSessions = { currentDestination = NavDestination.SAVED_SESSIONS },
-                            initialSharedPrompt = pendingSharedPrompt,
-                            onConsumeSharedPrompt = { pendingSharedPrompt = null },
-                            promptHistory = promptHistory,
-                            pendingShortcut = pendingTerminalShortcut,
-                            onConsumeShortcut = { pendingTerminalShortcut = null },
-                        )
+                    NavDestination.TERMINAL -> terminalPane()
+
+                    NavDestination.WORKSPACE -> {
+                        val workspaceShell = remember {
+                            WorkspaceShell((context.applicationContext as PkTermApplication).registry)
+                        }
+                        val workspace = workspaceShell.state.collectAsState().value
+                        val widthDp = LocalConfiguration.current.screenWidthDp
+                        LaunchedEffect(widthDp) { workspaceShell.dispatch(WorkspaceEvent.WidthChanged(widthDp)) }
+                        WorkspaceScreen(
+                            state = workspace,
+                            onFocus = { workspaceShell.dispatch(WorkspaceEvent.Focus(it)) },
+                        ) { kind ->
+                            when (kind) {
+                                SurfaceKind.TERMINAL -> terminalPane()
+                                SurfaceKind.VAULT -> KeyManagementScreen(
+                                    store = remember(database) { com.example.data.repository.SshInventoryStore(database) },
+                                    vault = remember { com.example.data.security.KeystoreSecretVault() },
+                                    sessionManager = sessionManager,
+                                    onHostConnected = { workspaceShell.dispatch(WorkspaceEvent.Focus(SurfaceKind.TERMINAL)) },
+                                    onNavigateBack = { workspaceShell.dispatch(WorkspaceEvent.Focus(SurfaceKind.TERMINAL)) },
+                                    startWithGenerate = false,
+                                    startWithImport = false,
+                                    initialTab = 0,
+                                )
+                                // shortcut: GIT_REVIEW is overlay-shaped (GitReviewSheet), placeholder until it gets a pane form
+                                else -> Text(kind.name)
+                            }
+                        }
                     }
 
                     NavDestination.AGENTS -> {
