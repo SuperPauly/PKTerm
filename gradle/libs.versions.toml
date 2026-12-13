@@ -50,6 +50,7 @@ ktlint = "1.5.0"
 konsist = "0.17.3"
 openrewrite = "6.28.0"
 rewriteStaticAnalysis = "1.19.0"
+kotlinxSerialization = "1.9.0"
 
 
 [libraries]
@@ -113,6 +114,7 @@ litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "
 litert-gpu = { group = "com.google.ai.edge.litert", name = "litert-gpu", version.ref = "litert" }
 litert-api = { group = "com.google.ai.edge.litert", name = "litert-api", version.ref = "litert" }
 litert-support = { group = "com.google.ai.edge.litert", name = "litert-support", version.ref = "litert" }
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 
 
 [plugins]

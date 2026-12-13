@@ -2,6 +2,8 @@ package com.example.data.linux
 
 import com.example.core.contracts.ExecRequest
 import com.example.core.contracts.ExecResult
+import com.example.core.contracts.ExecStream
+import com.example.core.contracts.ExecStreamOpener
 import com.example.core.contracts.MachineId
 import com.example.core.contracts.MachineTransport
 import com.example.core.contracts.Outcome
@@ -26,7 +28,7 @@ import java.io.IOException
 class LocalAlpineTransport(
     private val startShell: suspend () -> Process,
     private val startCommand: (ExecRequest) -> Process,
-) : MachineTransport {
+) : MachineTransport, ExecStreamOpener {
     override val machineId = MachineId.LOCAL
     override val kind = TransportKind.LOCAL_ALPINE
     private val state = MutableStateFlow<TransportState>(TransportState.Disconnected)
@@ -77,6 +79,20 @@ class LocalAlpineTransport(
         }
     }
 
+    override suspend fun openExecStream(request: ExecRequest): Outcome<ExecStream, TransportError> =
+        withContext(Dispatchers.IO) {
+            if (request.allocatePty || request.environment.isNotEmpty()) {
+                return@withContext Outcome.err(
+                    TransportError.IoFailure("Alpine exec stream does not support a PTY or environment overrides"),
+                )
+            }
+            try {
+                Outcome.ok(ProcessExecStream(startCommand(request)))
+            } catch (error: IOException) {
+                Outcome.err(TransportError.IoFailure(error.message ?: "Cannot start Alpine command"))
+            }
+        }
+
     private suspend fun runCommand(request: ExecRequest): ExecResult = coroutineScope {
         val process = startCommand(request)
         try {
@@ -87,6 +103,50 @@ class LocalAlpineTransport(
             ExecResult(exitCode, stdout.await(), stderr.await())
         } finally {
             process.destroy()
+        }
+    }
+
+    /** stderr is drained on a daemon thread: an unread pipe would block the agent and must not reach stdout. */
+    private class ProcessExecStream(private val process: Process) : ExecStream {
+        init {
+            Thread {
+                try {
+                    process.errorStream.use { discard(it) }
+                } catch (ignored: IOException) {
+                    // stderr closes when the process is destroyed
+                }
+            }.apply { isDaemon = true }.start()
+        }
+
+        override val output = flow {
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            val input = process.inputStream
+            while (true) {
+                val count = input.read(buffer)
+                if (count == -1) break
+                emit(buffer.copyOf(count))
+            }
+        }.flowOn(Dispatchers.IO)
+
+        override suspend fun write(bytes: ByteArray): Outcome<Unit, TransportError> = withContext(Dispatchers.IO) {
+            try {
+                process.outputStream.write(bytes)
+                process.outputStream.flush()
+                Outcome.ok(Unit)
+            } catch (error: IOException) {
+                Outcome.err(TransportError.IoFailure(error.message ?: "Cannot write to Alpine command"))
+            }
+        }
+
+        override suspend fun close(): Outcome<Unit, TransportError> = withContext(Dispatchers.IO) {
+            process.destroy()
+            Outcome.ok(Unit)
+        }
+
+        private fun discard(stream: java.io.InputStream) {
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var count = 0
+            while (count >= 0) count = stream.read(buffer)
         }
     }
 

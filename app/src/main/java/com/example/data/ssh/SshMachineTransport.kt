@@ -2,6 +2,8 @@ package com.example.data.ssh
 
 import com.example.core.contracts.ExecRequest
 import com.example.core.contracts.ExecResult
+import com.example.core.contracts.ExecStream
+import com.example.core.contracts.ExecStreamOpener
 import com.example.core.contracts.MachineId
 import com.example.core.contracts.MachineTransport
 import com.example.core.contracts.Outcome
@@ -22,7 +24,7 @@ class SshMachineTransport(
     scope: CoroutineScope,
     private val client: SshClientManager,
     private val output: Flow<ByteArray>,
-) : MachineTransport {
+) : MachineTransport, ExecStreamOpener {
     override val machineId = MachineId(client.hostConfig.id)
     override val kind = TransportKind.SSH
     override val connectionState = client.status.map { status ->
@@ -64,6 +66,17 @@ class SshMachineTransport(
             Outcome.ok(ExecResult(result.exitCode, result.stdout, result.stderr))
         } else {
             Outcome.err(TransportError.IoFailure(error))
+        }
+    }
+
+    /** Needs the session opened by [openShell]; a standalone stream would repeat the whole handshake. */
+    override suspend fun openExecStream(request: ExecRequest): Outcome<ExecStream, TransportError> {
+        val session = client.getSession()?.takeIf { it.isConnected }
+        return when {
+            request.allocatePty || request.workingDirectory != null || request.environment.isNotEmpty() ->
+                Outcome.err(TransportError.IoFailure("SSH exec stream does not accept a PTY, working directory or environment"))
+            session == null -> Outcome.err(connectionError())
+            else -> SshExecStream.open(session, request.command)
         }
     }
 
